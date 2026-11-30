@@ -485,3 +485,21 @@ playback URLs issued for student-7 / student-8
   (no proxy) in Chrome and Firefox gave 0 errors, 0 rebuffering, startup ≈ 100 ms.
 - e2e flakiness: one all-browsers-in-one-process run hung (cause not identified); `make e2e` now
   runs one container per browser with `--timeout`, which passed every time since.
+
+---
+
+## Phase 9 — Hardening
+
+### Plan
+1. **Rate limiting** (in-process token buckets, 429 + `Retry-After`): per API key for `/v1/*`,
+   separate bucket for `playback-token`, per client IP for public endpoints (embed, QoE,
+   upload-token uploads) and for failed authentication; nginx `limit_req` as an outer layer.
+2. **Secrets from files** (`*_FILE` env vars) so Swarm secrets can be used.
+3. **Security scan**: `govulncheck`, Trivy on the api/worker images; fix criticals.
+4. **Swarm `deploy/stack.yml`** with resource limits, secrets, placement for the shared media disk.
+5. **Backups**: Postgres `pg_dump` every 6 h with retention; media via restic (encrypted,
+   deduplicated). **Restore drill** into a separate, fresh stack and verify playback.
+6. **Load test** (k6): many concurrent viewers through nginx + several parallel uploads.
+
+### Done when
+- Restore from backup works; load test errors stay under the threshold; no critical vulnerabilities.

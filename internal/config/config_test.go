@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +90,61 @@ func TestLoad(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
+			}
+			if tt.check != nil {
+				tt.check(t, c)
+			}
+		})
+	}
+}
+
+func TestSecretFiles(t *testing.T) {
+	files := map[string]string{
+		"/run/secrets/token": strings.Repeat("f", 40) + "\n",
+		"/run/secrets/dburl": "postgres://a:b@db/media\n",
+	}
+	read := func(p string) ([]byte, error) {
+		if v, ok := files[p]; ok {
+			return []byte(v), nil
+		}
+		return nil, errors.New("no such file")
+	}
+	tests := []struct {
+		name    string
+		mutate  func(map[string]string)
+		wantErr string
+		check   func(*testing.T, *Config)
+	}{
+		{name: "from file", mutate: func(m map[string]string) {
+			delete(m, "TOKEN_SECRET")
+			delete(m, "DATABASE_URL")
+			m["TOKEN_SECRET_FILE"] = "/run/secrets/token"
+			m["DATABASE_URL_FILE"] = "/run/secrets/dburl"
+		}, check: func(t *testing.T, c *Config) {
+			if c.TokenSecret != strings.Repeat("f", 40) || c.DatabaseURL != "postgres://a:b@db/media" {
+				t.Fatalf("got %q %q", c.TokenSecret, c.DatabaseURL)
+			}
+		}},
+		{name: "both set", mutate: func(m map[string]string) { m["TOKEN_SECRET_FILE"] = "/run/secrets/token" }, wantErr: "not both"},
+		{name: "missing file", mutate: func(m map[string]string) {
+			delete(m, "TOKEN_SECRET")
+			m["TOKEN_SECRET_FILE"] = "/nope"
+		}, wantErr: "TOKEN_SECRET_FILE"},
+		{name: "non-secret keys ignore _FILE", mutate: func(m map[string]string) { m["LOG_FORMAT_FILE"] = "/run/secrets/token" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := validEnv()
+			tt.mutate(env)
+			c, err := loadWith(RoleAPI, func(k string) string { return env[k] }, read)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("want %q, got %v", tt.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
 			}
 			if tt.check != nil {
 				tt.check(t, c)

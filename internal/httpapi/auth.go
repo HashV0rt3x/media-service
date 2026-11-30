@@ -29,10 +29,20 @@ func unauthorized(w http.ResponseWriter, r *http.Request) {
 	writeError(w, r, http.StatusUnauthorized, "unauthorized", "missing or invalid credentials")
 }
 
-// requireAPIKey authenticates "Authorization: Bearer <api key>".
-func requireAPIKey(a APIKeyAuthenticator) func(http.Handler) http.Handler {
+// requireAPIKey authenticates "Authorization: Bearer <api key>". Clients that keep failing
+// authentication are throttled per IP (failLimit) before their credentials are even checked.
+func requireAPIKey(a APIKeyAuthenticator, failLimit *limiter) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ip := ClientIPFrom(r.Context())
+			if blocked, wait := failLimit.blocked(ip); blocked {
+				tooMany(w, r, "auth_fail", wait)
+				return
+			}
+			unauthorized := func(w http.ResponseWriter, r *http.Request) {
+				failLimit.allow(ip)
+				unauthorized(w, r)
+			}
 			tok := bearerToken(r)
 			if !auth.IsAPIKey(tok) {
 				unauthorized(w, r)

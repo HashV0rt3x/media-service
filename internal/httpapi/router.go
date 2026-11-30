@@ -40,10 +40,26 @@ type server struct {
 	signer  *auth.Signer
 	links   *auth.SecureLinker
 
+	authFail *limiter
+
 	pool     *pgxpool.Pool
 	q        *db.Queries
 	sealer   *webhook.Sealer
 	webhooks *webhook.Publisher
+}
+
+func rateOr(v, def float64) float64 {
+	if v > 0 {
+		return v
+	}
+	return def
+}
+
+func burstOr(v, def int) int {
+	if v > 0 {
+		return v
+	}
+	return def
 }
 
 // NewRouter builds the API HTTP handler.
@@ -62,7 +78,11 @@ func NewRouter(d Deps) (http.Handler, error) {
 	}
 
 	s := &server{cfg: d.Config, log: d.Log, videos: d.Videos, apiKeys: d.APIKeys, signer: d.Signer, links: d.Links,
-		pool: d.Pool, sealer: d.Sealer, webhooks: d.Webhooks}
+		pool: d.Pool, sealer: d.Sealer, webhooks: d.Webhooks,
+		authFail: newLimiter(rateOr(d.Config.AuthFailRateRPS, 0.2), burstOr(d.Config.AuthFailRateBurst, 10))}
+	apiLimit := newLimiter(rateOr(d.Config.RateLimitRPS, 20), burstOr(d.Config.RateLimitBurst, 40))
+	playbackLimit := newLimiter(rateOr(d.Config.PlaybackRateRPS, 50), burstOr(d.Config.PlaybackRateBurst, 200))
+	publicLimit := newLimiter(rateOr(d.Config.PublicRateRPS, 20), burstOr(d.Config.PublicRateBurst, 100))
 	if d.Pool != nil {
 		s.q = db.New(d.Pool)
 	}
@@ -70,25 +90,30 @@ func NewRouter(d Deps) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("upload handler: %w", err)
 	}
-	r.Mount("/v1/uploads", uploads)
-	r.Handle("/embed/assets/{file}", embedAssets())
-	r.Get("/embed/{id}", s.embed)
-	r.Post("/v1/qoe", s.qoe)
+	r.With(limitByIP(publicLimit, "public")).Mount("/v1/uploads", uploads)
+	r.Handle("/embed/assets/{file}", embedAssets()) // static, cacheable: not limited
+	r.With(limitByIP(publicLimit, "public")).Get("/embed/{id}", s.embed)
+	r.With(limitByIP(publicLimit, "public")).Post("/v1/qoe", s.qoe)
 
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(requireAPIKey(d.APIKeys))
-		r.Post("/videos", s.createVideo)
-		r.Get("/videos", s.listVideos)
-		r.Get("/videos/{id}", s.getVideo)
-		r.Delete("/videos/{id}", s.deleteVideo)
-		r.Post("/videos/{id}/playback-token", s.createPlaybackToken)
-		if s.webhooks != nil {
-			r.Post("/webhooks", s.createWebhook)
-			r.Get("/webhooks", s.listWebhooks)
-			r.Delete("/webhooks/{id}", s.deleteWebhook)
-			r.Get("/webhooks/{id}/deliveries", s.listDeliveries)
-			r.Post("/webhooks/{id}/test", s.testWebhook)
-		}
+		r.Use(requireAPIKey(d.APIKeys, s.authFail))
+		// Playback tokens are requested per student page view: own, larger bucket.
+		r.With(limitByAPIKey(playbackLimit, "playback")).Post("/videos/{id}/playback-token", s.createPlaybackToken)
+
+		r.Group(func(r chi.Router) {
+			r.Use(limitByAPIKey(apiLimit, "api_key"))
+			r.Post("/videos", s.createVideo)
+			r.Get("/videos", s.listVideos)
+			r.Get("/videos/{id}", s.getVideo)
+			r.Delete("/videos/{id}", s.deleteVideo)
+			if s.webhooks != nil {
+				r.Post("/webhooks", s.createWebhook)
+				r.Get("/webhooks", s.listWebhooks)
+				r.Delete("/webhooks/{id}", s.deleteWebhook)
+				r.Get("/webhooks/{id}/deliveries", s.listDeliveries)
+				r.Post("/webhooks/{id}/test", s.testWebhook)
+			}
+		})
 	})
 	return r, nil
 }
