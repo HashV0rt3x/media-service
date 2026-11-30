@@ -90,6 +90,9 @@ func TestProbeAndValidate(t *testing.T) {
 				if err == nil || !IsInvalidInput(err) || !strings.Contains(err.Error(), tt.errSubstr) {
 					t.Fatalf("want invalid input containing %q, got %v", tt.errSubstr, err)
 				}
+				if strings.Contains(err.Error(), "testdata") || strings.Contains(err.Error(), " @ 0x") {
+					t.Fatalf("reason leaks internals: %v", err)
+				}
 				return
 			}
 			if err != nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -83,11 +84,22 @@ func (t *Tools) Probe(ctx context.Context, path string) (ProbeResult, error) {
 	if err != nil {
 		var ee *ExecError
 		if errors.As(err, &ee) {
-			return ProbeResult{}, invalid("not a readable media file (%s)", firstLine(ee.Stderr))
+			return ProbeResult{}, invalid("not a readable media file (%s)", sanitizeStderr(ee.Stderr, path))
 		}
 		return ProbeResult{}, err
 	}
 	return parseProbe(out)
+}
+
+var ptrRe = regexp.MustCompile(` @ 0x[0-9a-f]+`)
+
+// sanitizeStderr keeps the first line of tool output without internal paths or pointers,
+// because the reason is shown to tenants.
+func sanitizeStderr(s, path string) string {
+	s = strings.ReplaceAll(s, "file:"+path, "input")
+	s = strings.ReplaceAll(s, path, "input")
+	s = ptrRe.ReplaceAllString(s, "")
+	return firstLine(s)
 }
 
 func firstLine(s string) string {
