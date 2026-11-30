@@ -34,6 +34,13 @@ up: dev-env ## Start the stack in the background
 down: ## Stop the stack
 	$(COMPOSE) down
 
+OBS_FILES := -f deploy/docker-compose.observability.yml $(if $(filter podman,$(DOCKER)),-f deploy/compose.podman.observability.yml)
+DOCKER_SOCK ?= $(if $(filter podman,$(DOCKER)),$(XDG_RUNTIME_DIR)/podman/podman.sock,/var/run/docker.sock)
+
+.PHONY: obs-up
+obs-up: dev-env ## Stack + Prometheus, Alertmanager, Loki, Alloy, Grafana (http://localhost:3000)
+	DOCKER_SOCK=$(DOCKER_SOCK) $(COMPOSE) $(OBS_FILES) up --build -d --wait
+
 .PHONY: test
 test: ## Unit tests (+ integration tests when TEST_DATABASE_URL is set)
 	TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(GO) test -race -count=1 ./...
@@ -79,5 +86,6 @@ deploy/.env:
 	  echo "WEBHOOK_ENCRYPTION_KEY=$$(openssl rand -hex 32)"; \
 	  echo "PUBLIC_BASE_URL=http://localhost:8000"; \
 	  echo "HTTP_PORT=8000"; \
+	  echo "GRAFANA_ADMIN_PASSWORD=$$(openssl rand -hex 12)"; \
 	} > $@
 	@echo "generated $@"

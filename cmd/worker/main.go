@@ -18,6 +18,7 @@ import (
 	"media-service/internal/db"
 	"media-service/internal/httpapi"
 	"media-service/internal/logx"
+	"media-service/internal/metrics"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
 	"media-service/internal/transcode"
@@ -71,17 +72,19 @@ func run() error {
 	}
 	publisher := &webhook.Publisher{Queue: q, MaxAttempts: cfg.WebhookMaxAttempts}
 	videos := video.NewService(pool, q, publisher, cfg.MaxUploadBytes)
+	metrics.RegisterWorker(pool, log)
+	observer := metrics.Worker{}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &webhook.Sender{
 		Q: db.New(pool), Sealer: sealer, Client: webhook.NewHTTPClient(cfg.WebhookTimeout, cfg.WebhookAllowPrivate),
-		RetryBase: cfg.WebhookRetryBase, Log: log,
+		RetryBase: cfg.WebhookRetryBase, Log: log, Observer: observer,
 	})
 	transcode.Register(workers, transcode.Deps{
 		Pool: pool, Videos: videos, Store: store, Tools: tools, WorkDir: cfg.WorkDir,
 		Timeouts: transcode.TimeoutPolicy{
 			Min: cfg.TranscodeTimeoutMin, Max: cfg.TranscodeTimeoutMax, Factor: cfg.TranscodeTimeoutFactor,
 		},
-		IncompleteTTL: cfg.UploadCompleteTTL, Log: log,
+		IncompleteTTL: cfg.UploadCompleteTTL, Log: log, Observer: observer,
 	})
 	rc, err := queue.NewWorker(pool, log, workers, queue.WorkerConfig{
 		TranscodeWorkers:     cfg.TranscodeWorkers,

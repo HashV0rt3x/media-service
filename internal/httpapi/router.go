@@ -73,6 +73,7 @@ func NewRouter(d Deps) (http.Handler, error) {
 	r.Mount("/v1/uploads", uploads)
 	r.Handle("/embed/assets/{file}", embedAssets())
 	r.Get("/embed/{id}", s.embed)
+	r.Post("/v1/qoe", s.qoe)
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(requireAPIKey(d.APIKeys))

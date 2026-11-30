@@ -13,6 +13,18 @@ upstream media_api {
     keepalive 32;
 }
 
+# JSON access logs (shipped to Loki). The HLS format deliberately omits the path: it contains
+# the signed token, which must not end up in log storage. $uri (not $request_uri) is used
+# elsewhere so query strings (embed tokens) are not logged either.
+log_format main_json escape=json '{"time":"$time_iso8601","service":"nginx","kind":"proxy",'
+    '"method":"$request_method","uri":"$uri","status":$status,"bytes_sent":$bytes_sent,'
+    '"request_time":$request_time,"upstream_time":"$upstream_response_time",'
+    '"request_id":"$sent_http_x_request_id","remote_addr":"$remote_addr"}';
+log_format hls_json escape=json '{"time":"$time_iso8601","service":"nginx","kind":"hls",'
+    '"video_id":"$hls_video","file":"$hls_file","status":$status,"bytes_sent":$bytes_sent,'
+    '"request_time":$request_time,"remote_addr":"$remote_addr"}';
+access_log /dev/stdout main_json;
+
 # Playlists change during fast publish (renditions get appended) -> short cache.
 # Segments, init segments and posters never change once written -> cache for a year.
 map $hls_file $hls_cache_control {
@@ -36,6 +48,7 @@ server {
     # The token is in the PATH, so relative URIs inside playlists inherit it.
     # Only known file names are accepted (no traversal, no access to uploads/).
     location ~ "^/hls/(?<hls_token>[A-Za-z0-9_-]{22})/(?<hls_expires>[0-9]{10,12})/(?<hls_video>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/(?<hls_file>master\.m3u8|poster\.jpg|(?:360p|720p|1080p)/(?:index\.m3u8|init\.mp4|seg_[0-9]{5}\.m4s))$" {
+        access_log /dev/stdout hls_json;
         secure_link $hls_token,$hls_expires;
         secure_link_md5 "$hls_expires:$hls_video:${SECURE_LINK_SECRET}";
 

@@ -434,3 +434,25 @@ playback URLs issued for student-7 / student-8
   bodies of *intercepted* requests, so the WebKit upload runs without the proxy (page on
   http://myrobo.uz uploading directly, cross-origin) — not a product issue. Proxied tests rewrite
   tus `Location` because the dev service's `PUBLIC_BASE_URL` is localhost.
+
+---
+
+## Phase 8 — Observability & pilot metrics
+
+### Plan
+- Worker metrics (`internal/metrics`): transcode job/rendition durations and outcomes, webhook
+  attempt outcomes; DB collector for queue depth (`river_job` by queue/state), videos by status
+  and storage bytes (source vs HLS) + total ready video seconds (cost per video hour).
+- QoE: player sends `navigator.sendBeacon` deltas every 30 s and on page hide to
+  `POST /v1/qoe` (auth: embed token, accepted up to 1 h after expiry; values clamped; 4 KiB
+  body cap). Metrics: startup time histogram, watch/rebuffer seconds, rebuffer events, errors by
+  type, bytes downloaded, sessions — labelled by tenant and device class (bounded cardinality).
+- nginx JSON access logs (HLS bytes per request) → Loki via Grafana Alloy; all service logs too.
+- `deploy/observability/`: Prometheus (scrape + alert rules), Alertmanager, Loki, Alloy, Grafana
+  with provisioned datasources + dashboard JSON; compose overlay `docker-compose.observability.yml`.
+- Alerts: target down, 5xx ratio, transcode failure ratio, transcode backlog, webhook failures,
+  rebuffering ratio > 1 %, startup p95 > 2 s (pilot criteria).
+- `docs/cost.md`: disk and traffic per hour of video, measured.
+
+### Done when
+- The dashboard shows all pilot metrics in real time.

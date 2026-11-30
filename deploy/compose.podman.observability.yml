@@ -1,0 +1,7 @@
+# rootless podman: see compose.podman.yml
+services:
+  prometheus: {oom_score_adj: 500}
+  alertmanager: {oom_score_adj: 500}
+  loki: {oom_score_adj: 500}
+  alloy: {oom_score_adj: 500}
+  grafana: {oom_score_adj: 500}
