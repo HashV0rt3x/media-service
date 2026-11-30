@@ -46,7 +46,7 @@ func main() {
 			return
 		}
 		if !verify(secret, r.Header.Get("X-Signature"), r.Header.Get("X-Webhook-Timestamp"), body) {
-			log.Printf("REJECTED invalid signature for %s", r.Header.Get("X-Webhook-ID"))
+			log.Printf("REJECTED invalid signature for %q", r.Header.Get("X-Webhook-ID")) // #nosec G706 -- %q escapes control characters
 			http.Error(w, "invalid signature", http.StatusUnauthorized)
 			return
 		}
@@ -55,7 +55,7 @@ func main() {
 		dup := seen[id]
 		seen[id] = true
 		mu.Unlock()
-		log.Printf("VERIFIED event=%s id=%s duplicate=%v body=%s", r.Header.Get("X-Webhook-Event"), id, dup, body)
+		log.Printf("VERIFIED event=%q id=%q duplicate=%v body=%q", r.Header.Get("X-Webhook-Event"), id, dup, body) // #nosec G706 -- %q escapes control characters
 		w.WriteHeader(http.StatusNoContent)
 	})
 	srv := &http.Server{Addr: *addr, ReadHeaderTimeout: 5 * time.Second}
