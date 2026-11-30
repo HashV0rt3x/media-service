@@ -173,7 +173,11 @@ func cmdDemoInit(ctx context.Context, _ []string) error {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("demo video still %s after %s", v.Status, timeout)
 		}
-		logf("waiting for transcoding (status %s)…", v.Status)
+		state := v.Status
+		if v.Partial {
+			state += ", partial: higher renditions still encoding"
+		}
+		logf("waiting for transcoding (status %s)…", state)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

@@ -39,21 +39,25 @@ init-env: ## Create .env from .env.example with random dev secrets (only if .env
 .env:
 	@$(MAKE) --no-print-directory init-env
 
-# Wait for the one-shot init service and show its summary (admin URL, API key, embed URL).
-define show_init
-	@$(COMPOSE) wait init >/dev/null 2>&1 || true
-	@$(COMPOSE) logs --no-log-prefix init 2>/dev/null | sed -n '/^=====/,$$p' | tail -n 16
+# `up --wait` treats every exited container as a failure unless another service depends on it,
+# so: wait for all services except the one-shot init to be healthy, then run init to completion
+# and show its summary (admin URL, API key, embed URL). $(1) = profile flags.
+define start_stack
+	$(COMPOSE) $(1) up -d --build --wait --wait-timeout 900 \
+	  $$($(COMPOSE) $(1) config --services 2>/dev/null | grep -vx init | tr '\n' ' ')
+	$(COMPOSE) $(1) up -d --no-recreate init
+	@$(COMPOSE) wait init >/dev/null 2>&1; rc=$$?; \
+	$(COMPOSE) logs --no-log-prefix init 2>/dev/null | sed -n '/^=====/,$$p' | tail -n 16; \
+	if [ $$rc -ne 0 ]; then echo "init failed, see: $(COMPOSE) logs init"; exit 1; fi
 endef
 
 .PHONY: up
 up: .env ## Start the core stack (postgres, migrate, api + /admin, worker, nginx, init)
-	$(COMPOSE) up -d --build --wait --wait-timeout 900
-	$(show_init)
+	$(call start_stack,)
 
 .PHONY: up-full
 up-full: .env ## Start everything: core + monitoring + backups
-	$(COMPOSE) --profile full up -d --build --wait --wait-timeout 900
-	$(show_init)
+	$(call start_stack,--profile full)
 
 .PHONY: down
 down: ## Stop all services (volumes and data are kept)
