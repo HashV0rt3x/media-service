@@ -61,12 +61,12 @@ func (s *server) uploadAuth(next http.Handler) http.Handler {
 			return
 		}
 		ip := ClientIPFrom(r.Context())
-		if blocked, wait := s.authFail.blocked(ip); blocked {
+		if blocked, wait := s.authFail.Blocked(ip); blocked {
 			tooMany(w, r, "auth_fail", wait)
 			return
 		}
 		unauthorized := func(w http.ResponseWriter, r *http.Request) {
-			s.authFail.allow(ip)
+			s.authFail.Allow(ip)
 			unauthorized(w, r)
 		}
 		tok := bearerToken(r)

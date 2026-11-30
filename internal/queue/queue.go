@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 )
 
 // Queue names.
@@ -28,13 +29,20 @@ type TranscodeArgs struct {
 
 func (TranscodeArgs) Kind() string { return "transcode" }
 
-// InsertOpts: a video is transcoded by at most one job at a time; up to 5 attempts.
+// InsertOpts: a video has at most one live transcode job (waiting, running or retrying); up
+// to 5 attempts. Finished jobs (completed/cancelled/discarded) don't block a new one, so an
+// admin can re-run transcoding.
 func (TranscodeArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{
 		Queue:       QueueTranscode,
 		MaxAttempts: 5,
-		UniqueOpts:  river.UniqueOpts{ByArgs: true},
+		UniqueOpts:  river.UniqueOpts{ByArgs: true, ByState: liveStates},
 	}
+}
+
+var liveStates = []rivertype.JobState{
+	rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+	rivertype.JobStateScheduled, rivertype.JobStateRetryable,
 }
 
 // PurgeArgs removes all stored media of a deleted video.

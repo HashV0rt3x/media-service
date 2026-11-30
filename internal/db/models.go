@@ -9,6 +9,47 @@ import (
 	"time"
 )
 
+type Admin struct {
+	ID            string
+	Email         string
+	Name          string
+	PasswordHash  string
+	TotpSecretEnc []byte
+	TotpEnabled   bool
+	TotpLastStep  int64
+	FailedLogins  int32
+	LockedUntil   *time.Time
+	LastLoginAt   *time.Time
+	DisabledAt    *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+type AdminAuditLog struct {
+	ID         int64
+	AdminID    *string
+	AdminEmail string
+	Action     string
+	TargetType string
+	TargetID   string
+	Details    json.RawMessage
+	Success    bool
+	Ip         string
+	CreatedAt  time.Time
+}
+
+type AdminSession struct {
+	ID         string
+	AdminID    string
+	CsrfToken  string
+	MfaPending bool
+	Ip         string
+	UserAgent  string
+	CreatedAt  time.Time
+	LastSeenAt time.Time
+	ExpiresAt  time.Time
+}
+
 type ApiKey struct {
 	ID         string
 	TenantID   string

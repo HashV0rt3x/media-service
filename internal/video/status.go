@@ -43,14 +43,15 @@ var ErrInvalidTransition = errors.New("invalid video state transition")
 //	created → uploading → uploaded → processing → ready | failed
 //
 // Any pre-ready state may fail (abandoned or rejected upload, enqueue error, bad input).
-// ready(partial) → ready is the fast-publish completion; ready and failed are otherwise final.
+// ready(partial) → ready is the fast-publish completion. failed → uploaded is only used by the
+// admin "retry transcode" action (Service.RetryTranscode), when the source file still exists.
 var allowed = map[Status][]Status{
 	StatusCreated:    {StatusUploading, StatusFailed},
 	StatusUploading:  {StatusUploaded, StatusFailed},
 	StatusUploaded:   {StatusProcessing, StatusFailed},
 	StatusProcessing: {StatusReady, StatusFailed},
 	StatusReady:      {StatusReady},
-	StatusFailed:     {},
+	StatusFailed:     {StatusUploaded},
 }
 
 // CheckTransition validates moving from one state to another.
