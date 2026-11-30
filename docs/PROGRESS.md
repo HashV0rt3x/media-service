@@ -1,0 +1,95 @@
+# PROGRESS — media-service
+
+> Source of truth for the autonomous roadmap run. If a session restarts, read this file first
+> and resume from **Current phase**.
+
+## Status
+
+- **Current phase:** 2 — Database & storage
+- **Branch:** `feat/roadmap` (branched from `main`, which holds only docs/ARCHITECTURE.md + ROADMAP)
+
+| Phase | Title | Status |
+|------:|-------|--------|
+| 0 | Preparation (toolchain) | done (see below) |
+| 1 | Project skeleton | done (CI run pending GitHub) |
+| 2 | Database & storage | in progress |
+| 3 | Tenants, API keys, uploads | todo |
+| 4 | Transcoding worker | todo |
+| 5 | Delivery & player | todo |
+| 6 | Webhooks | todo |
+| 7 | MyRobo integration (examples only) | todo |
+| 8 | Observability & pilot metrics | todo |
+| 9 | Hardening | todo |
+
+## Environment (Phase 0)
+
+The machine had no Go/Docker. Installed at user level (no sudo):
+
+- Go 1.27.4 → `~/.local/go` (sha256 verified against go.dev JSON)
+- `golangci-lint` v2.15.0, `sqlc` v1.31.1, `goose` v3.30.2, `govulncheck` → `~/go/bin`
+- Docker is not installed; **podman 6.2 (rootless)** is used instead, with the official
+  `docker-compose` v5.8.1 CLI plugin (`~/.docker/cli-plugins`, sha256 verified) driving it via
+  `podman compose` and the user podman socket (`systemctl --user start podman.socket`).
+- FFmpeg 9.0.2 was already installed (`/usr/bin/ffmpeg`, `/usr/bin/ffprobe`).
+
+Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman ...`.
+
+## Needs Jaloliddin
+
+(things only the owner can decide/provide; safe placeholders are used meanwhile)
+
+1. **Go module path** — using `media-service`. Rename to the real GitHub path
+   (e.g. `github.com/<org>/media-service`) with `go mod edit -module` + import rewrite.
+2. **GitHub repo + CI** — repo is local only; `.github/workflows/ci.yml` passes `actionlint`
+   and every step it runs was run locally, but it has never run on GitHub. Push the repo and
+   confirm the workflow is green (needs QEMU on the runner for the arm64 image — the workflow
+   sets that up).
+
+## Decisions log
+
+- Work happens on branch `feat/roadmap`; `main` only has the initial docs commit.
+- Dev stack runs on rootless podman. `deploy/compose.podman.yml` (auto-added by the Makefile
+  when `DOCKER=podman`) raises `oom_score_adj` because rootless podman otherwise refuses `exec`
+  into compose-created containers, which breaks healthchecks. Bind mounts use `:z` for SELinux.
+- nginx hides `/metrics`; Prometheus scrapes api/worker on the internal network.
+- Images are Alpine-based (busybox `wget` for healthchecks), run as uid 10001.
+
+---
+
+## Phase 1 — Project skeleton
+
+### Plan
+- `go.mod` (module `media-service`), folder layout from docs/ARCHITECTURE.md.
+- `internal/config`: env-only config with validation (secrets required, min length).
+- `internal/logx`: slog JSON/text handler, request/job ID carried in context.
+- `internal/httpapi`: chi router, request-ID middleware (accepts sane `X-Request-ID`
+  or generates one), access log, panic recovery → 500, Prometheus HTTP metrics,
+  `/healthz` (liveness), `/readyz` (pings Postgres), `/metrics`.
+- `internal/db`: pgx pool constructor.
+- `cmd/api`, `cmd/worker`: graceful shutdown on SIGINT/SIGTERM; worker serves
+  `/healthz`, `/readyz`, `/metrics` on its own port.
+- `deploy/Dockerfile` (multi-stage, multi-arch via `TARGETARCH`, non-root),
+  `deploy/docker-compose.yml` (postgres, api, worker, nginx), nginx config template.
+- `Makefile`: `run`, `test`, `lint`, `migrate`, `sqlc`, compose helpers.
+- `.github/workflows/ci.yml`: test (with Postgres service), lint, multi-arch buildx image build.
+
+### Done when
+- `docker compose up` brings everything up, `/readyz` returns 200, CI green.
+
+### Evidence
+```
+$ make test            -> ok internal/config, ok internal/httpapi
+$ make lint            -> go vet clean; golangci-lint "0 issues."
+$ make DOCKER=podman up
+  Container media-service-postgres-1 Healthy / api-1 Healthy / worker-1 Healthy / nginx-1 Healthy
+$ curl -i http://localhost:8000/readyz          (through nginx)
+  HTTP/1.1 200 OK, X-Request-Id: 877e6214..., {"postgres":"up","status":"ok"}
+$ podman stop media-service-postgres-1; curl http://localhost:8000/readyz
+  {"postgres":"down","status":"unavailable"} -> 503   (back to 200 after start)
+$ curl http://127.0.0.1:9090/readyz             (worker ops port) -> {"postgres":"up","status":"ok"}
+$ curl http://localhost:8000/metrics            -> 404 (blocked at nginx); api:8080/metrics has http_requests_total
+$ GOOS=linux GOARCH=arm64 go build ./cmd/...    -> ok (multi-arch Go build)
+$ actionlint                                    -> ok
+```
+- Not verifiable locally: CI on GitHub (no remote) and the arm64 *image* build (no QEMU/binfmt
+  on this host; buildx+QEMU in CI handles it). Both listed under "Needs Jaloliddin".
