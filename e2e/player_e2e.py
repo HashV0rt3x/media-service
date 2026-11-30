@@ -116,6 +116,9 @@ def run_case(p, name, launch, ctx_opts):
         "() => { const wm = document.querySelector('.wm'); return [wm.style.top, wm.style.left]; }"
     )
 
+    # Flush the QoE beacon now (closing the browser doesn't reliably fire pagehide).
+    result["qoe"] = f.evaluate("() => { const q = Object.assign({}, window.MSPlayer.qoe); window.MSPlayer.flushQoE(); return q; }")
+
     # --- fullscreen: iPhone must use the CSS container and keep the watermark on screen ----
     mode = f.evaluate("() => window.MSPlayer.fullscreenMode")
     fs = {"mode": mode}

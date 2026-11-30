@@ -1,0 +1,87 @@
+# Alert thresholds follow the pilot success criteria in docs/ROADMAP.md (Phase 10):
+# transcode/upload errors < 1 %, average startup < 2 s, rebuffering < 1 %, no incidents.
+groups:
+  - name: media-service
+    rules:
+      - alert: MediaTargetDown
+        expr: up{job=~"api|worker"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.job }} is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }} for 2 minutes."
+
+      - alert: MediaAPI5xxRatioHigh
+        expr: |
+          sum(rate(http_requests_total{job="api",code=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_requests_total{job="api"}[5m])), 1e-9) > 0.02
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "API 5xx ratio above 2 %"
+
+      - alert: TranscodeFailureRatioHigh
+        expr: |
+          sum(increase(media_transcode_jobs_total{outcome=~"failed|invalid_input"}[1h]))
+            / clamp_min(sum(increase(media_transcode_jobs_total{outcome=~"success|failed|invalid_input"}[1h])), 1) > 0.05
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 5 % of videos failed processing in the last hour (pilot target < 1 %)"
+
+      - alert: TranscodeBacklog
+        expr: max(media_queue_oldest_available_seconds{queue="transcode"}) > 900
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Videos wait more than 15 minutes for a transcode worker"
+          description: "Add workers (TRANSCODE_WORKERS / replicas) or check the worker logs."
+
+      - alert: TranscodeJobsStuckRetrying
+        expr: sum(media_queue_jobs{queue="transcode",state="retryable"}) > 5
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Several transcode jobs keep failing and retrying"
+
+      - alert: WebhookDeliveriesFailing
+        expr: |
+          sum(rate(media_webhook_attempts_total{outcome!="success"}[30m]))
+            / clamp_min(sum(rate(media_webhook_attempts_total[30m])), 1e-9) > 0.5
+          and sum(rate(media_webhook_attempts_total[30m])) > 0
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Most webhook deliveries fail (tenant endpoint down?)"
+
+      - alert: RebufferingRatioHigh
+        expr: |
+          sum(rate(media_qoe_rebuffer_seconds_total[30m]))
+            / clamp_min(sum(rate(media_qoe_watch_seconds_total[30m])) + sum(rate(media_qoe_rebuffer_seconds_total[30m])), 1e-9) > 0.01
+          and sum(rate(media_qoe_watch_seconds_total[30m])) > 0.1
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Viewers spend more than 1 % of the time buffering (pilot target)"
+
+      - alert: StartupTimeHigh
+        expr: |
+          sum(rate(media_qoe_startup_seconds_sum[30m])) / clamp_min(sum(rate(media_qoe_startup_seconds_count[30m])), 1e-9) > 2
+          and sum(rate(media_qoe_startup_seconds_count[30m])) > 0
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Average playback startup above 2 s (pilot target)"
+
+      - alert: PlayerFatalErrors
+        expr: sum(increase(media_qoe_errors_total{fatal="true"}[15m])) > 10
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 10 fatal player errors in 15 minutes"
+
+      - alert: MetricsDBCollectorFailing
+        expr: max(media_db_collector_errors) == 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Worker cannot read queue/library metrics from Postgres"

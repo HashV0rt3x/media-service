@@ -1,0 +1,25 @@
+# Routing for media-service alerts. The receiver is a placeholder: configure Telegram/e-mail
+# with real credentials outside the repository (see docs/PROGRESS.md, "Needs Jaloliddin").
+route:
+  receiver: pilot-team
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: pilot-team
+      repeat_interval: 1h
+
+receivers:
+  - name: pilot-team
+    # Example (fill in via a secret-mounted file, never commit the token):
+    # telegram_configs:
+    #   - bot_token_file: /etc/alertmanager/secrets/telegram_bot_token
+    #     chat_id: -1001234567890
+    #     parse_mode: HTML
+
+inhibit_rules:
+  - source_matchers: [alertname="MediaTargetDown"]
+    target_matchers: [severity="warning"]
+    equal: [job]

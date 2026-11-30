@@ -17,6 +17,7 @@ import (
 	"media-service/internal/db"
 	"media-service/internal/httpapi"
 	"media-service/internal/logx"
+	"media-service/internal/metrics"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
 	"media-service/internal/video"
@@ -47,6 +48,7 @@ func run() error {
 	}
 	defer pool.Close()
 
+	metrics.RegisterQoE()
 	store, err := storage.NewLocalFS(cfg.MediaRoot)
 	if err != nil {
 		return err
