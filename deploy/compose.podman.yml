@@ -5,5 +5,6 @@
 services:
   postgres: {oom_score_adj: 500}
   api: {oom_score_adj: 500}
+  migrate: {oom_score_adj: 500}
   worker: {oom_score_adj: 500}
   nginx: {oom_score_adj: 500}

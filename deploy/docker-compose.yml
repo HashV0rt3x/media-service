@@ -30,11 +30,21 @@ services:
       timeout: 3s
       retries: 30
 
-  api:
+  # migrate builds the api image (which also contains mediactl) and applies migrations.
+  migrate:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
       target: api
+    image: localhost/media-service-api:dev
+    entrypoint: ["/usr/local/bin/mediactl", "migrate", "up"]
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
     image: localhost/media-service-api:dev
     environment:
       <<: *app-env
@@ -43,8 +53,8 @@ services:
     volumes:
       - media:/data/media
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 5s
@@ -69,8 +79,8 @@ services:
     ports:
       - "127.0.0.1:${WORKER_METRICS_PORT:-9090}:9090"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/healthz"]
       interval: 5s
@@ -87,6 +97,7 @@ services:
     image: docker.io/library/nginx:1.30.8-alpine
     environment:
       SECURE_LINK_SECRET: ${SECURE_LINK_SECRET}
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
     volumes:
       - ./nginx/templates:/etc/nginx/templates:ro,z  # z: SELinux relabel (no-op elsewhere)
       - media:/data/media:ro

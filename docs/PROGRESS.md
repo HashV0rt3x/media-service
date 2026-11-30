@@ -5,15 +5,15 @@
 
 ## Status
 
-- **Current phase:** 2 — Database & storage
+- **Current phase:** 3 — Tenants, API keys, uploads
 - **Branch:** `feat/roadmap` (branched from `main`, which holds only CLAUDE.md + ROADMAP)
 
 | Phase | Title | Status |
 |------:|-------|--------|
 | 0 | Preparation (toolchain) | done (see below) |
 | 1 | Project skeleton | done (CI run pending GitHub) |
-| 2 | Database & storage | in progress |
-| 3 | Tenants, API keys, uploads | todo |
+| 2 | Database & storage | done |
+| 3 | Tenants, API keys, uploads | in progress |
 | 4 | Transcoding worker | todo |
 | 5 | Delivery & player | todo |
 | 6 | Webhooks | todo |
@@ -53,6 +53,11 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
   into compose-created containers, which breaks healthchecks. Bind mounts use `:z` for SELinux.
 - nginx hides `/metrics`; Prometheus scrapes api/worker on the internal network.
 - Images are Alpine-based (busybox `wget` for healthchecks), run as uid 10001.
+- UUIDs are mapped to Go `string` in sqlc (no extra uuid dependency); nullable columns are pointers.
+- Schema uses `text` + `CHECK` for statuses instead of Postgres enums (simpler migrations).
+- Soft delete (`deleted_at`) for videos; media removal happens in a background purge job.
+- nginx re-resolves the `api` upstream (`server api:8080 resolve`, nginx ≥1.27.3) so api restarts
+  don't leave it pointing at a stale IP. See ADR 0001 (River), ADR 0002 (localfs storage).
 
 ---
 
@@ -93,3 +98,38 @@ $ actionlint                                    -> ok
 ```
 - Not verifiable locally: CI on GitHub (no remote) and the arm64 *image* build (no QEMU/binfmt
   on this host; buildx+QEMU in CI handles it). Both listed under "Needs Jaloliddin".
+
+---
+
+## Phase 2 — Database & storage
+
+### Plan
+- goose migration `00001_init.sql`: tenants, api_keys, videos, renditions, webhook_endpoints,
+  webhook_deliveries (status `CHECK`, `partial only when ready` constraint, list index).
+- River schema via `rivermigrate` in the same `mediactl migrate up`.
+- sqlc (`internal/db/sqlc.yaml`) generating pgx/v5 code into `internal/db`.
+- `internal/storage`: `Storage` interface + `LocalFS` (atomic put, key validation) + tests.
+- `internal/video`: `CheckTransition` state machine + `Service` (all transitions go through
+  `transitionTx` under `SELECT … FOR UPDATE`; webhook events and jobs are emitted inside the
+  same transaction through small `Events`/`Jobs` interfaces).
+- `internal/dbtest`: creates a throw-away database per test from `TEST_DATABASE_URL`.
+
+### Done when
+- Migrations work forward/backward; storage and state machine tests pass.
+
+### Evidence
+```
+$ make DOCKER=podman test-integration
+ok  media-service/internal/config
+ok  media-service/internal/db        # TestMigrationsUpDownUp: up, up(no-op), down-all, up, down-one
+ok  media-service/internal/httpapi
+ok  media-service/internal/storage   # key validation (traversal etc.), atomic put, delete prefix
+ok  media-service/internal/video     # 10 allowed + all 39 forbidden transitions, service lifecycle,
+                                     # transactional enqueue rollback, limits/quota, pagination
+$ make lint -> 0 issues
+$ make DOCKER=podman up   # migrate container output:
+app: 00001_init.sql
+river: v1 create river migration ... river: v8 job id autoincrement
+$ podman exec media-service-api-1 mediactl migrate status|down|status|up|status
+applied 00001_init.sql / app: 00001_init.sql / pending 00001_init.sql / app: 00001_init.sql / applied 00001_init.sql
+```
