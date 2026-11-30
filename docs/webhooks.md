@@ -57,6 +57,10 @@ X-Signature: sha256=5d41402abc4b2a76b9719d911017c592…
 3. Reject timestamps more than 5 minutes from your clock (replay protection).
 4. Answer `2xx` quickly (within 10 s); do slow work asynchronously.
 5. Deliveries are **at least once**: dedupe on `X-Webhook-ID`.
+6. Order is **not guaranteed** (retries can reorder `video.partial_ready` and `video.ready`).
+   Use `data.video.status`/`partial` and `created_at`, or simply re-read
+   `GET /v1/videos/{id}`, instead of assuming order. The body's key order/whitespace may differ
+   from the examples — always verify the raw bytes.
 
 ### Go (tested — `examples/webhook-receiver`, and `webhook.Verify` in this repo)
 
@@ -73,7 +77,7 @@ func verify(secret, signature, timestamp string, body []byte) bool {
 }
 ```
 
-### Python (tested against a real delivery, see PROGRESS Phase 6)
+### Python (tested against payloads signed by this service's Go signer)
 
 ```python
 import hashlib, hmac, time

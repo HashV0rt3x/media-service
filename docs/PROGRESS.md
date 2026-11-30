@@ -5,7 +5,7 @@
 
 ## Status
 
-- **Current phase:** 6 — Webhooks
+- **Current phase:** 7 — MyRobo integration (examples only)
 - **Branch:** `feat/roadmap` (branched from `main`, which holds only docs/ARCHITECTURE.md + ROADMAP)
 
 | Phase | Title | Status |
@@ -16,8 +16,8 @@
 | 3 | Tenants, API keys, uploads | done |
 | 4 | Transcoding worker | done |
 | 5 | Delivery & player | done |
-| 6 | Webhooks | in progress |
-| 7 | MyRobo integration (examples only) | todo |
+| 6 | Webhooks | done |
+| 7 | MyRobo integration (examples only) | in progress |
 | 8 | Observability & pilot metrics | todo |
 | 9 | Hardening | todo |
 
@@ -62,6 +62,9 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
 - UUIDs are mapped to Go `string` in sqlc (no extra uuid dependency); nullable columns are pointers.
 - Schema uses `text` + `CHECK` for statuses instead of Postgres enums (simpler migrations).
 - Soft delete (`deleted_at`) for videos; media removal happens in a background purge job.
+- Rootless podman: containers on the compose network cannot reach a process on the host
+  (`host.containers.internal` times out), so local webhook receivers run as a container on
+  `media-service_default`. Not an issue in Docker/Swarm.
 - nginx re-resolves the `api` upstream (`server api:8080 resolve`, nginx ≥1.27.3) so api restarts
   don't leave it pointing at a stale IP. See ADR 0001 (River), ADR 0002 (localfs storage).
   In dev (podman) a restarted api gets a new IP, so nginx returns 502/504 for up to ~10s
@@ -341,3 +344,31 @@ browsers); plays on phone and desktop browsers ✔ (emulated; physical devices u
 
 ### Done when
 - A test receiver verifies the signature; if it is down, the message still arrives later.
+
+### Evidence
+Tests (`make DOCKER=podman test-integration` all ok, `make lint` 0 issues):
+- `TestSignVerify`, `TestBackoff` (30 s → 6 h cap, 15 attempts ≈ 1–2 days), `TestValidateURL`
+  (http, RFC1918, 169.254.169.254, ::1, localhost, credentials rejected), `TestPublicAddr`,
+  `TestClientBlocksPrivateAddresses` (dial to 127.0.0.1 refused, redirects not followed),
+  `TestSealer` (wrong tenant AAD / tampered / other key fail).
+- `TestDeliveryWhenReceiverComesBackLater` (River + Postgres): receiver port closed → 2 failed
+  attempts ("connection refused", status pending) → receiver started on the same port →
+  delivered at attempt 3, signature verified by a receiver using `webhook.Verify`; other tenant
+  and unsubscribed endpoints received nothing.
+- `TestWebhookEndpoints`: validation errors, secret shown once and stored encrypted, list hides
+  secret, cross-tenant 404, test event → delivery + job, unsubscribed event not delivered.
+
+Compose stack (`WEBHOOK_RETRY_BASE=10s`), example receiver `examples/webhook-receiver` run as a
+container on the compose network:
+```
+11:40:05 endpoint registered (http://webhook-receiver:9999/hook), receiver NOT running; video uploaded
+11:40:22 video.ready         pending attempts=2  "lookup webhook-receiver … no such host"
+         video.partial_ready pending attempts=2  (same)
+11:40:22 receiver container started
+11:40:38 receiver: VERIFIED event="video.ready" …
+11:40:40 receiver: VERIFIED event="video.partial_ready" …
+deliveries: both succeeded, attempts=3, last_status_code=204
+```
+Python verification snippet from `docs/webhooks.md` verified a Go-signed payload (UTF-8 body)
+→ True; tampered body / wrong key → False. Node/PHP snippets are not executed here (no runtimes).
+Design: ADR 0007.
