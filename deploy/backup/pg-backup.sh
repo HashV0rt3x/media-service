@@ -13,16 +13,18 @@ mkdir -p "$dir"
 backup() {
   ts=$(date -u +%Y%m%dT%H%M%SZ)
   out="$dir/media-$ts.dump"
-  pg_dump --format=custom --compress=6 --no-owner --file="$out.partial"
-  pg_restore --list "$out.partial" >/dev/null   # the archive must be readable
-  sha256sum "$out.partial" | sed "s|$out.partial|$(basename "$out")|" > "$out.sha256"
-  mv "$out.partial" "$out"
-  find "$dir" -name 'media-*.dump*' -type f -mtime +"$BACKUP_RETENTION_DAYS" -delete
+  # (explicit "|| return 1": set -e does not apply inside a function used as an if-condition)
+  pg_dump --format=custom --compress=6 --no-owner --file="$out.partial" || { rm -f "$out.partial"; return 1; }
+  pg_restore --list "$out.partial" >/dev/null || { rm -f "$out.partial"; return 1; }  # archive must be readable
+  sha256sum "$out.partial" | sed "s|$out.partial|$(basename "$out")|" > "$out.sha256" || return 1
+  mv "$out.partial" "$out" || return 1
+  find "$dir" -name 'media-*.dump*' -type f -mtime +"$BACKUP_RETENTION_DAYS" -delete || return 1
   echo "{\"level\":\"INFO\",\"msg\":\"postgres backup done\",\"file\":\"$(basename "$out")\",\"bytes\":$(wc -c < "$out")}"
 }
 
+# Healthcheck: /tmp/last-success is touched after every successful run.
 if [ "${ONCE:-0}" = 1 ]; then backup; exit 0; fi
 while true; do
-  backup || echo '{"level":"ERROR","msg":"postgres backup failed"}'
+  if backup; then touch /tmp/last-success; else echo '{"level":"ERROR","msg":"postgres backup failed"}'; fi
   sleep "$BACKUP_INTERVAL"
 done

@@ -3,6 +3,9 @@
 # Resumable uploads stream large bodies straight through to the API.
 client_max_body_size 0;
 
+# Container healthcheck (local only, independent of the API).
+location = /nginx-healthz { access_log off; allow 127.0.0.1; allow ::1; deny all; default_type text/plain; return 200 "ok\n"; }
+
 # Metrics are scraped on the internal network, never exposed publicly.
 location = /metrics { return 404; }
 

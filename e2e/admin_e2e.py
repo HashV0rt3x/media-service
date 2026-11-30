@@ -21,7 +21,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("MEDIA_BASE_URL", "http://localhost:8000").rstrip("/")
-# Use the dev HTTPS listener (make dev-tls, https://localhost:8443) for WebKit: unlike Chrome and
+# Use the dev HTTPS listener (https://localhost:8443, certificate from the compose prepare service) for WebKit: unlike Chrome and
 # Firefox it refuses Secure/__Host- cookies on http://localhost.
 HTTPS = BASE.startswith("https://")
 EMAIL = os.environ["ADMIN_EMAIL"]

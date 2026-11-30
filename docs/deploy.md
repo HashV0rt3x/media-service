@@ -1,4 +1,29 @@
-# Deploying media-service on Docker Swarm (pilot)
+# Deploying media-service
+
+## Local / single machine (development, demos)
+
+One file, `docker-compose.yml` at the repo root:
+
+```sh
+make init-env && make up-full      # or: docker compose --profile full up -d
+```
+
+| profile | services |
+|---------|----------|
+| (default, core) | postgres, migrate (one-shot), prepare (one-shot: volume owner + dev TLS cert), api (+ /admin), worker, nginx (HTTP 8000, HTTPS 8443), init (one-shot demo setup) |
+| `monitoring` | prometheus, alertmanager, loki, alloy (log shipper), grafana |
+| `backup` | pg-backup (pg_dump every 6 h), media-backup (restic) |
+| `full` | all of the above |
+
+Startup order is enforced with healthchecks and `depends_on` (`service_healthy`,
+`service_completed_successfully`); every long-running service has a healthcheck and
+`restart: unless-stopped`. Data lives in named volumes (`pgdata`, `media`, `grafana`,
+`prometheus`, `loki`, `backups`, `certs`, `init-state`, `work`) and survives `make down`.
+Configuration is only `.env` (see `.env.example`). Podman: `make init-env` detects it and sets
+`OOM_SCORE_ADJ=500` (rootless podman refuses healthcheck `exec` otherwise) and the podman API socket
+for the log shipper.
+
+## Docker Swarm (pilot production)
 
 Target: MyRobo's ARM64 servers running Docker Swarm. Files: `deploy/stack.yml`,
 `deploy/backup/`, `deploy/observability/`. Not yet exercised on a real Swarm cluster (no Swarm
@@ -86,7 +111,7 @@ Rate limits are per api replica (ADR 0009): with 2 replicas the effective per-ke
 
 ## Observability
 
-`deploy/docker-compose.observability.yml` + `deploy/observability/` contain Prometheus, alert
+The `monitoring` profile of `docker-compose.yml` + `deploy/observability/` contain Prometheus, alert
 rules, Alertmanager, Loki, Alloy and Grafana with the pilot dashboard; deploy them as a
 second stack on the `backend` network (scrape `api:8080` and `worker:9090`; Alloy needs the
 Docker socket of each node).

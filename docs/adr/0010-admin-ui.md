@@ -38,6 +38,6 @@ frontend team and no Node toolchain.
 
 ## Consequences
 - Admin over plain HTTP doesn't work in Safari/WebKit (Secure cookies) — by design; dev has an
-  optional HTTPS listener (`make dev-tls`, port 8443).
+  HTTPS listener on port 8443 (self-signed certificate created by the compose `prepare` service).
 - Single admin role: every admin can do everything (audit log is the control). Roles are future
   work if more operators join.
