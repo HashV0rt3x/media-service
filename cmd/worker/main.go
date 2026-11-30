@@ -1,4 +1,4 @@
-// Command worker runs background jobs (transcoding, webhooks).
+// Command worker runs background jobs (transcoding, media purge, maintenance, webhooks).
 package main
 
 import (
@@ -12,10 +12,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/riverqueue/river"
+
 	"media-service/internal/config"
 	"media-service/internal/db"
 	"media-service/internal/httpapi"
 	"media-service/internal/logx"
+	"media-service/internal/queue"
+	"media-service/internal/storage"
+	"media-service/internal/transcode"
+	"media-service/internal/video"
 )
 
 func main() {
@@ -42,6 +48,40 @@ func run() error {
 	}
 	defer pool.Close()
 
+	store, err := storage.NewLocalFS(cfg.MediaRoot)
+	if err != nil {
+		return err
+	}
+	tools, err := transcode.NewTools(ctx, cfg.FFmpegThreads, cfg.FFmpegPreset)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(cfg.WorkDir, 0o750); err != nil {
+		return fmt.Errorf("work dir: %w", err)
+	}
+	log.Info("ffmpeg ready", "encoder", tools.Encoder, "threads", cfg.FFmpegThreads, "preset", cfg.FFmpegPreset)
+
+	// The queue client is created after the workers are registered; the service only uses
+	// it at job time.
+	q := &queue.River{}
+	videos := video.NewService(pool, q, nil, cfg.MaxUploadBytes)
+	workers := river.NewWorkers()
+	transcode.Register(workers, transcode.Deps{
+		Videos: videos, Store: store, Tools: tools, WorkDir: cfg.WorkDir,
+		JobTimeout: cfg.TranscodeTimeout, IncompleteTTL: cfg.UploadCompleteTTL, Log: log,
+	})
+	rc, err := queue.NewWorker(pool, log, workers, queue.WorkerConfig{
+		TranscodeWorkers:     cfg.TranscodeWorkers,
+		WebhookWorkers:       cfg.WebhookWorkers,
+		JobTimeout:           cfg.TranscodeTimeout,
+		RescueStuckJobsAfter: cfg.RescueStuckJobsAfter,
+		PeriodicJobs:         transcode.PeriodicJobs(),
+	})
+	if err != nil {
+		return err
+	}
+	q.Client = rc.Client
+
 	ops := &http.Server{
 		Addr:              cfg.MetricsAddr,
 		Handler:           httpapi.NewOpsHandler(log, pool),
@@ -52,6 +92,10 @@ func run() error {
 		log.Info("worker ops listening", "addr", cfg.MetricsAddr)
 		errc <- ops.ListenAndServe()
 	}()
+	if err := rc.Client.Start(ctx); err != nil {
+		return fmt.Errorf("start queue: %w", err)
+	}
+	log.Info("worker started", "transcode_workers", cfg.TranscodeWorkers, "rescue_after", cfg.RescueStuckJobsAfter.String())
 
 	select {
 	case err := <-errc:
@@ -61,7 +105,17 @@ func run() error {
 	case <-ctx.Done():
 		log.Info("shutting down")
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Give running jobs a short grace period, then cancel them; River retries cancelled
+	// jobs later, and finished renditions are skipped on retry.
+	stopCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	if err := rc.Client.Stop(stopCtx); err != nil {
+		log.Warn("graceful stop timed out; cancelling running jobs", "err", err)
+		cctx, ccancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer ccancel()
+		_ = rc.Client.StopAndCancel(cctx)
+	}
+	shutdownCtx, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel2()
 	return ops.Shutdown(shutdownCtx)
 }
