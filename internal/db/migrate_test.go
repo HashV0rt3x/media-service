@@ -37,7 +37,7 @@ func TestMigrationsUpDownUp(t *testing.T) {
 		{"up again is a no-op", func() ([]string, error) { return db.MigrateUp(ctx, pool) }, 7},
 		{"down all", func() ([]string, error) { return db.MigrateDown(ctx, pool, true) }, 0},
 		{"up after down", func() ([]string, error) { return db.MigrateUp(ctx, pool) }, 7},
-		{"down one step", func() ([]string, error) { return db.MigrateDown(ctx, pool, false) }, 7}, // only 00002 rolled back
+		{"down one step", func() ([]string, error) { return db.MigrateDown(ctx, pool, false) }, 7}, // only the latest migration rolled back
 	}
 	for _, s := range steps {
 		out, err := s.run()

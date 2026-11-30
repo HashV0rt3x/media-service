@@ -64,3 +64,12 @@ SELECT * FROM videos
 WHERE status = 'uploading' AND deleted_at IS NULL AND updated_at < @older_than
 ORDER BY updated_at
 LIMIT 100;
+
+-- name: ListFailedUnpurged :many
+SELECT * FROM videos
+WHERE status = 'failed' AND source_purged_at IS NULL AND updated_at < @older_than
+ORDER BY updated_at
+LIMIT 100;
+
+-- name: MarkSourcePurged :exec
+UPDATE videos SET source_purged_at = now() WHERE id = @id;

@@ -68,6 +68,7 @@ type Video struct {
 	UpdatedAt       time.Time
 	ReadyAt         *time.Time
 	DeletedAt       *time.Time
+	SourcePurgedAt  *time.Time
 }
 
 type WebhookDelivery struct {

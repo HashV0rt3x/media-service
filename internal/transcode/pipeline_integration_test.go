@@ -396,3 +396,34 @@ func TestTranscodeDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMaintenancePurgesFailedSources(t *testing.T) {
+	h := newHarness(t, 0)
+	ctx := context.Background()
+	id := h.upload(t, "corrupt.mp4")
+	if _, err := h.videos.StartProcessing(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.videos.Fail(ctx, id, "bad"); err != nil {
+		t.Fatal(err)
+	}
+	mw := &transcode.MaintenanceWorker{Videos: h.videos, Store: h.store, IncompleteTTL: time.Hour, Log: h.log}
+	run := func(at time.Time) {
+		mw.Now = func() time.Time { return at }
+		if err := mw.Work(ctx, &river.Job[queue.MaintenanceArgs]{JobRow: &rivertype.JobRow{ID: 9, Kind: "maintenance"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(time.Now()) // too early: kept
+	if ok, _ := h.store.Exists(ctx, storage.UploadKey(id)); !ok {
+		t.Fatal("source of a recently failed video must be kept")
+	}
+	run(time.Now().Add(transcode.FailedSourceRetention + time.Hour))
+	if ok, _ := h.store.Exists(ctx, storage.UploadKey(id)); ok {
+		t.Fatal("source not purged")
+	}
+	v, _ := h.videos.GetAny(ctx, id)
+	if v.SourcePurgedAt == nil || v.Status != "failed" {
+		t.Fatalf("video %+v", v)
+	}
+}

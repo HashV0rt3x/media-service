@@ -411,7 +411,11 @@ func (w *PurgeWorker) Work(ctx context.Context, job *river.Job[queue.PurgeArgs])
 	return nil
 }
 
-// MaintenanceWorker completes uploads whose finish hook failed and expires abandoned ones.
+// FailedSourceRetention is how long the source of a failed video is kept (for support/debugging).
+const FailedSourceRetention = 7 * 24 * time.Hour
+
+// MaintenanceWorker completes uploads whose finish hook failed, expires abandoned ones and
+// deletes the source files of videos that failed more than FailedSourceRetention ago.
 type MaintenanceWorker struct {
 	river.WorkerDefaults[queue.MaintenanceArgs]
 	Videos        *video.Service
@@ -455,6 +459,21 @@ func (w *MaintenanceWorker) Work(ctx context.Context, job *river.Job[queue.Maint
 		_ = w.Store.Delete(ctx, storage.UploadKey(v.ID))
 		_ = w.Store.Delete(ctx, storage.UploadKey(v.ID)+".info")
 		log.Info("expired abandoned upload", "video_id", v.ID)
+	}
+	failed, err := w.Videos.FailedUnpurged(ctx, now.Add(-FailedSourceRetention))
+	if err != nil {
+		return err
+	}
+	for _, v := range failed {
+		if err := w.Store.Delete(ctx, storage.UploadKey(v.ID)); err != nil {
+			log.Warn("purge failed source", "video_id", v.ID, "err", err)
+			continue
+		}
+		_ = w.Store.Delete(ctx, storage.UploadKey(v.ID)+".info")
+		if err := w.Videos.MarkSourcePurged(ctx, v.ID); err != nil {
+			return err
+		}
+		log.Info("purged source of failed video", "video_id", v.ID)
 	}
 	return nil
 }
