@@ -233,3 +233,27 @@ func TestTranscodeRendition(t *testing.T) {
 		t.Fatalf("poster %v", err)
 	}
 }
+
+func TestTimeoutPolicy(t *testing.T) {
+	p := TimeoutPolicy{Min: 10 * time.Minute, Max: 6 * time.Hour, Factor: 3}
+	tests := []struct {
+		name       string
+		dur        float64
+		renditions int
+		want       time.Duration
+	}{
+		{"tiny clip gets the minimum", 5, 1, 10*time.Minute + 15*time.Second},
+		{"10 min lecture, 3 renditions", 600, 3, 10*time.Minute + 90*time.Minute},
+		{"4 h lecture is capped", 4 * 3600, 3, 6 * time.Hour},
+		{"zero renditions treated as one", 60, 0, 13 * time.Minute},
+		{"negative duration", -5, 3, 10 * time.Minute},
+		{"absurd duration", 1e300, 3, 6 * time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := p.For(tt.dur, tt.renditions); got != tt.want {
+				t.Fatalf("For(%v,%d) = %v, want %v", tt.dur, tt.renditions, got, tt.want)
+			}
+		})
+	}
+}

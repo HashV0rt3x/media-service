@@ -67,13 +67,16 @@ func run() error {
 	videos := video.NewService(pool, q, nil, cfg.MaxUploadBytes)
 	workers := river.NewWorkers()
 	transcode.Register(workers, transcode.Deps{
-		Videos: videos, Store: store, Tools: tools, WorkDir: cfg.WorkDir,
-		JobTimeout: cfg.TranscodeTimeout, IncompleteTTL: cfg.UploadCompleteTTL, Log: log,
+		Pool: pool, Videos: videos, Store: store, Tools: tools, WorkDir: cfg.WorkDir,
+		Timeouts: transcode.TimeoutPolicy{
+			Min: cfg.TranscodeTimeoutMin, Max: cfg.TranscodeTimeoutMax, Factor: cfg.TranscodeTimeoutFactor,
+		},
+		IncompleteTTL: cfg.UploadCompleteTTL, Log: log,
 	})
 	rc, err := queue.NewWorker(pool, log, workers, queue.WorkerConfig{
 		TranscodeWorkers:     cfg.TranscodeWorkers,
 		WebhookWorkers:       cfg.WebhookWorkers,
-		JobTimeout:           cfg.TranscodeTimeout,
+		JobTimeout:           cfg.TranscodeTimeoutMax,
 		RescueStuckJobsAfter: cfg.RescueStuckJobsAfter,
 		PeriodicJobs:         transcode.PeriodicJobs(),
 	})
@@ -95,7 +98,8 @@ func run() error {
 	if err := rc.Client.Start(ctx); err != nil {
 		return fmt.Errorf("start queue: %w", err)
 	}
-	log.Info("worker started", "transcode_workers", cfg.TranscodeWorkers, "rescue_after", cfg.RescueStuckJobsAfter.String())
+	log.Info("worker started", "transcode_workers", cfg.TranscodeWorkers, "rescue_after", cfg.RescueStuckJobsAfter.String(),
+		"transcode_timeout_max", cfg.TranscodeTimeoutMax.String())
 
 	select {
 	case err := <-errc:

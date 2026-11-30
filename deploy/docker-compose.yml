@@ -84,7 +84,7 @@ services:
       <<: *app-env
       METRICS_ADDR: ":9090"
       TRANSCODE_WORKERS: ${TRANSCODE_WORKERS:-1}
-      TRANSCODE_TIMEOUT: ${TRANSCODE_TIMEOUT:-2h}
+      TRANSCODE_TIMEOUT_MAX: ${TRANSCODE_TIMEOUT_MAX:-6h}
       RESCUE_STUCK_JOBS_AFTER: ${RESCUE_STUCK_JOBS_AFTER:-}
     volumes:
       - media:/data/media
