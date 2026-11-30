@@ -19,7 +19,7 @@ FROM alpine:3.24 AS api
 RUN apk add --no-cache ca-certificates tzdata \
  && addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app \
  && mkdir -p /data/media && chown app:app /data/media
-COPY --from=build /out/api /usr/local/bin/
+COPY --from=build /out/api /out/mediactl /usr/local/bin/
 USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/api"]
@@ -31,7 +31,7 @@ FROM alpine:3.24 AS worker
 RUN apk add --no-cache ca-certificates tzdata ffmpeg \
  && addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app \
  && mkdir -p /data/media /work && chown app:app /data/media /work
-COPY --from=build /out/worker /usr/local/bin/
+COPY --from=build /out/worker /out/mediactl /usr/local/bin/
 USER 10001:10001
 ENV WORK_DIR=/work
 EXPOSE 9090

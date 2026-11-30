@@ -1,10 +1,15 @@
 # Rendered by the official nginx image's envsubst entrypoint into /etc/nginx/conf.d/.
-# Only ${SECURE_LINK_SECRET} is substituted from the environment.
+# Variables substituted from the environment: SECURE_LINK_SECRET, NGINX_LOCAL_RESOLVERS
+# (the latter is filled in by the image when NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1).
 
 server_tokens off;
 
+# Re-resolve the api service name so restarted/rescheduled containers are picked up.
+resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+
 upstream media_api {
-    server api:8080;
+    zone media_api 64k;
+    server api:8080 resolve;
     keepalive 32;
 }
 
@@ -28,6 +33,7 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_request_buffering off;
         proxy_buffering off;
+        proxy_connect_timeout 5s;
         proxy_read_timeout 1h;
         proxy_send_timeout 1h;
     }
