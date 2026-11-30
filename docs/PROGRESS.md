@@ -5,7 +5,7 @@
 
 ## Status
 
-- **Current phase:** 3 — Tenants, API keys, uploads
+- **Current phase:** 4 — Transcoding worker
 - **Branch:** `feat/roadmap` (branched from `main`, which holds only docs/ARCHITECTURE.md + ROADMAP)
 
 | Phase | Title | Status |
@@ -13,8 +13,8 @@
 | 0 | Preparation (toolchain) | done (see below) |
 | 1 | Project skeleton | done (CI run pending GitHub) |
 | 2 | Database & storage | done |
-| 3 | Tenants, API keys, uploads | in progress |
-| 4 | Transcoding worker | todo |
+| 3 | Tenants, API keys, uploads | done |
+| 4 | Transcoding worker | in progress |
 | 5 | Delivery & player | todo |
 | 6 | Webhooks | todo |
 | 7 | MyRobo integration (examples only) | todo |
@@ -58,6 +58,13 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
 - Soft delete (`deleted_at`) for videos; media removal happens in a background purge job.
 - nginx re-resolves the `api` upstream (`server api:8080 resolve`, nginx ≥1.27.3) so api restarts
   don't leave it pointing at a stale IP. See ADR 0001 (River), ADR 0002 (localfs storage).
+  In dev (podman) a restarted api gets a new IP, so nginx returns 502/504 for up to ~10s
+  after an api restart; in Swarm the service VIP is stable.
+- Compose has a one-shot `media-init` (root) that chowns the shared media volume to uid 10001.
+- Browsers upload with a per-video **upload token** (never the API key). tusd CORS stays at its
+  default (any origin) because auth is a bearer token, not cookies. See ADR 0003.
+- tusd is mounted with download, termination and concatenation disabled; deferred length is
+  rejected (size must be known for quota checks). Upload ID is forced to the video ID.
 
 ---
 
@@ -132,4 +139,49 @@ app: 00001_init.sql
 river: v1 create river migration ... river: v8 job id autoincrement
 $ podman exec media-service-api-1 mediactl migrate status|down|status|up|status
 applied 00001_init.sql / app: 00001_init.sql / pending 00001_init.sql / app: 00001_init.sql / applied 00001_init.sql
+```
+
+---
+
+## Phase 3 — Tenants, API keys, uploads
+
+### Plan
+- `internal/auth`: API key generation/parse/hash + DB authenticator (constant-time), HMAC
+  token signer (upload/embed kinds).
+- `internal/tenant`: embed-domain normalisation (strict, CSP-safe).
+- `internal/queue`: River job args (transcode, purge, webhook) + insert-only client.
+- `internal/httpapi`: `requireAPIKey`, `POST/GET/LIST/DELETE /v1/videos`, tusd v2 library
+  handler at `/v1/uploads/` with `PreUploadCreateCallback` (auth scope, size/quota via
+  `video.BeginUpload`, ID = video ID) and `PreFinishResponseCallback` (`CompleteUpload` →
+  `uploaded` + transcode job in one tx).
+- `mediactl tenant …`, `mediactl apikey …`, `mediactl upload …` (resumable client, can simulate
+  a dropped connection with `--stop-after-bytes`).
+
+### Done when
+- A 1 GB file uploads, is interrupted mid-way and resumed; a wrong key gets 401.
+
+### Evidence
+Unit/integration (`make DOCKER=podman test-integration`, all ok; `make lint` 0 issues):
+- `TestAuthFailures`: no key / garbage / unknown well-formed key / tampered / revoked / token-as-key → 401 (+ `WWW-Authenticate`), tus without auth → 401.
+- `TestUploadInterruptResume`: 8 MiB upload, PATCH aborted mid-body, HEAD shows partial offset,
+  other tenant gets 404 on HEAD and GET, resume completes, bytes identical, status `uploaded`,
+  exactly one `transcode` job in `river_job`.
+- `TestUploadLimitsAndTokenScope`: 413 over per-file limit (declared and actual), 403 token used
+  for another video, 404 cross-video HEAD, 400 unknown JSON field, list pagination, delete → 404.
+
+Against the compose stack (through nginx, 1 GiB random file, sha256 `2173f5d8…cf27`):
+```
+$ mediactl upload --file big.bin --stop-after-bytes 419430400        # client drops connection
+upload interrupted at server offset 419430400/1073741824
+$ mediactl upload --file big.bin --video 3b84bd5e-…                  # resume
+upload complete: 1073741824 bytes (server offset 1073741824)
+GET /v1/videos/3b84bd5e-… -> {"status":"uploaded","source_size_bytes":1073741824,...}
+sha256 /data/media/uploads/3b84bd5e-… == sha256 big.bin
+
+# server crash: curl PATCH (rate-limited), api container SIGKILLed mid-transfer
+HEAD /v1/uploads/fc2c122d-… -> 200, Upload-Offset: 314572800, Upload-Length: 1073741824
+$ mediactl upload --file big.bin --video fc2c122d-…  -> upload complete, status uploaded
+sha256 on server == 2173f5d8…cf27 (identical)
+
+wrong/unknown key GET /v1/videos -> 401; no key -> 401; tus POST without auth -> 401
 ```

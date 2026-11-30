@@ -44,6 +44,18 @@ services:
         condition: service_healthy
     restart: "no"
 
+  # Makes the shared media volume writable by the unprivileged app user (uid 10001).
+  media-init:
+    image: localhost/media-service-api:dev
+    user: "0:0"
+    entrypoint: ["sh", "-c", "chown 10001:10001 /data/media && chmod 0755 /data/media"]
+    volumes:
+      - media:/data/media
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
   api:
     image: localhost/media-service-api:dev
     environment:
@@ -53,7 +65,7 @@ services:
     volumes:
       - media:/data/media
     depends_on:
-      migrate:
+      media-init:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
@@ -79,7 +91,7 @@ services:
     ports:
       - "127.0.0.1:${WORKER_METRICS_PORT:-9090}:9090"
     depends_on:
-      migrate:
+      media-init:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/healthz"]
