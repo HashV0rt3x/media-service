@@ -2,8 +2,9 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 GO        ?= go
-# docker if installed, otherwise podman (rootless podman works through the docker-compose plugin)
-DOCKER    ?= $(shell command -v docker >/dev/null 2>&1 && echo docker || echo podman)
+# docker if its daemon is reachable, otherwise podman (rootless podman works through the
+# docker-compose plugin). Override with `make DOCKER=…`.
+DOCKER    ?= $(shell docker info >/dev/null 2>&1 && echo docker || { command -v podman >/dev/null 2>&1 && echo podman || echo docker; })
 COMPOSE   ?= $(DOCKER) compose
 GOLANGCI  ?= golangci-lint
 SQLC      ?= sqlc
