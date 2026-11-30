@@ -155,7 +155,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum(rate(media_qoe_rebuffer_seconds_total[1h])) / clamp_min(sum(rate(media_qoe_watch_seconds_total[1h])) + sum(rate(media_qoe_rebuffer_seconds_total[1h])), 1e-9)",
+     "expr": "(sum(rate(media_qoe_rebuffer_seconds_total[1h])) or vector(0)) / clamp_min(sum(rate(media_qoe_watch_seconds_total[1h])) + (sum(rate(media_qoe_rebuffer_seconds_total[1h])) or vector(0)), 1e-9)",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
@@ -468,7 +468,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum by (device) (rate(media_qoe_rebuffer_seconds_total[10m])) / clamp_min(sum by (device) (rate(media_qoe_watch_seconds_total[10m])) + sum by (device) (rate(media_qoe_rebuffer_seconds_total[10m])), 1e-9)",
+     "expr": "(sum by (device) (rate(media_qoe_rebuffer_seconds_total[10m])) or 0 * sum by (device) (rate(media_qoe_watch_seconds_total[10m]))) / clamp_min(sum by (device) (rate(media_qoe_watch_seconds_total[10m])), 1e-9)",
      "legendFormat": "{{device}}",
      "datasource": {
       "type": "prometheus",
@@ -560,7 +560,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum by (type, fatal) (rate(media_qoe_errors_total[5m])) * 60",
+     "expr": "sum by (type, fatal) (rate(media_qoe_errors_total[5m])) * 60 or vector(0)",
      "legendFormat": "{{type}} fatal={{fatal}}",
      "datasource": {
       "type": "prometheus",

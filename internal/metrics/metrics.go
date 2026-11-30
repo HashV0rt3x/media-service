@@ -73,6 +73,11 @@ func RegisterWorker(pool *pgxpool.Pool, log *slog.Logger) {
 	}
 }
 
+// knownJobs are the (queue, kind) pairs of this service's River jobs.
+var knownJobs = [][2]string{
+	{"transcode", "transcode"}, {"webhooks", "webhook_delivery"}, {"default", "purge_video"}, {"default", "maintenance"},
+}
+
 // dbCollector reads queue depth and library gauges from Postgres at scrape time.
 type dbCollector struct {
 	pool *pgxpool.Pool
@@ -112,6 +117,13 @@ func (c *dbCollector) collect(ctx context.Context, ch chan<- prometheus.Metric) 
 	if err != nil {
 		return err
 	}
+	// Known queue/kind pairs are always reported (0 when idle) so dashboards show "0", not "No data".
+	counts := map[[3]string]int64{}
+	for _, qk := range knownJobs {
+		for _, st := range []string{"available", "scheduled", "running", "retryable"} {
+			counts[[3]string{qk[0], qk[1], st}] = 0
+		}
+	}
 	for rows.Next() {
 		var q, k, s string
 		var n int64
@@ -119,11 +131,14 @@ func (c *dbCollector) collect(ctx context.Context, ch chan<- prometheus.Metric) 
 			rows.Close()
 			return err
 		}
-		ch <- prometheus.MustNewConstMetric(queueJobsDesc, prometheus.GaugeValue, float64(n), q, k, s)
+		counts[[3]string{q, k, s}] = n
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
+	}
+	for key, n := range counts {
+		ch <- prometheus.MustNewConstMetric(queueJobsDesc, prometheus.GaugeValue, float64(n), key[0], key[1], key[2])
 	}
 
 	rows, err = c.pool.Query(ctx, `SELECT queue, EXTRACT(EPOCH FROM now() - min(scheduled_at))::float8 FROM river_job

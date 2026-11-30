@@ -9,6 +9,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -39,6 +40,8 @@ def has_data(resp):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minutes", type=int, default=60)
+    ap.add_argument("--allow-empty", default="", help="regex of panel titles that may legitimately be empty "
+                    "(e.g. a warnings/errors log panel on a healthy system)")
     args = ap.parse_args()
     dash = call("/api/dashboards/uid/media-service-pilot")["dashboard"]
     now = int(time.time() * 1000)
@@ -53,7 +56,10 @@ def main():
                 q["queryType"] = "range"
         resp = call("/api/ds/query", {"from": str(now - args.minutes * 60000), "to": str(now), "queries": queries})
         ok, why = has_data(resp)
-        ok_all &= ok
+        allowed = bool(args.allow_empty) and re.search(args.allow_empty, p["title"]) is not None
+        if not ok and allowed:
+            why += ", allowed"
+        ok_all &= ok or allowed
         print(f"  [{'data' if ok else 'NO DATA'}] {p['title']}" + (f"  ({why})" if why else ""))
     sys.exit(0 if ok_all else 1)
 
