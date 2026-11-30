@@ -30,8 +30,8 @@ func TestLoad(t *testing.T) {
 				if c.HTTPAddr != ":8080" || c.LogFormat != "json" || c.PlaybackTTL != 4*time.Hour {
 					t.Fatalf("unexpected defaults: %+v", c)
 				}
-				if c.RescueStuckJobsAfter != c.TranscodeTimeout+10*time.Minute {
-					t.Fatalf("rescue default not derived from timeout")
+				if c.TranscodeTimeoutMax != 6*time.Hour || c.RescueStuckJobsAfter != c.TranscodeTimeoutMax+15*time.Minute {
+					t.Fatalf("rescue default not derived from max timeout: %v %v", c.TranscodeTimeoutMax, c.RescueStuckJobsAfter)
 				}
 				if len(c.WebhookKey) != 32 {
 					t.Fatalf("webhook key len %d", len(c.WebhookKey))
@@ -48,6 +48,20 @@ func TestLoad(t *testing.T) {
 		{name: "bad duration", role: RoleAPI, mutate: func(m map[string]string) { m["PLAYBACK_TOKEN_TTL"] = "soon" }, wantErr: "PLAYBACK_TOKEN_TTL"},
 		{name: "ttl above max", role: RoleAPI, mutate: func(m map[string]string) { m["PLAYBACK_TOKEN_TTL"] = "48h" }, wantErr: "PLAYBACK_TOKEN_TTL"},
 		{name: "bad base url", role: RoleAPI, mutate: func(m map[string]string) { m["PUBLIC_BASE_URL"] = "ftp://x" }, wantErr: "PUBLIC_BASE_URL"},
+		{name: "rescue not above max timeout", role: RoleWorker, mutate: func(m map[string]string) {
+			m["TRANSCODE_TIMEOUT_MAX"] = "1h"
+			m["RESCUE_STUCK_JOBS_AFTER"] = "1h"
+		}, wantErr: "RESCUE_STUCK_JOBS_AFTER"},
+		{name: "legacy TRANSCODE_TIMEOUT alias", role: RoleWorker, mutate: func(m map[string]string) { m["TRANSCODE_TIMEOUT"] = "2h" },
+			check: func(t *testing.T, c *Config) {
+				if c.TranscodeTimeoutMax != 2*time.Hour || c.RescueStuckJobsAfter != 2*time.Hour+15*time.Minute {
+					t.Fatalf("alias: %v %v", c.TranscodeTimeoutMax, c.RescueStuckJobsAfter)
+				}
+			}},
+		{name: "min above max", role: RoleWorker, mutate: func(m map[string]string) {
+			m["TRANSCODE_TIMEOUT_MIN"] = "3h"
+			m["TRANSCODE_TIMEOUT_MAX"] = "1h"
+		}, wantErr: "TRANSCODE_TIMEOUT_MIN"},
 		{name: "bad log format", role: RoleAPI, mutate: func(m map[string]string) { m["LOG_FORMAT"] = "xml" }, wantErr: "LOG_FORMAT"},
 		{
 			name:   "trailing slash trimmed",

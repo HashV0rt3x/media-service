@@ -71,7 +71,8 @@ func (t *Tools) run(ctx context.Context, bin string, args []string, maxOut int) 
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return nil, fmt.Errorf("%s: %w", bin, ctx.Err())
+			// context.Cause carries e.g. "transcode exceeded its 25m0s deadline".
+			return nil, fmt.Errorf("%s: %w (%w)", bin, ctx.Err(), context.Cause(ctx))
 		}
 		return nil, &ExecError{Cmd: bin, Err: err, Stderr: strings.TrimSpace(stderr.String())}
 	}

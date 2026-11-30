@@ -53,11 +53,16 @@ type Config struct {
 	RateLimitBurst int
 
 	// Worker
-	MetricsAddr          string // worker health/metrics listener
-	WorkDir              string // scratch dir for ffmpeg output
-	TranscodeWorkers     int
-	WebhookWorkers       int
-	TranscodeTimeout     time.Duration
+	MetricsAddr      string // worker health/metrics listener
+	WorkDir          string // scratch dir for ffmpeg output
+	TranscodeWorkers int
+	WebhookWorkers   int
+	// Per-job transcode timeout = clamp(Min + duration × Factor × renditions, Min, Max).
+	TranscodeTimeoutMin    time.Duration
+	TranscodeTimeoutMax    time.Duration
+	TranscodeTimeoutFactor float64
+	// RescueStuckJobsAfter must exceed TranscodeTimeoutMax, otherwise River would rescue
+	// (and re-run) jobs that are still legitimately running.
 	RescueStuckJobsAfter time.Duration
 	FFmpegThreads        int
 	FFmpegPreset         string
@@ -94,17 +99,19 @@ func load(role Role, getenv func(string) string) (*Config, error) {
 		RateLimitRPS:   e.float("RATE_LIMIT_RPS", 20),
 		RateLimitBurst: e.integer("RATE_LIMIT_BURST", 40),
 
-		MetricsAddr:          e.str("METRICS_ADDR", ":9090"),
-		WorkDir:              e.str("WORK_DIR", os.TempDir()),
-		TranscodeWorkers:     e.integer("TRANSCODE_WORKERS", 1),
-		WebhookWorkers:       e.integer("WEBHOOK_WORKERS", 10),
-		TranscodeTimeout:     e.duration("TRANSCODE_TIMEOUT", 2*time.Hour),
-		RescueStuckJobsAfter: e.duration("RESCUE_STUCK_JOBS_AFTER", 0),
-		FFmpegThreads:        e.integer("FFMPEG_THREADS", 0),
-		FFmpegPreset:         e.str("FFMPEG_PRESET", "veryfast"),
-		WebhookAllowPrivate:  e.boolean("WEBHOOK_ALLOW_PRIVATE", false),
-		WebhookTimeout:       e.duration("WEBHOOK_TIMEOUT", 10*time.Second),
-		WebhookMaxAttempts:   e.integer("WEBHOOK_MAX_ATTEMPTS", 15),
+		MetricsAddr:            e.str("METRICS_ADDR", ":9090"),
+		WorkDir:                e.str("WORK_DIR", os.TempDir()),
+		TranscodeWorkers:       e.integer("TRANSCODE_WORKERS", 1),
+		WebhookWorkers:         e.integer("WEBHOOK_WORKERS", 10),
+		TranscodeTimeoutMin:    e.duration("TRANSCODE_TIMEOUT_MIN", 10*time.Minute),
+		TranscodeTimeoutMax:    e.duration("TRANSCODE_TIMEOUT_MAX", e.duration("TRANSCODE_TIMEOUT", 6*time.Hour)),
+		TranscodeTimeoutFactor: e.float("TRANSCODE_TIMEOUT_FACTOR", 3),
+		RescueStuckJobsAfter:   e.duration("RESCUE_STUCK_JOBS_AFTER", 0),
+		FFmpegThreads:          e.integer("FFMPEG_THREADS", 0),
+		FFmpegPreset:           e.str("FFMPEG_PRESET", "veryfast"),
+		WebhookAllowPrivate:    e.boolean("WEBHOOK_ALLOW_PRIVATE", false),
+		WebhookTimeout:         e.duration("WEBHOOK_TIMEOUT", 10*time.Second),
+		WebhookMaxAttempts:     e.integer("WEBHOOK_MAX_ATTEMPTS", 15),
 	}
 	if raw := e.str("PUBLIC_BASE_URL", "http://localhost:8080"); raw != "" {
 		u, err := url.Parse(strings.TrimRight(raw, "/"))
@@ -122,7 +129,14 @@ func load(role Role, getenv func(string) string) (*Config, error) {
 		c.WebhookKey = k
 	}
 	if c.RescueStuckJobsAfter == 0 {
-		c.RescueStuckJobsAfter = c.TranscodeTimeout + 10*time.Minute
+		c.RescueStuckJobsAfter = c.TranscodeTimeoutMax + 15*time.Minute
+	}
+	if c.TranscodeTimeoutMin <= 0 || c.TranscodeTimeoutMax < c.TranscodeTimeoutMin || c.TranscodeTimeoutFactor <= 0 {
+		e.errs = append(e.errs, errors.New("TRANSCODE_TIMEOUT_MIN must be > 0, TRANSCODE_TIMEOUT_MAX >= MIN and TRANSCODE_TIMEOUT_FACTOR > 0"))
+	}
+	if c.RescueStuckJobsAfter <= c.TranscodeTimeoutMax {
+		e.errs = append(e.errs, fmt.Errorf("RESCUE_STUCK_JOBS_AFTER (%s) must be greater than TRANSCODE_TIMEOUT_MAX (%s)",
+			c.RescueStuckJobsAfter, c.TranscodeTimeoutMax))
 	}
 
 	if c.DatabaseURL == "" {

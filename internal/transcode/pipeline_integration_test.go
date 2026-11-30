@@ -2,6 +2,7 @@ package transcode_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"media-service/internal/db"
 	"media-service/internal/dbtest"
@@ -43,6 +45,8 @@ func (e *events) of(id string) []string {
 }
 
 type harness struct {
+	tools  *transcode.Tools
+	log    *slog.Logger
 	pool   *pgxpool.Pool
 	store  *storage.LocalFS
 	videos *video.Service
@@ -69,12 +73,12 @@ func newHarness(t *testing.T, rescueAfter time.Duration) *harness {
 	if testing.Verbose() {
 		log = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	}
-	h := &harness{pool: pool, store: store, q: &queue.River{}, ev: &events{got: map[string][]string{}}}
+	h := &harness{tools: tools, log: log, pool: pool, store: store, q: &queue.River{}, ev: &events{got: map[string][]string{}}}
 	h.videos = video.NewService(pool, h.q, h.ev, 1<<40)
 	workers := river.NewWorkers()
 	transcode.Register(workers, transcode.Deps{
-		Videos: h.videos, Store: store, Tools: tools, WorkDir: t.TempDir(),
-		JobTimeout: 2 * time.Minute, IncompleteTTL: time.Hour, Log: log,
+		Pool: pool, Videos: h.videos, Store: store, Tools: tools, WorkDir: t.TempDir(),
+		Timeouts: transcode.TimeoutPolicy{Min: time.Minute, Max: 2 * time.Minute, Factor: 3}, IncompleteTTL: time.Hour, Log: log,
 	})
 	wc := queue.WorkerConfig{TranscodeWorkers: 2, WebhookWorkers: 1, JobTimeout: time.Minute, RescueStuckJobsAfter: 2 * time.Minute}
 	if rescueAfter > 0 {
@@ -301,4 +305,94 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// worker builds a TranscodeWorker to call Work directly (no River client).
+func (h *harness) worker(t *testing.T, tp transcode.TimeoutPolicy) *transcode.TranscodeWorker {
+	return &transcode.TranscodeWorker{Pool: h.pool, Videos: h.videos, Store: h.store, Tools: h.tools,
+		WorkDir: t.TempDir(), Timeouts: tp, Log: h.log}
+}
+
+func job(id string, attempt, maxAttempts int) *river.Job[queue.TranscodeArgs] {
+	return &river.Job[queue.TranscodeArgs]{
+		JobRow: &rivertype.JobRow{ID: 1, Kind: "transcode", Attempt: attempt, MaxAttempts: maxAttempts},
+		Args:   queue.TranscodeArgs{VideoID: id},
+	}
+}
+
+func TestAdvisoryLockAndDuplicateJobs(t *testing.T) {
+	h := newHarness(t, 0)
+	ctx := context.Background()
+	id := h.upload(t, "sample_720p.mp4")
+	w := h.worker(t, transcode.TimeoutPolicy{Min: time.Minute, Max: 5 * time.Minute, Factor: 3})
+
+	// Another worker holds the video's lock: this run must not touch the video and must snooze.
+	release, ok, err := db.TryAdvisoryLock(ctx, h.pool, "transcode:"+id)
+	if err != nil || !ok {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	err = w.Work(ctx, job(id, 1, 5))
+	var snooze *river.JobSnoozeError
+	if !errors.As(err, &snooze) {
+		t.Fatalf("want JobSnoozeError while locked, got %v", err)
+	}
+	if v, _ := h.videos.GetAny(ctx, id); v.Status != "uploaded" {
+		t.Fatalf("locked run changed status to %s", v.Status)
+	}
+	release()
+
+	if err := w.Work(ctx, job(id, 2, 5)); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := h.videos.GetAny(ctx, id)
+	if v.Status != "ready" || v.Partial {
+		t.Fatalf("after run: %s partial=%v", v.Status, v.Partial)
+	}
+	before := len(h.ev.of(id))
+	rs1, _ := h.videos.Renditions(ctx, id)
+
+	// A duplicate job for an already-transcoded video is a successful no-op.
+	if err := w.Work(ctx, job(id, 1, 5)); err != nil {
+		t.Fatalf("duplicate job: %v", err)
+	}
+	rs2, _ := h.videos.Renditions(ctx, id)
+	if len(h.ev.of(id)) != before || len(rs1) != len(rs2) || !rs1[0].UpdatedAt.Equal(rs2[0].UpdatedAt) {
+		t.Fatal("duplicate job changed state")
+	}
+	// The lock was released after each run.
+	release, ok, _ = db.TryAdvisoryLock(ctx, h.pool, "transcode:"+id)
+	if !ok {
+		t.Fatal("lock leaked")
+	}
+	release()
+}
+
+func TestTranscodeDeadline(t *testing.T) {
+	h := newHarness(t, 0)
+	ctx := context.Background()
+	id := h.upload(t, "sample_1080p.mp4")
+	tight := transcode.TimeoutPolicy{Min: 50 * time.Millisecond, Max: 50 * time.Millisecond, Factor: 0.0001}
+	w := h.worker(t, tight)
+
+	// Not the last attempt: error returned for retry, video stays processing.
+	err := w.Work(ctx, job(id, 1, 3))
+	if err == nil || !strings.Contains(err.Error(), "deadline") {
+		t.Fatalf("want deadline error, got %v", err)
+	}
+	if v, _ := h.videos.GetAny(ctx, id); v.Status != "processing" {
+		t.Fatalf("status %s, want processing (retryable)", v.Status)
+	}
+	// Last attempt: the video is failed with a reason naming the deadline.
+	if err := w.Work(ctx, job(id, 3, 3)); err == nil {
+		t.Fatal("want error on last attempt")
+	}
+	v, _ := h.videos.GetAny(ctx, id)
+	if v.Status != "failed" || !strings.Contains(deref(v.FailureReason), "deadline") {
+		t.Fatalf("status %s reason %q", v.Status, deref(v.FailureReason))
+	}
+	// A generous policy succeeds on a fresh video (sanity check of the same code path).
+	id2 := h.upload(t, "sample_small_noaudio.mp4")
+	if err := h.worker(t, transcode.TimeoutPolicy{Min: time.Minute, Max: 2 * time.Minute, Factor: 3}).Work(ctx, job(id2, 1, 3)); err != nil {
+		t.Fatal(err)
+	}
 }

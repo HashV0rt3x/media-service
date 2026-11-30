@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
 	"media-service/internal/db"
@@ -37,17 +38,27 @@ type Observer interface {
 // rendition first ("fast publish"). It is safe to re-run: finished renditions are skipped.
 type TranscodeWorker struct {
 	river.WorkerDefaults[queue.TranscodeArgs]
-	Videos     *video.Service
-	Store      storage.Storage
-	Tools      *Tools
-	WorkDir    string
-	JobTimeout time.Duration
-	Log        *slog.Logger
-	Observer   Observer
+	Pool     *pgxpool.Pool // for the per-video advisory lock
+	Videos   *video.Service
+	Store    storage.Storage
+	Tools    *Tools
+	WorkDir  string
+	Timeouts TimeoutPolicy
+	Log      *slog.Logger
+	Observer Observer
 }
 
-// Timeout implements river.Worker.
-func (w *TranscodeWorker) Timeout(*river.Job[queue.TranscodeArgs]) time.Duration { return w.JobTimeout }
+// Timeout implements river.Worker: River's hard limit is the policy maximum; the real,
+// duration-based deadline is applied inside Work once the source has been probed.
+func (w *TranscodeWorker) Timeout(*river.Job[queue.TranscodeArgs]) time.Duration {
+	return w.Timeouts.Max
+}
+
+// lockRetryDelay is how long a job waits when another worker holds the video's lock.
+const lockRetryDelay = time.Minute
+
+// probeTimeout bounds ffprobe on hostile input.
+const probeTimeout = 2 * time.Minute
 
 // Work implements river.Worker.
 func (w *TranscodeWorker) Work(ctx context.Context, job *river.Job[queue.TranscodeArgs]) error {
@@ -55,8 +66,22 @@ func (w *TranscodeWorker) Work(ctx context.Context, job *river.Job[queue.Transco
 	log := w.Log.With("job_id", job.ID, "job_kind", job.Kind, "video_id", id, "attempt", job.Attempt)
 	ctx = logx.With(ctx, log)
 	start := time.Now()
+
+	// At most one transcode per video at a time, even if River ever runs a duplicate (e.g. a
+	// job rescued while its original worker is alive but partitioned). Session-level lock: if
+	// this process dies, its connection closes and Postgres releases the lock.
+	release, ok, err := db.TryAdvisoryLock(ctx, w.Pool, "transcode:"+id)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		log.Warn("another worker is transcoding this video; snoozing", "retry_in", lockRetryDelay.String())
+		return river.JobSnooze(lockRetryDelay)
+	}
+	defer release()
+
 	log.Info("transcode started")
-	err := w.process(ctx, id)
+	err = w.process(ctx, id)
 	bg := context.WithoutCancel(ctx)
 	outcome := "retry"
 	defer func() {
@@ -65,6 +90,10 @@ func (w *TranscodeWorker) Work(ctx context.Context, job *river.Job[queue.Transco
 		}
 	}()
 	switch {
+	case errors.Is(err, errAlreadyDone):
+		outcome = "duplicate"
+		log.Info("video already fully transcoded; nothing to do")
+		return nil
 	case err == nil:
 		outcome = "success"
 		log.Info("transcode finished", "duration", time.Since(start).String())
@@ -96,7 +125,14 @@ func (w *TranscodeWorker) Work(ctx context.Context, job *river.Job[queue.Transco
 	return err
 }
 
+// errAlreadyDone: a duplicate job for a video that is already fully transcoded.
+var errAlreadyDone = errors.New("already transcoded")
+
 func (w *TranscodeWorker) process(ctx context.Context, id string) error {
+	if cur, err := w.Videos.GetAny(ctx, id); err == nil && cur.DeletedAt == nil &&
+		cur.Status == string(video.StatusReady) && !cur.Partial {
+		return errAlreadyDone
+	}
 	v, err := w.Videos.StartProcessing(ctx, id)
 	if err != nil {
 		return err
@@ -114,7 +150,9 @@ func (w *TranscodeWorker) process(ctx context.Context, id string) error {
 	} else if !ok {
 		return invalid("source file is missing")
 	}
-	pr, err := w.Tools.Probe(ctx, src)
+	pctx, pcancel := context.WithTimeout(ctx, probeTimeout)
+	pr, err := w.Tools.Probe(pctx, src)
+	pcancel()
 	if err != nil {
 		return err
 	}
@@ -127,6 +165,11 @@ func (w *TranscodeWorker) process(ctx context.Context, id string) error {
 	}
 
 	plans := PlanLadder(pr.Width, pr.Height)
+	deadline := w.Timeouts.For(pr.Duration, len(plans))
+	ctx, cancel := context.WithTimeoutCause(ctx, deadline, fmt.Errorf("transcode exceeded its %s deadline", deadline))
+	defer cancel()
+	logx.From(ctx).Info("transcode plan", "renditions", len(plans), "source_seconds", pr.Duration, "deadline", deadline.String())
+
 	existing, err := w.Videos.Renditions(ctx, id)
 	if err != nil {
 		return fmt.Errorf("list renditions: %w", err)

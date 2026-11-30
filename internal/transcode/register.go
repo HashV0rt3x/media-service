@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
 	"media-service/internal/queue"
@@ -13,11 +14,12 @@ import (
 
 // Deps are the dependencies of the media jobs.
 type Deps struct {
+	Pool          *pgxpool.Pool
 	Videos        *video.Service
 	Store         storage.Storage
 	Tools         *Tools
 	WorkDir       string
-	JobTimeout    time.Duration
+	Timeouts      TimeoutPolicy
 	IncompleteTTL time.Duration
 	Log           *slog.Logger
 	Observer      Observer
@@ -26,8 +28,8 @@ type Deps struct {
 // Register adds the transcode, purge and maintenance workers.
 func Register(workers *river.Workers, d Deps) {
 	river.AddWorker(workers, &TranscodeWorker{
-		Videos: d.Videos, Store: d.Store, Tools: d.Tools, WorkDir: d.WorkDir,
-		JobTimeout: d.JobTimeout, Log: d.Log, Observer: d.Observer,
+		Pool: d.Pool, Videos: d.Videos, Store: d.Store, Tools: d.Tools, WorkDir: d.WorkDir,
+		Timeouts: d.Timeouts, Log: d.Log, Observer: d.Observer,
 	})
 	river.AddWorker(workers, &PurgeWorker{Store: d.Store, Log: d.Log})
 	river.AddWorker(workers, &MaintenanceWorker{Videos: d.Videos, Store: d.Store, IncompleteTTL: d.IncompleteTTL, Log: d.Log})
