@@ -184,7 +184,22 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
 
 ---
 
-## 10-bosqich. Pilot va bozorga chiqish qarori
+## 10-bosqich. Admin panel (ichki boshqaruv)
+
+**Maqsad:** pilotni boshqarish uchun ichki admin paneli (mijozlar uchun ommaviy dashboard emas).
+
+**Vazifalar:**
+- `cmd/api` ichida `/admin` ostida server tomonida render qilinadigan Go `html/template` + htmx. Alohida frontend loyiha va Node build yo'q; statik fayllar `go:embed` bilan, htmx lokal (CDN yo'q).
+- Oddiy, toza, mobil qurilmada ishlaydigan dizayn; matnlar o'zbekcha (asosiy) va inglizcha.
+- Xavfsizlik: alohida admin akkauntlari (argon2id parol, ixtiyoriy TOTP 2FA), sessiya cookie (HttpOnly, Secure, SameSite=Strict, qisqa kutish muddati), har bir o'zgartiruvchi so'rovda CSRF token, login urinishlarini cheklash va bloklash, audit jurnali (kim, nima, qachon, IP), qat'iy CSP (inline skriptlarsiz), `mediactl admin create`.
+- Sahifalar: umumiy ko'rinish; tenantlar (domenlar, logotip, kvotalar); API kalitlar; videolar (filtr, qidiruv, tafsilotlar, pleyer, qayta transkodlash, o'chirish); yuklash (drag-and-drop, tus, davom ettirish); webhook'lar (yuborishlar tarixi, qayta yuborish); audit jurnali.
+- Testlar: auth, 2FA, CSRF, sessiya muddati, bloklash, har bir admin yo'lida avtorizatsiya; Playwright e2e (login, yuklash, video tafsilotlari).
+
+**Tayyor mezoni:** har bir sahifa dev stack'da boshidan oxirigacha ishlaydi, barcha xavfsizlik testlari o'tadi, har bir sahifaning skrinshoti `docs/admin-screenshots/` da.
+
+---
+
+## 11-bosqich. Pilot va bozorga chiqish qarori
 
 **Maqsad:** ma'lumotga asoslangan "chiqamiz / chiqmaymiz" qarori.
 
