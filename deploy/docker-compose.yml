@@ -16,7 +16,9 @@ x-app-env: &app-env
 
 services:
   postgres:
-    image: docker.io/library/postgres:18-alpine
+    build:
+      context: ./postgres
+    image: localhost/media-service-postgres:dev
     environment:
       POSTGRES_USER: media
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
