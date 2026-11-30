@@ -11,3 +11,6 @@ deploy/certs
 e2e
 tmp
 *.tar
+.env
+.env.*
+!.env.example

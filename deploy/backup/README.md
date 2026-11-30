@@ -17,24 +17,27 @@ dump references (Put is atomic; deleted videos may leave extra files, harmless).
 
 ## Restore (tested procedure — see docs/PROGRESS.md, Phase 9)
 
-Into a **fresh** deployment (empty database and media volume), with the same secrets:
+Into a **fresh** deployment (empty database and media volume) on a new host or after stopping
+the old project (same ports), with the same secrets. With the
+root `docker-compose.yml` the backups live in the `<project>_backups` volume (default
+`media-service_backups`); a fresh project (here `media-restore`) gets new, empty volumes:
 
 ```sh
-# 1. create the stack without starting the app, start only Postgres
-docker compose -p media-restore -f deploy/docker-compose.yml --env-file deploy/.env up --no-start
-docker compose -p media-restore -f deploy/docker-compose.yml --env-file deploy/.env up -d --wait postgres
+B=media-service_backups                              # volume holding pg/ and restic/
+P="docker compose -p media-restore --profile full"
+
+# 1. create the stack without starting the app, start only Postgres (+ prepare: volume owner)
+$P up --no-start && $P up -d --wait postgres && $P up prepare
 
 # 2. database (verifies the checksum, refuses a non-empty database)
-docker compose -p media-restore -f deploy/docker-compose.yml --env-file deploy/.env \
-  run --rm --no-deps --entrypoint /bin/sh -v "$PWD/deploy/backups:/backups:ro" pg-backup /backup/restore-pg.sh
+$P run --rm --no-deps --entrypoint /bin/sh -v $B:/backups:ro pg-backup /backup/restore-pg.sh
 
 # 3. media (latest snapshot; pass a snapshot id to pick another)
-docker run --rm -e RESTIC_PASSWORD -v media-restore_media:/data/media \
-  -v "$PWD/deploy/backups:/backups:ro" -v "$PWD/deploy/backup:/backup:ro" \
-  --entrypoint /bin/sh restic/restic:0.19.1 /backup/restore-media.sh
+docker run --rm -e RESTIC_PASSWORD -v media-restore_media:/data/media -v $B:/backups:ro \
+  -v "$PWD/deploy/backup:/backup:ro" --entrypoint /bin/sh restic/restic:0.19.1 /backup/restore-media.sh
 
 # 4. start everything (migrate reports "nothing to do")
-docker compose -p media-restore -f deploy/docker-compose.yml --env-file deploy/.env up -d --wait
+$P up -d --wait
 ```
 
 Check: `/readyz` 200, `GET /v1/videos` with an existing API key, a playback URL plays

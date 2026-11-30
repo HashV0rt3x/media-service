@@ -1,9 +1,0 @@
-# HTTPS for the dev stack: https://localhost:8443 (self-signed cert from `make dev-tls`).
-# Secure/__Host- admin cookies work in every browser over HTTPS (WebKit rejects them on http://).
-services:
-  nginx:
-    volumes:
-      - ./nginx/tls/tls.conf:/etc/nginx/conf.d/tls.conf:ro,z
-      - ./certs:/etc/nginx/certs:ro,z
-    ports:
-      - "${HTTPS_PORT:-8443}:443"

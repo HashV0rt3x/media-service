@@ -2,9 +2,9 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 GO        ?= go
-DOCKER    ?= docker
-COMPOSE_FILES := -f deploy/docker-compose.yml $(if $(filter podman,$(DOCKER)),-f deploy/compose.podman.yml) $(if $(wildcard deploy/certs/tls.crt),-f deploy/compose.tls.yml)
-COMPOSE   ?= $(DOCKER) compose $(COMPOSE_FILES) --env-file deploy/.env
+# docker if installed, otherwise podman (rootless podman works through the docker-compose plugin)
+DOCKER    ?= $(shell command -v docker >/dev/null 2>&1 && echo docker || echo podman)
+COMPOSE   ?= $(DOCKER) compose
 GOLANGCI  ?= golangci-lint
 SQLC      ?= sqlc
 PLATFORMS ?= linux/amd64,linux/arm64
@@ -18,28 +18,105 @@ TEST_DATABASE_URL ?=
 help: ## Show targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-18s %s\n",$$1,$$2}'
 
+# ---- local stack (docker-compose.yml) ------------------------------------------------------------
+
+.PHONY: init-env
+init-env: ## Create .env from .env.example with random dev secrets (only if .env is missing)
+	@if [ -f .env ]; then echo ".env exists (not touched)"; exit 0; fi; \
+	command -v openssl >/dev/null || { echo "openssl is required to generate secrets"; exit 1; }; \
+	sock=/var/run/docker.sock; oom=0; \
+	if [ "$(DOCKER)" = podman ]; then \
+	  sock="$${XDG_RUNTIME_DIR:-/run/user/$$(id -u)}/podman/podman.sock"; oom=500; \
+	  systemctl --user start podman.socket 2>/dev/null || true; fi; \
+	umask 077; awk -v pg="$$(openssl rand -hex 24)" -v sl="$$(openssl rand -hex 32)" -v tk="$$(openssl rand -hex 32)" \
+	  -v wk="$$(openssl rand -hex 32)" -v ap="$$(openssl rand -hex 16)" -v gp="$$(openssl rand -hex 16)" \
+	  -v rp="$$(openssl rand -hex 24)" -v sock="$$sock" -v oom="$$oom" -F= 'BEGIN{OFS="="} \
+	  $$1=="POSTGRES_PASSWORD"{$$2=pg} $$1=="SECURE_LINK_SECRET"{$$2=sl} $$1=="TOKEN_SECRET"{$$2=tk} \
+	  $$1=="WEBHOOK_ENCRYPTION_KEY"{$$2=wk} $$1=="ADMIN_PASSWORD"{$$2=ap} $$1=="GRAFANA_ADMIN_PASSWORD"{$$2=gp} \
+	  $$1=="RESTIC_PASSWORD"{$$2=rp} $$1=="DOCKER_SOCK"{$$2=sock} $$1=="OOM_SCORE_ADJ"{$$2=oom} {print}' .env.example > .env; \
+	echo "created .env for $(DOCKER) (admin $$(grep ^ADMIN_EMAIL= .env | cut -d= -f2); passwords are in .env)"
+
+.env:
+	@$(MAKE) --no-print-directory init-env
+
+# Wait for the one-shot init service and show its summary (admin URL, API key, embed URL).
+define show_init
+	@$(COMPOSE) wait init >/dev/null 2>&1 || true
+	@$(COMPOSE) logs --no-log-prefix init 2>/dev/null | sed -n '/^=====/,$$p' | tail -n 16
+endef
+
+.PHONY: up
+up: .env ## Start the core stack (postgres, migrate, api + /admin, worker, nginx, init)
+	$(COMPOSE) up -d --build --wait --wait-timeout 900
+	$(show_init)
+
+.PHONY: up-full
+up-full: .env ## Start everything: core + monitoring + backups
+	$(COMPOSE) --profile full up -d --build --wait --wait-timeout 900
+	$(show_init)
+
+.PHONY: down
+down: ## Stop all services (volumes and data are kept)
+	$(COMPOSE) --profile full down
+
+.PHONY: logs
+logs: ## Follow the logs of all services
+	$(COMPOSE) --profile full logs -f --tail=100
+
+.PHONY: ps
+ps: ## Service status and health
+	$(COMPOSE) --profile full ps
+
+.PHONY: demo
+demo: .env ## Print admin URL, API key and fresh demo embed/HLS URLs (re-runs the idempotent init)
+	@$(COMPOSE) run --rm --no-deps init | sed -n '/^=====/,$$p'
+
+.PHONY: reset
+reset: ## Stop everything and DELETE all volumes (asks for confirmation)
+	@read -r -p "Delete ALL data of project '$$(grep ^COMPOSE_PROJECT_NAME= .env 2>/dev/null | cut -d= -f2)' (database, videos, metrics, backups)? Type yes: " ans; \
+	if [ "$$ans" = yes ]; then $(COMPOSE) --profile full down -v --remove-orphans; else echo "aborted, nothing deleted"; fi
+
+# ---- build, test, lint ---------------------------------------------------------------------------
+
 .PHONY: build
 build: ## Build all binaries into ./bin
 	$(GO) build -trimpath -o bin/ ./cmd/...
 
-.PHONY: run
-run: dev-env ## Run the full stack with docker compose
-	$(COMPOSE) up --build
+.PHONY: test
+test: ## Unit tests (+ integration tests when TEST_DATABASE_URL is set)
+	TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(GO) test -race -count=1 ./...
 
-.PHONY: up
-up: dev-env ## Start the stack in the background
-	$(COMPOSE) up --build -d --wait
+.PHONY: test-integration
+test-integration: .env ## Start Postgres and run all tests against it
+	$(COMPOSE) up -d --build --wait postgres
+	set -a; source .env; set +a; \
+	TEST_DATABASE_URL="postgres://media:$${POSTGRES_PASSWORD}@127.0.0.1:$${POSTGRES_PORT:-55432}/media?sslmode=disable" \
+	$(GO) test -race -count=1 -p 1 ./...
 
-.PHONY: down
-down: ## Stop the stack
-	$(COMPOSE) down
+.PHONY: lint
+lint: ## go vet + golangci-lint
+	$(GO) vet ./...
+	$(GOLANGCI) run ./...
 
-OBS_FILES := -f deploy/docker-compose.observability.yml $(if $(filter podman,$(DOCKER)),-f deploy/compose.podman.observability.yml)
-DOCKER_SOCK ?= $(if $(filter podman,$(DOCKER)),$(XDG_RUNTIME_DIR)/podman/podman.sock,/var/run/docker.sock)
+.PHONY: migrate
+migrate: ## Apply database migrations (DATABASE_URL must be set)
+	$(GO) run ./cmd/mediactl migrate up
 
-.PHONY: obs-up
-obs-up: dev-env ## Stack + Prometheus, Alertmanager, Loki, Alloy, Grafana (http://localhost:3000)
-	DOCKER_SOCK=$(DOCKER_SOCK) $(COMPOSE) $(OBS_FILES) up --build -d --wait
+.PHONY: sqlc
+sqlc: ## Regenerate sqlc code
+	$(SQLC) generate -f internal/db/sqlc.yaml
+
+.PHONY: image
+image: ## Build api and worker images for the local arch
+	$(DOCKER) build -f deploy/Dockerfile --target api -t $(IMAGE)-api:$(TAG) .
+	$(DOCKER) build -f deploy/Dockerfile --target worker -t $(IMAGE)-worker:$(TAG) .
+
+.PHONY: image-multiarch
+image-multiarch: ## Build multi-arch images with buildx (amd64 + arm64)
+	docker buildx build --platform $(PLATFORMS) -f deploy/Dockerfile --target api -t $(IMAGE)-api:$(TAG) .
+	docker buildx build --platform $(PLATFORMS) -f deploy/Dockerfile --target worker -t $(IMAGE)-worker:$(TAG) .
+
+# ---- browser, load and security checks -----------------------------------------------------------
 
 E2E_IMAGE    ?= localhost/media-e2e:latest
 E2E_BROWSERS ?= desktop-chrome desktop-firefox desktop-webkit mobile-chrome-pixel7 mobile-safari-iphone15
@@ -68,60 +145,3 @@ security: image ## govulncheck + Trivy (HIGH/CRITICAL) on the api and worker ima
 	  $(DOCKER) run --rm -v /tmp/media-$$t.tar:/img.tar:ro,z $(TRIVY) image --quiet --input /img.tar \
 	    --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 || exit 1; \
 	done
-
-.PHONY: test
-test: ## Unit tests (+ integration tests when TEST_DATABASE_URL is set)
-	TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(GO) test -race -count=1 ./...
-
-.PHONY: test-integration
-test-integration: dev-env ## Start Postgres via compose and run all tests against it
-	$(COMPOSE) up -d --wait postgres
-	set -a; source deploy/.env; set +a; \
-	TEST_DATABASE_URL="postgres://media:$${POSTGRES_PASSWORD}@127.0.0.1:$${POSTGRES_PORT:-55432}/media?sslmode=disable" \
-	$(GO) test -race -count=1 -p 1 ./...
-
-.PHONY: lint
-lint: ## go vet + golangci-lint
-	$(GO) vet ./...
-	$(GOLANGCI) run ./...
-
-.PHONY: migrate
-migrate: ## Apply database migrations (DATABASE_URL must be set)
-	$(GO) run ./cmd/mediactl migrate up
-
-.PHONY: sqlc
-sqlc: ## Regenerate sqlc code
-	$(SQLC) generate -f internal/db/sqlc.yaml
-
-.PHONY: image
-image: ## Build api and worker images for the local arch
-	$(DOCKER) build -f deploy/Dockerfile --target api -t $(IMAGE)-api:$(TAG) .
-	$(DOCKER) build -f deploy/Dockerfile --target worker -t $(IMAGE)-worker:$(TAG) .
-
-.PHONY: image-multiarch
-image-multiarch: ## Build multi-arch images with buildx (amd64 + arm64)
-	docker buildx build --platform $(PLATFORMS) -f deploy/Dockerfile --target api -t $(IMAGE)-api:$(TAG) .
-	docker buildx build --platform $(PLATFORMS) -f deploy/Dockerfile --target worker -t $(IMAGE)-worker:$(TAG) .
-
-.PHONY: dev-tls
-dev-tls: ## Self-signed certificate for https://localhost:8443 (enables deploy/compose.tls.yml)
-	mkdir -p deploy/certs
-	openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=localhost" \
-	  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -keyout deploy/certs/tls.key -out deploy/certs/tls.crt
-	chmod 0644 deploy/certs/tls.key
-
-.PHONY: dev-env
-dev-env: deploy/.env ## Generate deploy/.env with random dev secrets (once)
-
-deploy/.env:
-	@umask 077; { \
-	  echo "POSTGRES_PASSWORD=$$(openssl rand -hex 16)"; \
-	  echo "SECURE_LINK_SECRET=$$(openssl rand -hex 32)"; \
-	  echo "TOKEN_SECRET=$$(openssl rand -hex 32)"; \
-	  echo "WEBHOOK_ENCRYPTION_KEY=$$(openssl rand -hex 32)"; \
-	  echo "PUBLIC_BASE_URL=http://localhost:8000"; \
-	  echo "HTTP_PORT=8000"; \
-	  echo "GRAFANA_ADMIN_PASSWORD=$$(openssl rand -hex 12)"; \
-	  echo "RESTIC_PASSWORD=$$(openssl rand -hex 24)"; \
-	} > $@
-	@echo "generated $@"

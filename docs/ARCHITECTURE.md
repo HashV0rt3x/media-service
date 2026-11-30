@@ -65,7 +65,7 @@ docs/               ROADMAP.md, ADRs
 
 ## Build & deploy
 - Multi-arch images (amd64 + arm64): the MyRobo servers are ARM64 and run Docker Swarm.
-- `deploy/docker-compose.yml` for local dev; `deploy/stack.yml` for Swarm.
+- `docker-compose.yml` (repo root) for local dev — profiles core/monitoring/backup/full; `deploy/stack.yml` for Swarm.
 
 ## How to work in this repo
 - Follow `docs/ROADMAP.md` phase by phase. Do not start a phase before the previous one's "Done when" criteria pass.

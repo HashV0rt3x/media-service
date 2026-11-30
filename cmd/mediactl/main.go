@@ -20,6 +20,8 @@ commands:
   apikey list --tenant ID | revoke --id KEYID
   admin create --email E [--name N]      create an admin (password from stdin)
   admin list | unlock --email E | reset-2fa --email E | set-password --email E
+  demo-init                        idempotent demo setup (admin, tenant, API key, sample video)
+  dev-cert [--dir D] [--hosts H]   self-signed certificate for local HTTPS
   upload --file F [--base-url URL] [--title T] [--video ID] [--stop-after-bytes N]
                                    upload via the public API (MEDIA_API_KEY env), resumable
 `
@@ -48,6 +50,10 @@ func run(ctx context.Context, args []string) error {
 		return cmdAPIKey(ctx, args[1:])
 	case "admin":
 		return cmdAdmin(ctx, args[1:])
+	case "demo-init":
+		return cmdDemoInit(ctx, args[1:])
+	case "dev-cert":
+		return cmdDevCert(args[1:])
 	case "upload":
 		return cmdUpload(ctx, args[1:])
 	case "help", "-h", "--help":
