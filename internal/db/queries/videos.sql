@@ -1,0 +1,59 @@
+-- name: CreateVideo :one
+INSERT INTO videos (tenant_id, title, upload_size_bytes)
+VALUES (@tenant_id, @title, sqlc.narg(upload_size_bytes))
+RETURNING *;
+
+-- name: GetVideo :one
+SELECT * FROM videos WHERE id = @id;
+
+-- name: GetVideoForUpdate :one
+SELECT * FROM videos WHERE id = @id FOR UPDATE;
+
+-- name: GetTenantVideo :one
+SELECT * FROM videos WHERE id = @id AND tenant_id = @tenant_id AND deleted_at IS NULL;
+
+-- name: ListTenantVideos :many
+-- Keyset pagination, newest first. Pass the last row's (created_at, id) as the cursor.
+SELECT * FROM videos
+WHERE tenant_id = @tenant_id AND deleted_at IS NULL
+  AND (sqlc.narg(cursor_created_at)::timestamptz IS NULL
+       OR (created_at, id) < (sqlc.narg(cursor_created_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT @lim;
+
+-- name: UpdateVideoStatus :one
+UPDATE videos
+SET status = @status,
+    partial = @partial,
+    failure_reason = sqlc.narg(failure_reason),
+    ready_at = CASE WHEN @status::text = 'ready' AND ready_at IS NULL THEN now() ELSE ready_at END,
+    updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: SetVideoSourceSize :exec
+UPDATE videos SET source_size_bytes = @source_size_bytes, updated_at = now() WHERE id = @id;
+
+-- name: SetVideoSourceInfo :exec
+UPDATE videos
+SET duration_seconds = @duration_seconds, width = @width, height = @height,
+    source_metadata = @source_metadata, updated_at = now()
+WHERE id = @id;
+
+-- name: SetVideoPoster :exec
+UPDATE videos SET has_poster = true, updated_at = now() WHERE id = @id;
+
+-- name: SoftDeleteVideo :one
+UPDATE videos SET deleted_at = now(), updated_at = now()
+WHERE id = @id AND tenant_id = @tenant_id AND deleted_at IS NULL
+RETURNING *;
+
+-- name: ListStaleUploads :many
+-- Videos whose upload never finished within the allowed window.
+SELECT * FROM videos
+WHERE status IN ('created', 'uploading') AND deleted_at IS NULL AND created_at < @older_than
+ORDER BY created_at
+LIMIT 100;
+
+-- name: SetVideoUploadSize :exec
+UPDATE videos SET upload_size_bytes = @upload_size_bytes, updated_at = now() WHERE id = @id;
