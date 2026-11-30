@@ -109,7 +109,9 @@ services:
     restart: unless-stopped
 
   nginx:
-    image: docker.io/library/nginx:1.30.8-alpine
+    build:
+      context: ./nginx
+    image: localhost/media-service-nginx:dev
     environment:
       SECURE_LINK_SECRET: ${SECURE_LINK_SECRET}
       NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
