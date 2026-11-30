@@ -5,7 +5,7 @@
 
 ## Status
 
-- **Current phase:** 5 — Delivery & player
+- **Current phase:** 5 — Delivery & player — **PAUSED by Jaloliddin (see "Where I stopped" below)**
 - **Branch:** `feat/roadmap` (branched from `main`, which holds only CLAUDE.md + ROADMAP)
 
 | Phase | Title | Status |
@@ -34,6 +34,51 @@ The machine had no Go/Docker. Installed at user level (no sudo):
 
 Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman ...`.
 
+## Where I stopped (resume here)
+
+Run paused on request on 2026-11-30, in the middle of Phase 5's "Done when" verification.
+
+**Done in Phase 5 (committed in "Phase 5: secure_link HLS delivery, playback tokens and embed player"):**
+nginx `secure_link` HLS location, `POST /v1/videos/{id}/playback-token`, `/embed/{id}` page
+(hls.js 1.7.4 vendored, moving watermark, wrapper fullscreen, strict CSP + `frame-ancestors`),
+`internal/auth/securelink.go`, integration test `TestPlaybackTokenAndEmbed`, `e2e/player_e2e.py`.
+`make test-integration` and `make lint` were green at that commit.
+
+**Verified so far (Phase 5 criteria):**
+- Expired / tampered token → 403 at nginx: verified with curl (see Phase 5 evidence below).
+- Embed on a disallowed site doesn't open: verified in Firefox (CSP blocked the frame); header
+  `frame-ancestors myrobo.uz *.myrobo.uz localhost:8000` checked in tests.
+- Plays in browsers: **only desktop Firefox verified** (hls.js, played >2 s, watermark shown and moved).
+
+**Not yet verified — the step that was running when stopped:**
+- Desktop Chrome, desktop WebKit, mobile Chrome (Pixel 7) and mobile Safari (iPhone 15 /
+  WebKit) failed the *first* e2e run with a timeout while loading the iframe. Diagnosis: test
+  harness issue, not a player bug — the fake parent page was public `https://myrobo.uz` framing
+  `http://localhost:8000`, which Chrome's Local Network Access and WebKit's mixed-content rules
+  block. Fix (uncommitted-at-pause, now in this commit): `e2e/player_e2e.py` exposes the service
+  as `https://media.test`, proxied by Playwright to `MEDIA_BASE_URL`. This fixed version has
+  **not completed a run yet** (it was interrupted).
+
+**Next step:**
+1. `make DOCKER=podman up` (stack + test tenant/key/videos persist in the compose volumes).
+2. Re-run the browser test (needs the local image `localhost/media-e2e:latest`; rebuild with the
+   two-line Containerfile: `FROM mcr.microsoft.com/playwright/python:v1.65.2-noble` +
+   `RUN pip install --break-system-packages playwright==1.65.2 && python3 -m playwright install --with-deps chrome`):
+   ```
+   podman run --rm --network host -e MEDIA_API_KEY -e MEDIA_BASE_URL=http://localhost:8000 \
+     -e MEDIA_VIDEO_ID=efdfb7b5-8a26-4efe-b770-29a62254bbd8 -v $PWD/e2e:/e2e:ro,z \
+     localhost/media-e2e:latest python3 /e2e/player_e2e.py
+   ```
+   (`MEDIA_API_KEY` = the dev key of tenant "Pilot Test", created with `mediactl apikey create`;
+   it was kept only in the session scratchpad — if lost, create a new one.)
+3. If all five browsers pass: record the evidence under Phase 5, write ADR 0005 (secure_link +
+   embed/CSP design), mark Phase 5 done, commit, start Phase 6 (webhooks).
+4. If Chrome/WebKit still fail: inspect screenshots (`E2E_SCREENSHOTS`) and browser console;
+   check H.264/MSE support in the container's WebKit (GStreamer libav) before suspecting the player.
+
+**Remaining phases:** 6 webhooks, 7 MyRobo examples (`examples/myrobo/` only), 8 observability,
+9 hardening — none started.
+
 ## Needs Jaloliddin
 
 (things only the owner can decide/provide; safe placeholders are used meanwhile)
@@ -44,6 +89,9 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
    and every step it runs was run locally, but it has never run on GitHub. Push the repo and
    confirm the workflow is green (needs QEMU on the runner for the arm64 image — the workflow
    sets that up).
+3. **iOS Safari / real phones** — the e2e test uses WebKit with iPhone emulation on Linux; a check
+   on a physical iPhone/Android is still worth doing before the pilot. Known limitation: on iPhone
+   the native fullscreen player hides the watermark overlay.
 
 ## Decisions log
 
@@ -241,3 +289,43 @@ Worker kill (60 s 1080p source, `TRANSCODE_TIMEOUT=2m RESCUE_STUCK_JOBS_AFTER=3m
 10:26:06 attempt 2 rendition ready 1080p ; transcode finished
 river_job 13: completed, attempt 2 ; video ready partial=False
 ```
+
+---
+
+## Phase 5 — Delivery & player (IN PROGRESS — paused)
+
+### Plan
+- nginx: `/hls/<token>/<expires>/<videoID>/<file>` served from disk via `alias`, `secure_link`
+  with `md5("<expires>:<videoID>:<secret>")`; 403 for bad *and* expired links; file-name allow-list;
+  playlists `max-age=10`, segments/init/poster `max-age=31536000, immutable`.
+- `POST /v1/videos/{id}/playback-token` (viewer_id, ttl 60 s…`PLAYBACK_TOKEN_MAX_TTL`), returns
+  embed/HLS/poster URLs with the same expiry.
+- `/embed/{id}?token=<embed token>`: HTML template, no inline script, CSP `frame-ancestors` from
+  tenant domains (`'none'` when empty or on error pages), `Referrer-Policy: no-referrer`.
+- Player: hls.js (or native HLS), watermark with viewer ID moving every 6–12 s, re-attached if
+  removed; fullscreen on the wrapper so the watermark stays visible.
+
+### Done when
+- Expired or modified token → 403; embed doesn't open on a non-allowed site; works in phone and
+  desktop browsers.
+
+### Evidence so far
+```
+POST /v1/videos/efdfb7b5-…/playback-token {"viewer_id":"student-42","ttl_seconds":600} -> 201
+valid master.m3u8         200 application/vnd.apple.mpegurl  Cache-Control: private, max-age=10
+720p/index.m3u8 (relative) 200 application/vnd.apple.mpegurl
+720p/init.mp4, seg_00000.m4s 200 video/mp4 / video/iso.segment  max-age=31536000, immutable
+poster.jpg                200 image/jpeg
+tampered token            403
+tampered expiry           403
+token reused for other video 403
+correctly signed but expired (signed independently in Python) 403
+independently signed, valid  200   (proves Go and nginx compute the same token)
+../ traversal to uploads/ (raw and %2e%2e) 404 ; unknown file name 404
+```
+- `TestPlaybackTokenAndEmbed`: 401/404/409/400 cases for the token endpoint; embed with
+  tampered / expired / other-video / upload-kind / missing token → 403 and `frame-ancestors 'none'`;
+  valid → 200 with `frame-ancestors myrobo.uz`; deleted video → 404; template not served as asset.
+- Browser e2e (first run): desktop Firefox ok (hls.js, 3 levels, t=2.0 s, watermark moved
+  79.1%/69% → 32.2%/67.5%, frame blocked on evil.example). Other four browsers: harness issue
+  described in "Where I stopped" — re-run pending.

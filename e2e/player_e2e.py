@@ -10,6 +10,11 @@ For each browser it:
   2. embeds the same URL on a DISALLOWED origin (https://evil.example) and checks that the
      browser refuses to render the frame (CSP frame-ancestors).
 
+The media service is exposed to the browsers as https://media.test (requests are proxied by
+Playwright to MEDIA_BASE_URL), so parent page and player are both public HTTPS origins as in
+production. Framing http://localhost from a public https page would otherwise be blocked by
+Chrome's Local Network Access and WebKit's mixed-content rules, which is not what we test here.
+
 Usage (inside mcr.microsoft.com/playwright/python, with --network host):
   MEDIA_BASE_URL=http://localhost:8000 MEDIA_API_KEY=msk_... MEDIA_VIDEO_ID=<ready video> \
       python e2e/player_e2e.py
@@ -49,13 +54,23 @@ def parent_html(embed_url):
     )
 
 
+PUBLIC = "https://media.test"
+
+
+def proxy_to_service(route):
+    url = route.request.url.replace(PUBLIC, BASE, 1)
+    resp = route.fetch(url=url)
+    route.fulfill(response=resp)
+
+
 def run_case(p, name, launch, ctx_opts):
     browser = launch()
-    ctx = browser.new_context(**ctx_opts)
+    ctx = browser.new_context(ignore_https_errors=True, **ctx_opts)
+    ctx.route(PUBLIC + "/**", proxy_to_service)
     page = ctx.new_page()
     viewer = f"viewer-{name}"
     tok = playback_token(viewer)
-    html = parent_html(tok["embed_url"])
+    html = parent_html(tok["embed_url"].replace(BASE, PUBLIC, 1))
     page.route("https://myrobo.uz/**", lambda route: route.fulfill(status=200, content_type="text/html", body=html))
     page.route("https://evil.example/**", lambda route: route.fulfill(status=200, content_type="text/html", body=html))
     result = {"browser": name}
