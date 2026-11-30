@@ -8,3 +8,4 @@ __pycache__/
 *.pyc
 /deploy/backups/
 /deploy/backups-restore-drill/
+/deploy/loadtest/summary.json

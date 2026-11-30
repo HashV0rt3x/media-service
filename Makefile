@@ -52,6 +52,23 @@ e2e: ## Browser e2e of the embed player, one container per browser (MEDIA_API_KE
 	    $(E2E_IMAGE) python3 /e2e/player_e2e.py >/dev/null || { echo "FAIL $$b"; exit 1; }; echo "ok   $$b"; \
 	done
 
+.PHONY: loadtest
+loadtest: ## k6 load test: VIEWERS viewers + UPLOADERS uploads (MEDIA_API_KEY, MEDIA_VIDEO_ID of a ready video)
+	$(DOCKER) run --rm --network host -e MEDIA_API_KEY -e MEDIA_VIDEO_ID -e VIEWERS=$${VIEWERS:-200} \
+	  -e UPLOADERS=$${UPLOADERS:-4} -e HOLD=$${HOLD:-2m} -v $(CURDIR)/deploy/loadtest:/lt:ro,z \
+	  -v $(CURDIR)/testdata:/data:ro,z docker.io/grafana/k6:1.8.3 run /lt/k6.js
+
+TRIVY ?= docker.io/aquasec/trivy:0.76.2
+
+.PHONY: security
+security: image ## govulncheck + Trivy (HIGH/CRITICAL) on the api and worker images
+	govulncheck ./...
+	for t in api worker; do \
+	  $(DOCKER) save -o /tmp/media-$$t.tar $(IMAGE)-$$t:$(TAG) && \
+	  $(DOCKER) run --rm -v /tmp/media-$$t.tar:/img.tar:ro,z $(TRIVY) image --quiet --input /img.tar \
+	    --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 || exit 1; \
+	done
+
 .PHONY: test
 test: ## Unit tests (+ integration tests when TEST_DATABASE_URL is set)
 	TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(GO) test -race -count=1 ./...
