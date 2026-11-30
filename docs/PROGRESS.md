@@ -5,7 +5,7 @@
 
 ## Status
 
-- **Current phase:** 7 — MyRobo integration (examples only)
+- **Current phase:** 8 — Observability & pilot metrics
 - **Branch:** `feat/roadmap` (branched from `main`, which holds only CLAUDE.md + ROADMAP)
 
 | Phase | Title | Status |
@@ -17,8 +17,8 @@
 | 4 | Transcoding worker | done |
 | 5 | Delivery & player | done |
 | 6 | Webhooks | done |
-| 7 | MyRobo integration (examples only) | in progress |
-| 8 | Observability & pilot metrics | todo |
+| 7 | MyRobo integration (examples only) | done (demo course; real course needs MyRobo) |
+| 8 | Observability & pilot metrics | in progress |
 | 9 | Hardening | todo |
 
 ## Environment (Phase 0)
@@ -50,6 +50,11 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
    pilot. MyRobo pages should include `/embed/assets/embed-sdk.js` so the iPhone fullscreen
    covers the whole screen.
 4. **Tenant logo** for the burned-in watermark (optional): `mediactl tenant set-watermark`.
+5. **MyRobo side (Phase 7)** — I did not touch MyRobo's code. Needed from MyRobo: their
+   backend stack (examples are Python stdlib + browser JS; port as needed), production domain
+   for the media service, the real `MEDIA_API_KEY`/webhook secret handover, the lesson-table
+   change, the CSV of existing lesson videos for `migrate_existing.py`, and choosing the first
+   real pilot course. "One course fully works" was verified only with a demo course (below).
 
 ## Decisions log
 
@@ -395,3 +400,37 @@ Scope rule: nothing outside `examples/myrobo/` is MyRobo-specific; no other repo
 ### Done when
 - At least one course works fully on the new service. (Real MyRobo course needs MyRobo-side
   work → "Needs Jaloliddin"; here: a demo course driven by the example code.)
+
+### Evidence (demo course "robo-101" on the compose stack, driven only by examples/myrobo code)
+```
+# LMS backend registers its webhook (media_client.create_webhook) ->
+#   endpoint 28e96be8-…, events [deleted, failed, partial_ready, ready]
+# webhook_handler.py runs as container "lms-webhook" (python:3.13-alpine) on the compose network
+
+$ migrate_existing.py --csv lessons.csv --stop-after-bytes 16777216     # 3 lessons, simulated crash
+state: 101 done, 102 done, 103 offset=16777216 (of 30065176)
+$ migrate_existing.py --csv lessons.csv                                   # resume
+[skip] 101, [skip] 102, lesson 103: 25165824/… -> 30065176/30065176, [ok] lesson 103
+$ migrate_existing.py --csv lessons.csv                                   # idempotent
+[skip] 101 / 102 / 103 ; mapping.csv written
+
+# events reached the handler BEFORE the mapping was imported; lessons still opened
+lesson_availability: 101 ready 1 | 102 ready 1 | 103 ready 1
+
+# students: player_e2e.py per lesson video, 5 browsers each (allowed origin plays, watermark
+# moves, evil.example blocked, iPhone pseudo-fullscreen keeps watermark):
+lesson 101: chrome ok, firefox ok, webkit ok, pixel7 ok, iphone15 ok
+lesson 102 (rotated phone video, 720x1280): all 5 ok
+lesson 103 (60 s 1080p, levels 360/720/1080): all 5 ok
+
+# teacher upload: teacher_upload.html + tus-js-client 4.3.1 (SRI) with upload token, cross-origin
+teacher_upload_e2e.py: desktop-chrome ok ("Yuklandi…"), mobile-safari-iphone15 ok
+lesson 104 linked to the Chrome-uploaded video -> webhook -> 104 ready 1
+playback URLs issued for student-7 / student-8
+```
+- `examples/myrobo/test_examples.py` (6 unit tests: bad/stale signature, dedupe, out-of-order,
+  event-before-link, failed) — `python3 -m unittest test_examples` OK.
+- Harness notes: CSV mapping uses `\r\n` (strip it in shell loops); Playwright WebKit drops binary
+  bodies of *intercepted* requests, so the WebKit upload runs without the proxy (page on
+  http://myrobo.uz uploading directly, cross-origin) — not a product issue. Proxied tests rewrite
+  tus `Location` because the dev service's `PUBLIC_BASE_URL` is localhost.

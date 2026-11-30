@@ -60,8 +60,14 @@ PUBLIC = "https://media.test"
 
 def proxy_to_service(route):
     url = route.request.url.replace(PUBLIC, BASE, 1)
-    resp = route.fetch(url=url)
-    route.fulfill(response=resp)
+    try:
+        resp = route.fetch(url=url)
+        route.fulfill(response=resp)
+    except Exception:  # page/browser closed while a segment request was in flight
+        try:
+            route.abort()
+        except Exception:
+            pass
 
 
 def run_case(p, name, launch, ctx_opts):
@@ -160,6 +166,7 @@ def run_case(p, name, launch, ctx_opts):
     result["disallowed_player_rendered"] = has_player
     if SHOTS:
         page2.screenshot(path=os.path.join(SHOTS, f"{name}-disallowed.png"))
+    ctx.unroute_all(behavior="ignoreErrors")
     browser.close()
 
     ok = (
