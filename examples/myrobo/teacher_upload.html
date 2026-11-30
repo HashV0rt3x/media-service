@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- Example: teacher uploads a lesson video straight from the browser to media-service.
+     1. The LMS backend calls POST /v1/videos (with the API key, server side) and returns
+        {video_id, upload_url, upload_token} to this page — see README.md, "Teacher upload".
+     2. tus-js-client uploads the file with the per-video upload token (never the API key);
+        uploads resume automatically after network drops or a page reload.
+     3. The lesson opens when the LMS receives the video.partial_ready / video.ready webhook. -->
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dars videosini yuklash</title>
+<script src="https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tus.min.js"
+        integrity="sha384-UlHjK3F7TCQCEUpnoa1ohMbP2oaWB3Aypv4gMo511vaZ86uUZ0Zv7UzZ0J1zRUT1"
+        crossorigin="anonymous"></script>
+</head>
+<body>
+<h1>Dars videosini yuklash</h1>
+<input type="file" id="file" accept="video/*">
+<progress id="bar" max="100" value="0"></progress>
+<span id="status"></span>
+<script>
+// In the real LMS this comes from the backend (e.g. fetch('/lms/api/lessons/42/video-upload', {method: 'POST'})).
+// The demo page receives it via window.UPLOAD_INFO so tests can inject it.
+async function getUploadInfo() {
+  if (window.UPLOAD_INFO) return window.UPLOAD_INFO;
+  const r = await fetch(location.pathname.replace(/\/upload$/, "") + "/video-upload", { method: "POST", credentials: "same-origin" });
+  if (!r.ok) throw new Error("LMS refused upload: " + r.status);
+  return r.json(); // {video_id, upload_url, upload_token}
+}
+
+document.getElementById("file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const status = document.getElementById("status");
+  const info = await getUploadInfo();
+  const upload = new tus.Upload(file, {
+    endpoint: info.upload_url,
+    headers: { Authorization: "Bearer " + info.upload_token },
+    metadata: { video_id: info.video_id, filename: file.name },
+    chunkSize: 32 * 1024 * 1024,
+    retryDelays: [0, 1000, 3000, 5000, 10000, 20000, 60000],
+    storeFingerprintForResuming: true,  // resume after a page reload
+    onProgress: (sent, total) => {
+      document.getElementById("bar").value = Math.floor((sent / total) * 100);
+      status.textContent = Math.floor((sent / total) * 100) + "%";
+    },
+    onError: (err) => { status.textContent = "Xato: " + err.message; window.UPLOAD_RESULT = "error: " + err.message; },
+    onSuccess: () => { status.textContent = "Yuklandi. Video qayta ishlanmoqda…"; window.UPLOAD_RESULT = "ok"; },
+  });
+  const previous = await upload.findPreviousUploads();
+  if (previous.length) upload.resumeFromPreviousUpload(previous[0]);
+  upload.start();
+});
+</script>
+</body>
+</html>
