@@ -90,10 +90,10 @@ func NewRouter(d Deps) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("upload handler: %w", err)
 	}
-	r.With(limitByIP(publicLimit, "public")).Mount("/v1/uploads", uploads)
+	r.With(limitByIP(publicLimit)).Mount("/v1/uploads", uploads)
 	r.Handle("/embed/assets/{file}", embedAssets()) // static, cacheable: not limited
-	r.With(limitByIP(publicLimit, "public")).Get("/embed/{id}", s.embed)
-	r.With(limitByIP(publicLimit, "public")).Post("/v1/qoe", s.qoe)
+	r.With(limitByIP(publicLimit)).Get("/embed/{id}", s.embed)
+	r.With(limitByIP(publicLimit)).Post("/v1/qoe", s.qoe)
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(requireAPIKey(d.APIKeys, s.authFail))
