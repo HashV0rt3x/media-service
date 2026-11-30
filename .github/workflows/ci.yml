@@ -55,7 +55,11 @@ jobs:
       packages: write
     strategy:
       matrix:
-        target: [api, worker]
+        include:
+          - {name: api, context: ., file: deploy/Dockerfile, target: api}
+          - {name: worker, context: ., file: deploy/Dockerfile, target: worker}
+          - {name: nginx, context: deploy/nginx, file: deploy/nginx/Dockerfile, target: ""}
+          - {name: postgres, context: deploy/postgres, file: deploy/postgres/Dockerfile, target: ""}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -68,11 +72,19 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
         with:
-          context: .
-          file: deploy/Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           target: ${{ matrix.target }}
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name == 'push' }}
-          tags: ghcr.io/${{ github.repository }}-${{ matrix.target }}:${{ github.sha }}
-          cache-from: type=gha,scope=${{ matrix.target }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+          tags: ghcr.io/${{ github.repository }}-${{ matrix.name }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      - name: Trivy scan (HIGH/CRITICAL fail the build)
+        if: github.event_name == 'push'
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: ghcr.io/${{ github.repository }}-${{ matrix.name }}:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
