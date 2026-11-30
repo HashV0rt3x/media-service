@@ -18,11 +18,15 @@ type fakePinger struct{ err error }
 func (f fakePinger) Ping(context.Context) error { return f.err }
 
 func testRouter(p Pinger) http.Handler {
-	return NewRouter(Deps{
+	h, err := NewRouter(Deps{
 		Config: &config.Config{},
 		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
 		DB:     p,
 	})
+	if err != nil {
+		panic(err)
+	}
+	return h
 }
 
 func TestOpsEndpoints(t *testing.T) {

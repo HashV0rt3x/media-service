@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 
 	"media-service/internal/logx"
@@ -28,4 +30,31 @@ func writeJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 
 func writeError(w http.ResponseWriter, r *http.Request, status int, code, msg string) {
 	writeJSON(w, r, status, errorBody{Error: errorDetail{Code: code, Message: msg, RequestID: RequestIDFrom(r.Context())}})
+}
+
+// maxJSONBody bounds request bodies of JSON endpoints.
+const maxJSONBody = 64 << 10
+
+// decodeJSON strictly decodes a JSON request body into dst, writing a 400 on failure.
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBody)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		var mbe *http.MaxBytesError
+		switch {
+		case errors.Is(err, io.EOF):
+			writeError(w, r, http.StatusBadRequest, "invalid_body", "request body is empty")
+		case errors.As(err, &mbe):
+			writeError(w, r, http.StatusRequestEntityTooLarge, "too_large", "request body too large")
+		default:
+			writeError(w, r, http.StatusBadRequest, "invalid_body", "invalid JSON body: "+err.Error())
+		}
+		return false
+	}
+	if dec.More() {
+		writeError(w, r, http.StatusBadRequest, "invalid_body", "request body must contain a single JSON object")
+		return false
+	}
+	return true
 }

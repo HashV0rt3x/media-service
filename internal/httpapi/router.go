@@ -2,23 +2,38 @@
 package httpapi
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 
+	"media-service/internal/auth"
 	"media-service/internal/config"
+	"media-service/internal/video"
 )
 
 // Deps are the dependencies of the API router.
 type Deps struct {
-	Config *config.Config
-	Log    *slog.Logger
-	DB     Pinger
+	Config  *config.Config
+	Log     *slog.Logger
+	DB      Pinger
+	Videos  *video.Service
+	APIKeys APIKeyAuthenticator
+	Signer  *auth.Signer
+	Uploads UploadDirProvider
+}
+
+type server struct {
+	cfg     *config.Config
+	log     *slog.Logger
+	videos  *video.Service
+	apiKeys APIKeyAuthenticator
+	signer  *auth.Signer
 }
 
 // NewRouter builds the API HTTP handler.
-func NewRouter(d Deps) http.Handler {
+func NewRouter(d Deps) (http.Handler, error) {
 	r := chi.NewRouter()
 	r.Use(requestContext(d.Log, d.Config.TrustProxyHeaders), recoverer, metrics)
 	mountOps(r, d.DB)
@@ -28,5 +43,23 @@ func NewRouter(d Deps) http.Handler {
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 	})
-	return r
+	if d.Videos == nil { // ops-only router (tests)
+		return r, nil
+	}
+
+	s := &server{cfg: d.Config, log: d.Log, videos: d.Videos, apiKeys: d.APIKeys, signer: d.Signer}
+	uploads, err := s.newUploadHandler(d.Uploads)
+	if err != nil {
+		return nil, fmt.Errorf("upload handler: %w", err)
+	}
+	r.Mount("/v1/uploads", uploads)
+
+	r.Route("/v1", func(r chi.Router) {
+		r.Use(requireAPIKey(d.APIKeys))
+		r.Post("/videos", s.createVideo)
+		r.Get("/videos", s.listVideos)
+		r.Get("/videos/{id}", s.getVideo)
+		r.Delete("/videos/{id}", s.deleteVideo)
+	})
+	return r, nil
 }

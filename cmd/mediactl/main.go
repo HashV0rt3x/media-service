@@ -13,6 +13,12 @@ const usage = `usage: mediactl <command> [args]
 
 commands:
   migrate up|down|down-all|status   apply / roll back database migrations
+  tenant create --name N [--domains a.uz,*.a.uz] [--max-upload-bytes] [--max-duration-seconds] [--quota-bytes]
+  tenant list | set-domains --id ID --domains ... | set-limits --id ID ...
+  apikey create --tenant ID [--name N]   prints the key once
+  apikey list --tenant ID | revoke --id KEYID
+  upload --file F [--base-url URL] [--title T] [--video ID] [--stop-after-bytes N]
+                                   upload via the public API (MEDIA_API_KEY env), resumable
 `
 
 func main() {
@@ -33,6 +39,12 @@ func run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "migrate":
 		return cmdMigrate(ctx, args[1:])
+	case "tenant":
+		return cmdTenant(ctx, args[1:])
+	case "apikey":
+		return cmdAPIKey(ctx, args[1:])
+	case "upload":
+		return cmdUpload(ctx, args[1:])
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return nil

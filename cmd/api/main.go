@@ -12,10 +12,14 @@ import (
 	"syscall"
 	"time"
 
+	"media-service/internal/auth"
 	"media-service/internal/config"
 	"media-service/internal/db"
 	"media-service/internal/httpapi"
 	"media-service/internal/logx"
+	"media-service/internal/queue"
+	"media-service/internal/storage"
+	"media-service/internal/video"
 )
 
 func main() {
@@ -42,9 +46,31 @@ func run() error {
 	}
 	defer pool.Close()
 
+	store, err := storage.NewLocalFS(cfg.MediaRoot)
+	if err != nil {
+		return err
+	}
+	jobs, err := queue.NewInsertOnly(pool, log)
+	if err != nil {
+		return err
+	}
+	videos := video.NewService(pool, jobs, nil, cfg.MaxUploadBytes)
+	handler, err := httpapi.NewRouter(httpapi.Deps{
+		Config:  cfg,
+		Log:     log,
+		DB:      pool,
+		Videos:  videos,
+		APIKeys: auth.NewAPIKeyAuthenticator(db.New(pool)),
+		Signer:  auth.NewSigner(cfg.TokenSecret),
+		Uploads: store,
+	})
+	if err != nil {
+		return err
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(httpapi.Deps{Config: cfg, Log: log, DB: pool}),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No ReadTimeout/WriteTimeout: resumable upload PATCH requests can be long-lived.
