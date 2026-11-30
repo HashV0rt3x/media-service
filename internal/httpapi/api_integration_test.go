@@ -67,6 +67,7 @@ func newEnv(t *testing.T) *env {
 		Videos:  video.NewService(pool, jobs, nil, cfg.MaxUploadBytes),
 		APIKeys: auth.NewAPIKeyAuthenticator(e.q),
 		Signer:  auth.NewSigner(cfg.TokenSecret),
+		Links:   auth.NewSecureLinker(strings.Repeat("s", 32)),
 		Uploads: store,
 	})
 	if err != nil {

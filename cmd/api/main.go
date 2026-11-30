@@ -62,6 +62,7 @@ func run() error {
 		Videos:  videos,
 		APIKeys: auth.NewAPIKeyAuthenticator(db.New(pool)),
 		Signer:  auth.NewSigner(cfg.TokenSecret),
+		Links:   auth.NewSecureLinker(cfg.SecureLinkSecret),
 		Uploads: store,
 	})
 	if err != nil {
