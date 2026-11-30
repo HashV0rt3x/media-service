@@ -1,0 +1,331 @@
+package admin
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"media-service/internal/auth"
+	"media-service/internal/db"
+	"media-service/internal/logx"
+	"media-service/internal/queue"
+	"media-service/internal/ratelimit"
+	"media-service/internal/storage"
+	"media-service/internal/video"
+	"media-service/internal/webhook"
+	adminassets "media-service/web/admin"
+)
+
+// Config tunes the admin UI.
+type Config struct {
+	SessionIdle     time.Duration // idle timeout (default 30 min)
+	SessionMax      time.Duration // absolute lifetime (default 12 h)
+	Require2FA      bool          // admins without TOTP can only reach the account page
+	LockoutFailures int           // failed logins before the account is locked (default 5)
+	LockoutDuration time.Duration // default 15 min
+	GrafanaURL      string        // link target for dashboards
+	Issuer          string        // shown in authenticator apps
+	TokenSecret     string        // key material for login CSRF (derived, not used directly)
+}
+
+// Deps are the admin UI's dependencies.
+type Deps struct {
+	Config             Config
+	Pool               *pgxpool.Pool
+	Videos             *video.Service
+	Store              storage.Storage
+	Sealer             *webhook.Sealer
+	Signer             *auth.Signer
+	Links              *auth.SecureLinker
+	Queue              queue.Queue
+	WebhookMaxAttempts int
+	Log                *slog.Logger
+	Now                func() time.Time
+}
+
+// Server serves /admin.
+type Server struct {
+	Deps
+	q          *db.Queries
+	csrfKey    []byte
+	loginLimit *ratelimit.Limiter
+	pages      map[string]*template.Template
+}
+
+// New builds the admin server.
+func New(d Deps) (*Server, error) {
+	c := &d.Config
+	if c.SessionIdle <= 0 {
+		c.SessionIdle = 30 * time.Minute
+	}
+	if c.SessionMax <= 0 {
+		c.SessionMax = 12 * time.Hour
+	}
+	if c.LockoutFailures <= 0 {
+		c.LockoutFailures = 5
+	}
+	if c.LockoutDuration <= 0 {
+		c.LockoutDuration = 15 * time.Minute
+	}
+	if c.Issuer == "" {
+		c.Issuer = "media-service"
+	}
+	if len(c.TokenSecret) < 32 {
+		return nil, fmt.Errorf("admin: token secret too short")
+	}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	m := hmac.New(sha256.New, []byte(c.TokenSecret))
+	m.Write([]byte("admin-login-csrf"))
+	s := &Server{
+		Deps:    d,
+		q:       db.New(d.Pool),
+		csrfKey: m.Sum(nil),
+		// 10 login attempts per IP, refilling one every 90 s.
+		loginLimit: ratelimit.New(1.0/90, 10),
+	}
+	pages, err := parsePages()
+	if err != nil {
+		return nil, err
+	}
+	s.pages = pages
+	return s, nil
+}
+
+// Handler returns the router for /admin (mount with http.StripPrefix-free chi.Mount).
+func (s *Server) Handler() http.Handler {
+	r := chi.NewRouter()
+	r.Use(securityHeaders, s.withLang, s.loadSession, limitBody)
+
+	static, _ := fs.Sub(adminassets.Static, "static")
+	r.Get("/static/*", http.StripPrefix("/admin/static/", staticHandler(static)).ServeHTTP)
+	r.Get("/lang", s.setLang)
+
+	// Login flow: anonymous (pre-session CSRF) and MFA-pending sessions.
+	r.Get("/login", s.loginPage)
+	r.Post("/login", s.loginSubmit)
+	r.Get("/login/totp", s.totpPage)
+	r.Post("/login/totp", s.totpSubmit)
+
+	// Everything else requires a fully authenticated admin and a CSRF token on writes.
+	r.Group(func(r chi.Router) {
+		r.Use(s.requireAdmin, s.checkCSRF)
+		r.Post("/logout", s.logout)
+		r.Get("/account", s.accountPage)
+		r.Post("/account/password", s.changePassword)
+		r.Post("/account/2fa/start", s.start2FA)
+		r.Post("/account/2fa/confirm", s.confirm2FA)
+		r.Post("/account/2fa/disable", s.disable2FA)
+
+		r.Group(func(r chi.Router) {
+			r.Use(s.require2FAIfConfigured)
+			r.Get("/", s.overview)
+			r.Get("/tenants", s.tenantsPage)
+			r.Post("/tenants", s.createTenant)
+			r.Get("/tenants/{id}", s.tenantPage)
+			r.Post("/tenants/{id}", s.updateTenant)
+			r.Post("/tenants/{id}/logo", s.setLogo)
+			r.Post("/tenants/{id}/logo/clear", s.clearLogo)
+			r.Get("/tenants/{id}/logo.png", s.tenantLogo)
+			r.Get("/apikeys", s.apiKeysPage)
+			r.Post("/apikeys", s.createAPIKey)
+			r.Post("/apikeys/{id}/revoke", s.revokeAPIKey)
+			r.Get("/videos", s.videosPage)
+			r.Get("/videos/{id}", s.videoPage)
+			r.Post("/videos/{id}/retry", s.retryVideo)
+			r.Post("/videos/{id}/delete", s.deleteVideo)
+			r.Get("/upload", s.uploadPage)
+			r.Post("/upload/create", s.uploadCreate)
+			r.Get("/webhooks", s.webhooksPage)
+			r.Get("/webhooks/{id}", s.webhookPage)
+			r.Post("/webhooks/deliveries/{id}/resend", s.resendDelivery)
+			r.Get("/audit", s.auditPage)
+		})
+	})
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) { s.errorPage(w, r, http.StatusNotFound, "err.not_found") })
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		s.errorPage(w, r, http.StatusMethodNotAllowed, "err.method")
+	})
+	return r
+}
+
+// contentSecurityPolicy: no inline script or style, nothing from other origins. media/worker
+// blob: are needed by hls.js in the player preview; frames are forbidden entirely.
+const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+	"connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; font-src 'self'; form-action 'self'; " +
+	"base-uri 'none'; frame-ancestors 'none'"
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		if !strings.HasPrefix(r.URL.Path, "/admin/static/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// limitBody caps admin request bodies (the largest is a 2 MiB logo).
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func staticHandler(fsys fs.FS) http.Handler {
+	fsrv := http.FileServerFS(fsys)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") || strings.Contains(r.URL.Path, "..") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		fsrv.ServeHTTP(w, r)
+	})
+}
+
+// ---- rendering ----------------------------------------------------------------------------
+
+type pageData struct {
+	Lang      string
+	Title     string
+	Nav       string
+	Admin     *db.Admin
+	CSRF      string
+	Msg       string // i18n key of a flash message (whitelisted)
+	MsgErr    bool
+	Version   string
+	GrafanaOK bool
+	Data      any
+}
+
+func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
+	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version}
+	if sess, ok := sessionFrom(r.Context()); ok {
+		pd.Admin = &sess.Admin
+		pd.CSRF = sess.CSRFToken
+	}
+	if m := r.URL.Query().Get("msg"); flashKeys[m] {
+		pd.Msg = m
+		pd.MsgErr = strings.HasPrefix(m, "err.")
+	}
+	return pd
+}
+
+// flashKeys are the only values accepted in ?msg= (no reflected content).
+var flashKeys = map[string]bool{
+	"ok.saved": true, "ok.created": true, "ok.revoked": true, "ok.deleted": true, "ok.retried": true,
+	"ok.resent": true, "ok.logo_set": true, "ok.logo_cleared": true, "ok.password": true,
+	"ok.2fa_on": true, "ok.2fa_off": true, "ok.logged_out": true,
+	"err.invalid": true, "err.source_missing": true, "err.state": true, "err.session_expired": true,
+	"err.2fa_required": true, "err.logo": true, "err.password": true, "err.totp": true,
+}
+
+func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page string, pd pageData) {
+	t, ok := s.pages[page]
+	if !ok {
+		http.Error(w, "unknown page", http.StatusInternalServerError)
+		return
+	}
+	name := "layout"
+	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "results" {
+		name = "results" // htmx partial update of a filtered list
+	}
+	// Clone so the language-bound funcs never race between concurrent requests.
+	tc, err := t.Clone()
+	if err != nil {
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+	var buf bytes.Buffer
+	if err := tc.Funcs(funcsFor(pd.Lang)).ExecuteTemplate(&buf, name, pd); err != nil {
+		logx.From(r.Context()).Error("admin render", "page", page, "err", err)
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(buf.Bytes())
+}
+
+func (s *Server) errorPage(w http.ResponseWriter, r *http.Request, status int, key string) {
+	pd := s.base(r, "", "err.title")
+	pd.Data = key
+	s.render(w, r, status, "error", pd)
+}
+
+// redirect sends the browser (or htmx) to target, optionally with a flash message key.
+func redirect(w http.ResponseWriter, r *http.Request, target, msg string) {
+	if msg != "" {
+		sep := "?"
+		if strings.Contains(target, "?") {
+			sep = "&"
+		}
+		target += sep + "msg=" + url.QueryEscape(msg)
+	}
+	if r.Header.Get("HX-Request") == "true" {
+		w.Header().Set("HX-Redirect", target)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther) // #nosec G710 -- targets are local paths built by handlers or safeNext
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// ---- audit ----------------------------------------------------------------------------------
+
+// ClientIP is provided by the API's request middleware.
+var ClientIP = func(ctx context.Context) string { return "" }
+
+func (s *Server) audit(r *http.Request, a *db.Admin, email, action, targetType, targetID string, details map[string]any, success bool) {
+	var id *string
+	if a != nil {
+		id = &a.ID
+		email = a.Email
+	}
+	if details == nil {
+		details = map[string]any{}
+	}
+	b, _ := json.Marshal(details)
+	err := s.q.InsertAudit(context.WithoutCancel(r.Context()), db.InsertAuditParams{
+		AdminID: id, AdminEmail: email, Action: action, TargetType: targetType, TargetID: targetID,
+		Details: b, Success: success, Ip: ClientIP(r.Context()),
+	})
+	if err != nil {
+		logx.From(r.Context()).Error("audit log write failed", "action", action, "err", err)
+	}
+	logx.From(r.Context()).Info("admin action", "action", action, "admin", email, "target", targetType+":"+targetID, "success", success)
+}
+
+func (s *Server) actor(r *http.Request) *db.Admin {
+	if sess, ok := sessionFrom(r.Context()); ok {
+		return &sess.Admin
+	}
+	return nil
+}

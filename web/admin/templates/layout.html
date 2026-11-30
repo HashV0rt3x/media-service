@@ -1,0 +1,47 @@
+{{define "layout"}}<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
+{{if .CSRF}}<meta name="csrf-token" content="{{.CSRF}}">{{end}}
+<title>{{t .Title}} · media-service admin</title>
+<link rel="stylesheet" href="/admin/static/admin.css?v={{.Version}}">
+<script src="/admin/static/htmx.min.js?v={{.Version}}" defer></script>
+<script src="/admin/static/admin.js?v={{.Version}}" defer></script>
+</head>
+<body{{if .CSRF}} hx-headers='{"X-CSRF-Token":"{{.CSRF}}"}'{{end}}>
+<header class="topbar">
+  <a class="brand" href="/admin/">media-service <span>admin</span></a>
+  {{if .Admin}}
+  <nav class="nav" aria-label="{{t "nav.label"}}">
+    <a href="/admin/" {{if eq .Nav "overview"}}aria-current="page"{{end}}>{{t "nav.overview"}}</a>
+    <a href="/admin/videos" {{if eq .Nav "videos"}}aria-current="page"{{end}}>{{t "nav.videos"}}</a>
+    <a href="/admin/upload" {{if eq .Nav "upload"}}aria-current="page"{{end}}>{{t "nav.upload"}}</a>
+    <a href="/admin/tenants" {{if eq .Nav "tenants"}}aria-current="page"{{end}}>{{t "nav.tenants"}}</a>
+    <a href="/admin/apikeys" {{if eq .Nav "apikeys"}}aria-current="page"{{end}}>{{t "nav.apikeys"}}</a>
+    <a href="/admin/webhooks" {{if eq .Nav "webhooks"}}aria-current="page"{{end}}>{{t "nav.webhooks"}}</a>
+    <a href="/admin/audit" {{if eq .Nav "audit"}}aria-current="page"{{end}}>{{t "nav.audit"}}</a>
+  </nav>
+  {{end}}
+  <div class="topbar-right">
+    <span class="langs">
+      <a href="/admin/lang?l=uz" {{if eq .Lang "uz"}}aria-current="true"{{end}}>UZ</a>
+      <a href="/admin/lang?l=en" {{if eq .Lang "en"}}aria-current="true"{{end}}>EN</a>
+    </span>
+    {{if .Admin}}
+    <a class="account" href="/admin/account" title="{{t "nav.account"}}">{{.Admin.Email}}</a>
+    <form method="post" action="/admin/logout" class="inline">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      <button class="btn btn-ghost" type="submit">{{t "nav.logout"}}</button>
+    </form>
+    {{end}}
+  </div>
+</header>
+<main class="container">
+  {{if .Msg}}<div class="flash {{if .MsgErr}}flash-err{{else}}flash-ok{{end}}" role="status">{{t .Msg}}</div>{{end}}
+  {{template "content" .}}
+</main>
+</body>
+</html>{{end}}

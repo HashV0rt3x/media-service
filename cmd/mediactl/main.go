@@ -18,6 +18,8 @@ commands:
   tenant set-watermark --id ID --file logo.png [--position top-right] [--opacity 0.6] [--scale 0.12] | --clear
   apikey create --tenant ID [--name N]   prints the key once
   apikey list --tenant ID | revoke --id KEYID
+  admin create --email E [--name N]      create an admin (password from stdin)
+  admin list | unlock --email E | reset-2fa --email E | set-password --email E
   upload --file F [--base-url URL] [--title T] [--video ID] [--stop-after-bytes N]
                                    upload via the public API (MEDIA_API_KEY env), resumable
 `
@@ -44,6 +46,8 @@ func run(ctx context.Context, args []string) error {
 		return cmdTenant(ctx, args[1:])
 	case "apikey":
 		return cmdAPIKey(ctx, args[1:])
+	case "admin":
+		return cmdAdmin(ctx, args[1:])
 	case "upload":
 		return cmdUpload(ctx, args[1:])
 	case "help", "-h", "--help":

@@ -58,6 +58,15 @@ type Config struct {
 	AuthFailRateRPS   float64 // per client IP: failed authentications
 	AuthFailRateBurst int
 
+	// Admin UI (/admin)
+	AdminEnabled         bool
+	AdminSessionIdle     time.Duration
+	AdminSessionMax      time.Duration
+	AdminRequire2FA      bool
+	AdminLockoutFailures int
+	AdminLockoutDuration time.Duration
+	GrafanaURL           string
+
 	// Worker
 	MetricsAddr      string // worker health/metrics listener
 	WorkDir          string // scratch dir for ffmpeg output
@@ -120,6 +129,14 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 		PublicRateBurst:   e.integer("PUBLIC_RATE_LIMIT_BURST", 100),
 		AuthFailRateRPS:   e.float("AUTH_FAIL_RATE_LIMIT_RPS", 0.2),
 		AuthFailRateBurst: e.integer("AUTH_FAIL_RATE_LIMIT_BURST", 10),
+
+		AdminEnabled:         e.boolean("ADMIN_ENABLED", true),
+		AdminSessionIdle:     e.duration("ADMIN_SESSION_IDLE", 30*time.Minute),
+		AdminSessionMax:      e.duration("ADMIN_SESSION_MAX", 12*time.Hour),
+		AdminRequire2FA:      e.boolean("ADMIN_REQUIRE_2FA", false),
+		AdminLockoutFailures: e.integer("ADMIN_LOCKOUT_FAILURES", 5),
+		AdminLockoutDuration: e.duration("ADMIN_LOCKOUT_DURATION", 15*time.Minute),
+		GrafanaURL:           e.str("GRAFANA_URL", ""),
 
 		MetricsAddr:            e.str("METRICS_ADDR", ":9090"),
 		WorkDir:                e.str("WORK_DIR", os.TempDir()),
@@ -185,6 +202,10 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 	}
 	if c.TranscodeWorkers < 1 || c.WebhookWorkers < 1 {
 		e.errs = append(e.errs, errors.New("TRANSCODE_WORKERS and WEBHOOK_WORKERS must be >= 1"))
+	}
+	if c.AdminSessionIdle <= 0 || c.AdminSessionIdle > 24*time.Hour || c.AdminSessionMax < c.AdminSessionIdle ||
+		c.AdminLockoutFailures < 1 || c.AdminLockoutDuration <= 0 {
+		e.errs = append(e.errs, errors.New("ADMIN_SESSION_IDLE (0-24h], ADMIN_SESSION_MAX >= idle, ADMIN_LOCKOUT_* > 0 required"))
 	}
 	if c.WebhookMaxAttempts < 1 || c.WebhookRetryBase <= 0 || c.WebhookTimeout <= 0 {
 		e.errs = append(e.errs, errors.New("WEBHOOK_MAX_ATTEMPTS >= 1, WEBHOOK_RETRY_BASE > 0 and WEBHOOK_TIMEOUT > 0 required"))

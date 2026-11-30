@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"media-service/internal/admin"
 	"media-service/internal/auth"
 	"media-service/internal/config"
 	"media-service/internal/db"
@@ -63,6 +64,24 @@ func run() error {
 	}
 	publisher := &webhook.Publisher{Queue: jobs, MaxAttempts: cfg.WebhookMaxAttempts}
 	videos := video.NewService(pool, jobs, publisher, cfg.MaxUploadBytes)
+	var adminHandler http.Handler
+	if cfg.AdminEnabled {
+		admin.ClientIP = httpapi.ClientIPFrom
+		as, err := admin.New(admin.Deps{
+			Config: admin.Config{
+				SessionIdle: cfg.AdminSessionIdle, SessionMax: cfg.AdminSessionMax, Require2FA: cfg.AdminRequire2FA,
+				LockoutFailures: cfg.AdminLockoutFailures, LockoutDuration: cfg.AdminLockoutDuration,
+				GrafanaURL: cfg.GrafanaURL, TokenSecret: cfg.TokenSecret,
+			},
+			Pool: pool, Videos: videos, Store: store, Sealer: sealer,
+			Signer: auth.NewSigner(cfg.TokenSecret), Links: auth.NewSecureLinker(cfg.SecureLinkSecret),
+			Queue: jobs, WebhookMaxAttempts: cfg.WebhookMaxAttempts, Log: log,
+		})
+		if err != nil {
+			return err
+		}
+		adminHandler = as.Handler()
+	}
 	handler, err := httpapi.NewRouter(httpapi.Deps{
 		Config:   cfg,
 		Log:      log,
@@ -75,6 +94,7 @@ func run() error {
 		Pool:     pool,
 		Sealer:   sealer,
 		Webhooks: publisher,
+		Admin:    adminHandler,
 	})
 	if err != nil {
 		return err

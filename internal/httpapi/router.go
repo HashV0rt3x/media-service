@@ -30,6 +30,8 @@ type Deps struct {
 	Pool     *pgxpool.Pool
 	Sealer   *webhook.Sealer
 	Webhooks *webhook.Publisher
+	// Admin is the /admin UI handler (optional).
+	Admin http.Handler
 }
 
 type server struct {
@@ -92,6 +94,9 @@ func NewRouter(d Deps) (http.Handler, error) {
 	}
 	r.With(limitByIP(publicLimit)).Mount("/v1/uploads", uploads)
 	r.Handle("/embed/assets/{file}", embedAssets()) // static, cacheable: not limited
+	if d.Admin != nil {
+		r.Mount("/admin", d.Admin)
+	}
 	r.With(limitByIP(publicLimit)).Get("/embed/{id}", s.embed)
 	r.With(limitByIP(publicLimit)).Post("/v1/qoe", s.qoe)
 

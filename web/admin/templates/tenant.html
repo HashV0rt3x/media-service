@@ -1,0 +1,43 @@
+{{define "content"}}
+{{with .Data}}
+<p class="crumbs"><a href="/admin/tenants">{{t "nav.tenants"}}</a> / {{.Tenant.Name}}</p>
+<h1>{{.Tenant.Name}}</h1>
+<div class="stats">
+  <div class="stat card"><div class="stat-label">{{t "col.videos"}}</div><div class="stat-value">{{.VideoCount}}</div></div>
+  <div class="stat card"><div class="stat-label">{{t "col.storage"}}</div><div class="stat-value">{{bytes .UsedBytes}}</div><div class="stat-sub">{{pct .UsedBytes .Tenant.StorageQuotaBytes}} {{t "tenant.of_quota"}}</div></div>
+  <div class="stat card"><div class="stat-label">{{t "col.keys"}}</div><div class="stat-value"><a href="/admin/apikeys?tenant={{.Tenant.ID}}">{{.APIKeyCount}}</a></div></div>
+  <div class="stat card"><div class="stat-label">{{t "nav.webhooks"}}</div><div class="stat-value"><a href="/admin/webhooks?tenant={{.Tenant.ID}}">{{.WebhookCount}}</a></div></div>
+</div>
+<section class="card">
+  <h2>{{t "tenant.settings"}}</h2>
+  <form method="post" action="/admin/tenants/{{.Tenant.ID}}" class="form grid2">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <label>{{t "col.name"}}<input name="name" required maxlength="200" value="{{.Tenant.Name}}"></label>
+    <label>{{t "tenant.domains"}}<textarea name="domains" rows="3">{{.Domains}}</textarea><span class="hint">{{t "tenant.domains_hint"}}</span></label>
+    <label>{{t "tenant.max_upload_gb"}}<input name="max_upload_gb" type="number" step="0.1" min="0.1" max="1024" value="{{.MaxUploadGB}}" required></label>
+    <label>{{t "tenant.max_duration_min"}}<input name="max_duration_min" type="number" min="1" max="1440" value="{{.MaxDurMin}}" required></label>
+    <label>{{t "tenant.quota_gb"}}<input name="quota_gb" type="number" step="1" min="1" value="{{.QuotaGB}}" required></label>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "common.save"}}</button></div>
+  </form>
+</section>
+<section class="card">
+  <h2>{{t "tenant.logo"}}</h2>
+  <p class="muted small">{{t "tenant.logo_help"}}</p>
+  {{if .LogoURL}}<p><img class="logo-preview" src="{{.LogoURL}}" alt="{{t "tenant.logo"}}"> <span class="small">{{.Tenant.BurninPosition}} · {{.Tenant.BurninOpacity}} · {{.Tenant.BurninScale}}</span></p>{{end}}
+  <form method="post" action="/admin/tenants/{{.Tenant.ID}}/logo" enctype="multipart/form-data" class="form grid2">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <label>{{t "tenant.logo_file"}}<input type="file" name="logo" accept="image/png" required></label>
+    <label>{{t "tenant.logo_position"}}<select name="position">{{$cur := .Tenant.BurninPosition}}{{range .Positions}}<option value="{{.}}" {{if eq . $cur}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+    <label>{{t "tenant.logo_opacity"}}<input name="opacity" type="number" step="0.05" min="0.05" max="1" value="{{.Tenant.BurninOpacity}}"></label>
+    <label>{{t "tenant.logo_scale"}}<input name="scale" type="number" step="0.01" min="0.02" max="0.5" value="{{.Tenant.BurninScale}}"></label>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{{if .LogoURL}}{{t "tenant.logo_replace"}}{{else}}{{t "tenant.logo_upload"}}{{end}}</button></div>
+  </form>
+  {{if .LogoURL}}
+  <form method="post" action="/admin/tenants/{{.Tenant.ID}}/logo/clear" hx-post="/admin/tenants/{{.Tenant.ID}}/logo/clear" hx-confirm="{{t "tenant.logo_clear_confirm"}}" class="inline">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <button class="btn btn-danger" type="submit">{{t "tenant.logo_clear"}}</button>
+  </form>
+  {{end}}
+</section>
+{{end}}
+{{end}}

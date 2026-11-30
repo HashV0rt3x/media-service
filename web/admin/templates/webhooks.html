@@ -1,0 +1,19 @@
+{{define "content"}}
+{{with .Data}}
+<h1>{{t "nav.webhooks"}}</h1>
+<section class="card">
+  <form method="get" action="/admin/webhooks" class="filters">
+    <label>{{t "col.tenant"}}<select name="tenant" data-autosubmit><option value="">{{t "common.all"}}</option>{{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+    <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
+  </form>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>{{t "col.tenant"}}</th><th>URL</th><th>{{t "webhooks.events"}}</th><th class="num">{{t "webhooks.pending"}}</th><th class="num">{{t "webhooks.failed"}}</th><th>{{t "col.created"}}</th></tr></thead>
+    <tbody>{{range .Endpoints}}<tr>
+      <td>{{.TenantName}}</td><td><a href="/admin/webhooks/{{.ID}}" class="mono small">{{.Url}}</a>{{if not .Enabled}} <span class="badge">{{t "webhooks.disabled"}}</span>{{end}}</td>
+      <td class="small">{{join .Events ", "}}</td><td class="num">{{.PendingCount}}</td><td class="num">{{if gt .FailedCount 0}}<span class="badge badge-failed">{{.FailedCount}}</span>{{else}}0{{end}}</td><td>{{ts .CreatedAt}}</td>
+    </tr>{{else}}<tr><td colspan="6" class="muted">{{t "common.none"}}</td></tr>{{end}}</tbody>
+  </table></div>
+  <p class="small muted">{{t "webhooks.help"}}</p>
+</section>
+{{end}}
+{{end}}

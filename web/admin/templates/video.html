@@ -1,0 +1,68 @@
+{{define "content"}}
+{{with .Data}}
+<p class="crumbs"><a href="/admin/videos">{{t "nav.videos"}}</a> / {{or .Video.Title .Video.ID}}</p>
+<h1>{{or .Video.Title "—"}} <span class="badge badge-{{.Video.Status}}">{{t (print "status." .Video.Status)}}</span>{{if .Video.Partial}} <span class="badge">{{t "status.partial"}}</span>{{end}}{{if .Video.DeletedAt}} <span class="badge badge-failed">{{t "status.deleted"}}</span>{{end}}</h1>
+
+{{if .Video.FailureReason}}<div class="flash flash-err"><strong>{{t "video.failure"}}:</strong> {{derefs .Video.FailureReason}}</div>{{end}}
+
+<div class="cols">
+  <section class="card">
+    {{if .HLSPath}}
+    <div id="player" class="admin-player" data-src="{{.HLSPath}}" data-poster="{{.PosterPath}}" data-viewer="{{.Viewer}}" data-video="{{.Video.ID}}">
+      <video controls playsinline webkit-playsinline preload="metadata" controlslist="nodownload nofullscreen" disablepictureinpicture></video>
+      <button id="fs" class="fs-btn" type="button" aria-label="Full screen" hidden>&#x26F6;</button>
+      <div id="msg" class="msg" role="alert" hidden></div>
+    </div>
+    <script src="/embed/assets/hls.min.js?v={{$.Version}}" defer></script>
+    <script src="/embed/assets/player.js?v={{$.Version}}" defer></script>
+    <p class="small muted">{{t "video.preview_help"}}</p>
+    {{else}}<p class="muted">{{t "video.no_preview"}}</p>{{end}}
+    <div class="actions">
+      {{if .CanRetry}}<form method="post" action="/admin/videos/{{.Video.ID}}/retry" hx-post="/admin/videos/{{.Video.ID}}/retry" hx-confirm="{{t "video.retry_confirm"}}" class="inline">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn" type="submit">{{t "video.retry"}}</button></form>{{end}}
+      {{if not .Video.DeletedAt}}<form method="post" action="/admin/videos/{{.Video.ID}}/delete" hx-post="/admin/videos/{{.Video.ID}}/delete" hx-confirm="{{t "video.delete_confirm"}}" class="inline">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-danger" type="submit">{{t "common.delete"}}</button></form>{{end}}
+    </div>
+  </section>
+  <section class="card">
+    <h2>{{t "video.details"}}</h2>
+    <dl class="kv">
+      <dt>ID</dt><dd class="mono">{{.Video.ID}}</dd>
+      <dt>{{t "col.tenant"}}</dt><dd><a href="/admin/tenants/{{.Video.TenantID}}">{{.TenantName}}</a></dd>
+      <dt>{{t "col.duration"}}</dt><dd>{{dur .Video.DurationSeconds}}</dd>
+      <dt>{{t "video.resolution"}}</dt><dd>{{if .Video.Width}}{{derefi .Video.Width}}×{{derefi .Video.Height}}{{else}}—{{end}}</dd>
+      <dt>{{t "video.source"}}</dt><dd>{{bytesp .Video.SourceSizeBytes}} {{if not .SourceOK}}<span class="badge">{{t "video.source_gone"}}</span>{{end}}</dd>
+      <dt>{{t "col.created"}}</dt><dd>{{ts .Video.CreatedAt}}</dd>
+      <dt>{{t "video.ready_at"}}</dt><dd>{{tsp .Video.ReadyAt}}</dd>
+      <dt>{{t "col.updated"}}</dt><dd>{{ts .Video.UpdatedAt}}</dd>
+      {{if .Video.DeletedAt}}<dt>{{t "status.deleted"}}</dt><dd>{{tsp .Video.DeletedAt}}</dd>{{end}}
+    </dl>
+  </section>
+</div>
+
+<section class="card">
+  <h2>{{t "video.renditions"}}</h2>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>{{t "col.name"}}</th><th>{{t "video.resolution"}}</th><th>{{t "video.bitrate"}}</th><th>Codecs</th><th>{{t "col.size"}}</th><th>{{t "col.status"}}</th></tr></thead>
+    <tbody>{{range .Renditions}}<tr><td>{{.Name}}</td><td>{{.Width}}×{{.Height}}</td><td>{{kbps .BitrateBps}}</td><td class="mono small">{{.Codecs}}</td><td>{{bytesp .SizeBytes}}</td>
+      <td><span class="badge badge-{{.Status}}">{{.Status}}</span>{{if .Error}}<div class="small reason">{{derefs .Error}}</div>{{end}}</td></tr>
+    {{else}}<tr><td colspan="6" class="muted">{{t "common.none"}}</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+
+<section class="card">
+  <h2>{{t "video.jobs"}}</h2>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Job</th><th>{{t "col.state"}}</th><th>{{t "video.attempt"}}</th><th>{{t "col.created"}}</th><th>{{t "video.attempted"}}</th><th>{{t "video.finished"}}</th></tr></thead>
+    <tbody>{{range .Jobs}}<tr><td>#{{.ID}}</td><td>{{.State}}</td><td>{{.Attempt}}/{{.MaxAttempts}}</td><td>{{ts .CreatedAt}}</td><td>{{tsp .AttemptedAt}}</td><td>{{tsp .FinalizedAt}}</td></tr>
+      {{range .Errors}}<tr class="sub"><td></td><td colspan="5" class="reason small">#{{.Attempt}} {{ts .At}}: {{.Error}}</td></tr>{{end}}
+    {{else}}<tr><td colspan="6" class="muted">{{t "common.none"}}</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+
+<section class="card">
+  <h2>{{t "video.metadata"}}</h2>
+  {{if .Metadata}}<pre class="code">{{.Metadata}}</pre>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
+</section>
+{{end}}
+{{end}}

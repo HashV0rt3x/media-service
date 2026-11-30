@@ -1,0 +1,42 @@
+{{define "content"}}
+{{with .Data}}
+<h1>{{t "nav.apikeys"}}</h1>
+{{if .NewKey}}
+<section class="card secret-box" role="alert">
+  <h2>{{t "keys.created_title"}}</h2>
+  <p>{{t "keys.created_help"}}</p>
+  <div class="copy-row"><code id="new-key" class="secret">{{.NewKey}}</code><button class="btn" type="button" data-copy="#new-key">{{t "common.copy"}}</button></div>
+</section>
+{{end}}
+<section class="card">
+  <form method="get" action="/admin/apikeys" class="filters">
+    <label>{{t "col.tenant"}}<select name="tenant" data-autosubmit>
+      <option value="">{{t "common.all"}}</option>
+      {{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}
+    </select></label>
+    <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
+  </form>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>{{t "col.tenant"}}</th><th>{{t "col.name"}}</th><th>{{t "keys.prefix"}}</th><th>{{t "col.created"}}</th><th>{{t "keys.last_used"}}</th><th>{{t "col.status"}}</th><th></th></tr></thead>
+    <tbody>
+    {{range .Keys}}<tr>
+      <td>{{.TenantName}}</td><td>{{.Name}}</td><td><code>msk_{{.Prefix}}_…</code></td><td>{{ts .CreatedAt}}</td>
+      <td>{{tsp .LastUsedAt}}</td>
+      <td>{{if .RevokedAt}}<span class="badge badge-failed">{{t "keys.revoked"}} {{tsp .RevokedAt}}</span>{{else}}<span class="badge badge-ready">{{t "keys.active"}}</span>{{end}}</td>
+      <td>{{if not .RevokedAt}}<form method="post" action="/admin/apikeys/{{.ID}}/revoke" hx-post="/admin/apikeys/{{.ID}}/revoke" hx-confirm="{{t "keys.revoke_confirm"}}" class="inline">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-danger btn-sm" type="submit">{{t "keys.revoke"}}</button></form>{{end}}</td>
+    </tr>{{else}}<tr><td colspan="7" class="muted">{{t "common.none"}}</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+<section class="card">
+  <h2>{{t "keys.create"}}</h2>
+  <form method="post" action="/admin/apikeys" class="form grid2">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <label>{{t "col.tenant"}}<select name="tenant_id" required>{{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+    <label>{{t "col.name"}}<input name="name" maxlength="100" placeholder="backend-prod"></label>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "common.create"}}</button></div>
+  </form>
+</section>
+{{end}}
+{{end}}
