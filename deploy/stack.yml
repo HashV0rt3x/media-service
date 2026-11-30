@@ -1,0 +1,225 @@
+# Docker Swarm stack for production (MyRobo pilot infrastructure: ARM64 nodes).
+#
+#   docker stack deploy -c deploy/stack.yml media
+#
+# Prerequisites (see docs/deploy.md):
+#   * images pushed for linux/arm64 (+amd64) by CI: ${REGISTRY}/media-service-{api,worker,nginx,postgres}:${TAG}
+#   * node labels: one node with `media=true` (holds /srv/media: localfs storage is shared by
+#     api, worker and nginx, so they run on that node) and `media-db=true` for Postgres
+#     (may be the same node)
+#   * host directories: /srv/media (owned by uid 10001), /srv/backups
+#   * secrets created with `docker secret create` (names below)
+#   * TLS: terminate HTTPS in front of nginx (port 8080 here) or extend the nginx config
+
+x-media-secrets: &media-secrets
+  - media_db_url
+  - media_token_secret
+  - media_secure_link_secret
+  - media_webhook_key
+
+x-app-env: &app-env
+  DATABASE_URL_FILE: /run/secrets/media_db_url
+  TOKEN_SECRET_FILE: /run/secrets/media_token_secret
+  SECURE_LINK_SECRET_FILE: /run/secrets/media_secure_link_secret
+  WEBHOOK_ENCRYPTION_KEY_FILE: /run/secrets/media_webhook_key
+  LOG_FORMAT: json
+  MEDIA_ROOT: /data/media
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL, e.g. https://media.example.uz}
+
+x-media-node: &media-node
+  placement:
+    constraints: [node.labels.media == true]
+
+services:
+  postgres:
+    image: ${REGISTRY:?}/media-service-postgres:${TAG:?}
+    environment:
+      POSTGRES_USER: media
+      POSTGRES_DB: media
+      POSTGRES_PASSWORD_FILE: /run/secrets/media_pg_password
+    secrets: [media_pg_password]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U media -d media"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      placement:
+        constraints: [node.labels.media-db == true]
+      resources:
+        limits: {cpus: "2", memory: 2G}
+        reservations: {cpus: "0.5", memory: 512M}
+      restart_policy: {condition: any, delay: 5s}
+
+  # Runs `mediactl migrate up` and exits; Swarm restarts it only on failure (e.g. while
+  # Postgres is still starting). Safe to run on every deploy.
+  migrate:
+    image: ${REGISTRY}/media-service-api:${TAG}
+    entrypoint: ["/usr/local/bin/mediactl", "migrate", "up"]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/media_db_url
+    secrets: [media_db_url]
+    networks: [backend]
+    deploy:
+      restart_policy: {condition: on-failure, delay: 5s, max_attempts: 20}
+      resources:
+        limits: {cpus: "0.5", memory: 256M}
+
+  api:
+    image: ${REGISTRY}/media-service-api:${TAG}
+    environment:
+      <<: *app-env
+      HTTP_ADDR: ":8080"
+      TRUST_PROXY_HEADERS: "true"
+    secrets: *media-secrets
+    volumes:
+      - type: bind
+        source: /srv/media
+        target: /data/media
+    networks: [backend, edge]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      <<: *media-node
+      replicas: 2
+      update_config: {order: start-first, parallelism: 1, failure_action: rollback}
+      rollback_config: {parallelism: 1}
+      resources:
+        limits: {cpus: "1", memory: 512M}
+        reservations: {cpus: "0.25", memory: 128M}
+      restart_policy: {condition: any, delay: 5s}
+
+  worker:
+    image: ${REGISTRY}/media-service-worker:${TAG}
+    environment:
+      <<: *app-env
+      METRICS_ADDR: ":9090"
+      TRANSCODE_WORKERS: "1"
+      FFMPEG_THREADS: "0"
+      TRANSCODE_TIMEOUT_MAX: 6h
+      WEBHOOK_ALLOW_PRIVATE: "false"
+    secrets: *media-secrets
+    volumes:
+      - type: bind
+        source: /srv/media
+        target: /data/media
+      - workdir:/work      # ffmpeg scratch space (named volume: inherits the image's uid 10001 ownership)
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    stop_grace_period: 30s
+    deploy:
+      <<: *media-node
+      replicas: 1
+      # ffmpeg is CPU/memory hungry: hard limits keep it from starving Postgres/nginx.
+      resources:
+        limits: {cpus: "3", memory: 3G}
+        reservations: {cpus: "1", memory: 1G}
+      restart_policy: {condition: any, delay: 10s}
+
+  nginx:
+    image: ${REGISTRY}/media-service-nginx:${TAG}
+    environment:
+      SECURE_LINK_SECRET_FILE: /run/secrets/media_secure_link_secret
+    secrets: [media_secure_link_secret]
+    volumes:
+      - type: bind
+        source: /srv/media
+        target: /data/media
+        read_only: true
+    networks: [edge]
+    ports:
+      - target: 80
+        published: 8080
+        mode: host
+    deploy:
+      <<: *media-node
+      replicas: 1
+      resources:
+        limits: {cpus: "2", memory: 512M}
+      restart_policy: {condition: any, delay: 5s}
+
+  pg-backup:
+    image: ${REGISTRY}/media-service-postgres:${TAG}
+    entrypoint: ["/bin/sh", "/backup/pg-backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: media
+      PGDATABASE: media
+      PGPASSWORD_FILE: /run/secrets/media_pg_password
+      BACKUP_INTERVAL: "21600"
+      BACKUP_RETENTION_DAYS: "14"
+    secrets: [media_pg_password]
+    configs:
+      - source: pg_backup_sh
+        target: /backup/pg-backup.sh
+    volumes:
+      - type: bind
+        source: /srv/backups
+        target: /backups
+    networks: [backend]
+    deploy:
+      placement:
+        constraints: [node.labels.media-db == true]
+      resources:
+        limits: {cpus: "1", memory: 512M}
+
+  media-backup:
+    image: restic/restic:0.19.1
+    entrypoint: ["/bin/sh", "/backup/media-backup.sh"]
+    environment:
+      RESTIC_PASSWORD_FILE: /run/secrets/media_restic_password
+      # Use an off-host repository in production, e.g. sftp:backup@backup-host:/media
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:-/backups/restic}
+      BACKUP_INTERVAL: "21600"
+    secrets: [media_restic_password]
+    configs:
+      - source: media_backup_sh
+        target: /backup/media-backup.sh
+    volumes:
+      - type: bind
+        source: /srv/media
+        target: /data/media
+        read_only: true
+      - type: bind
+        source: /srv/backups
+        target: /backups
+    deploy:
+      <<: *media-node
+      resources:
+        limits: {cpus: "1", memory: 1G}
+
+networks:
+  backend:
+    driver: overlay
+    driver_opts: {encrypted: "true"}
+  edge:
+    driver: overlay
+    driver_opts: {encrypted: "true"}
+
+volumes:
+  pgdata:
+  workdir:
+
+configs:
+  pg_backup_sh:
+    file: ./backup/pg-backup.sh
+  media_backup_sh:
+    file: ./backup/media-backup.sh
+
+secrets:
+  media_db_url: {external: true}            # postgres://media:<pw>@postgres:5432/media?sslmode=disable
+  media_pg_password: {external: true}
+  media_token_secret: {external: true}      # >= 32 random characters
+  media_secure_link_secret: {external: true}
+  media_webhook_key: {external: true}       # 32 bytes, hex or base64
+  media_restic_password: {external: true}
