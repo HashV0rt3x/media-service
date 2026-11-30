@@ -5,7 +5,7 @@
 
 ## Status
 
-- **Current phase:** 4 — Transcoding worker
+- **Current phase:** 5 — Delivery & player
 - **Branch:** `feat/roadmap` (branched from `main`, which holds only CLAUDE.md + ROADMAP)
 
 | Phase | Title | Status |
@@ -14,8 +14,8 @@
 | 1 | Project skeleton | done (CI run pending GitHub) |
 | 2 | Database & storage | done |
 | 3 | Tenants, API keys, uploads | done |
-| 4 | Transcoding worker | in progress |
-| 5 | Delivery & player | todo |
+| 4 | Transcoding worker | done |
+| 5 | Delivery & player | in progress |
 | 6 | Webhooks | todo |
 | 7 | MyRobo integration (examples only) | todo |
 | 8 | Observability & pilot metrics | todo |
@@ -65,6 +65,10 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
   default (any origin) because auth is a bearer token, not cookies. See ADR 0003.
 - tusd is mounted with download, termination and concatenation disabled; deferred length is
   rejected (size must be known for quota checks). Upload ID is forced to the video ID.
+- Host ffmpeg here is Fedora `ffmpeg-free` (no libx264): `transcode.NewTools` picks libx264
+  when present (production image) and falls back to libopenh264 (local tests). See ADR 0004.
+- Maintenance job (every 10 min): completes uploads stuck in `uploading` whose file is complete
+  (finish hook failed) and fails uploads not completed within `UPLOAD_INCOMPLETE_TTL` (7 days).
 
 ---
 
@@ -184,4 +188,56 @@ $ mediactl upload --file big.bin --video fc2c122d-…  -> upload complete, statu
 sha256 on server == 2173f5d8…cf27 (identical)
 
 wrong/unknown key GET /v1/videos -> 401; no key -> 401; tus POST without auth -> 401
+```
+
+---
+
+## Phase 4 — Transcoding worker
+
+### Plan
+- `internal/transcode`: `Tools` (ffprobe/ffmpeg via `exec.CommandContext` + arg slices,
+  protocol/demuxer whitelists), `Probe` + `Validate`, `PlanLadder`, `Transcode` (HLS fMP4, 4 s),
+  `Poster`, `InspectRendition` (playlist sanity, bandwidth, codec string), `MasterPlaylist`.
+- River workers: `TranscodeWorker` (fast publish, resumable), `PurgeWorker`,
+  `MaintenanceWorker` (periodic). Worker binary wires them with queue config.
+- testdata: 720p, 1080p, vertical, rotated phone `.mov`, small no-audio, corrupt, truncated,
+  malicious HLS playlist.
+- Integration tests with real Postgres + River + ffmpeg.
+
+### Done when
+- Every file in `testdata/` is processed correctly, the broken ones end `failed`; a killed
+  worker's job is executed again.
+
+### Evidence
+Tests (`make DOCKER=podman test-integration`: all ok; `make lint`: 0 issues):
+- `TestPipelineAllTestdata` (River + Postgres + ffmpeg): 5 valid samples → `ready`, expected
+  rendition sets (e.g. vertical → 360/720/1080 at 360x640…1080x1920, small → single 480x270),
+  poster + source info stored, events `partial_ready` then `ready`; corrupt / truncated /
+  malicious playlist → `failed` "not a readable media file", single `video.failed` event.
+- `TestCrashedJobIsRescued`: job row left `running` by a "dead" worker → rescued, attempt 2, `ready`.
+- `TestPurgeRemovesMedia`, `TestProbeAndValidate` (incl. no internal paths in reasons),
+  `TestTranscodeArgsNoShell`, `TestParseMediaPlaylist` (rejects `../` and URLs), ladder tables.
+
+Compose stack (worker image: Alpine ffmpeg, `encoder=libx264`), all testdata uploaded via
+`mediactl upload` through nginx:
+```
+sample_rotated_phone.mov   ready  partial=False 720x1280  poster=True
+sample_vertical.mp4        ready  partial=False 1080x1920 poster=True
+sample_small_noaudio.mp4   ready  partial=False 480x270   poster=True
+sample_720p.mp4            ready  partial=False 1280x720  poster=True
+sample_1080p.mp4           ready  partial=False 1920x1080 poster=True
+truncated.mp4 / corrupt.mp4 / malicious_playlist.mp4   failed  "invalid input: not a readable media file (…)"
+(earlier 1 GiB random-byte uploads also -> failed)
+master.m3u8 (1080p sample): 360p avc1.4d401f / 720p avc1.640028 / 1080p avc1.64002a, + mp4a.40.2
+```
+Worker kill (60 s 1080p source, `TRANSCODE_TIMEOUT=2m RESCUE_STUCK_JOBS_AFTER=3m`):
+```
+10:22:24 attempt 1 transcode started
+10:22:33 attempt 1 rendition ready 360p ; fast publish: video playable   (status ready, partial=True)
+10:22:34 podman kill -s KILL media-service-worker-1      river_job 13: running, attempt 1
+10:22:41 worker restarted
+10:25:26 attempt 2 transcode started        (rescued by River after 3m)
+10:25:44 attempt 2 rendition ready 720p     (360p skipped — already ready)
+10:26:06 attempt 2 rendition ready 1080p ; transcode finished
+river_job 13: completed, attempt 2 ; video ready partial=False
 ```
