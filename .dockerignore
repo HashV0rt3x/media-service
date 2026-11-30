@@ -1,0 +1,7 @@
+.git
+bin
+deploy/.env
+docs
+testdata
+examples
+*.md

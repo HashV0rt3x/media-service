@@ -1,0 +1,34 @@
+# Rendered by the official nginx image's envsubst entrypoint into /etc/nginx/conf.d/.
+# Only ${SECURE_LINK_SECRET} is substituted from the environment.
+
+server_tokens off;
+
+upstream media_api {
+    server api:8080;
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    server_name _;
+
+    # Resumable uploads stream large bodies straight through to the API.
+    client_max_body_size 0;
+
+    # Metrics are scraped on the internal network, never exposed publicly.
+    location = /metrics { return 404; }
+
+    location / {
+        proxy_pass http://media_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+}

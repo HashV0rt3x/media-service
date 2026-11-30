@@ -1,0 +1,83 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+GO        ?= go
+DOCKER    ?= docker
+COMPOSE_FILES := -f deploy/docker-compose.yml $(if $(filter podman,$(DOCKER)),-f deploy/compose.podman.yml)
+COMPOSE   ?= $(DOCKER) compose $(COMPOSE_FILES) --env-file deploy/.env
+GOLANGCI  ?= golangci-lint
+SQLC      ?= sqlc
+PLATFORMS ?= linux/amd64,linux/arm64
+IMAGE     ?= media-service
+TAG       ?= dev
+
+# Integration tests run when TEST_DATABASE_URL is set (see `make test-integration`).
+TEST_DATABASE_URL ?=
+
+.PHONY: help
+help: ## Show targets
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-18s %s\n",$$1,$$2}'
+
+.PHONY: build
+build: ## Build all binaries into ./bin
+	$(GO) build -trimpath -o bin/ ./cmd/...
+
+.PHONY: run
+run: dev-env ## Run the full stack with docker compose
+	$(COMPOSE) up --build
+
+.PHONY: up
+up: dev-env ## Start the stack in the background
+	$(COMPOSE) up --build -d --wait
+
+.PHONY: down
+down: ## Stop the stack
+	$(COMPOSE) down
+
+.PHONY: test
+test: ## Unit tests (+ integration tests when TEST_DATABASE_URL is set)
+	TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(GO) test -race -count=1 ./...
+
+.PHONY: test-integration
+test-integration: dev-env ## Start Postgres via compose and run all tests against it
+	$(COMPOSE) up -d --wait postgres
+	set -a; source deploy/.env; set +a; \
+	TEST_DATABASE_URL="postgres://media:$${POSTGRES_PASSWORD}@127.0.0.1:$${POSTGRES_PORT:-55432}/media?sslmode=disable" \
+	$(GO) test -race -count=1 -p 1 ./...
+
+.PHONY: lint
+lint: ## go vet + golangci-lint
+	$(GO) vet ./...
+	$(GOLANGCI) run ./...
+
+.PHONY: migrate
+migrate: ## Apply database migrations (DATABASE_URL must be set)
+	$(GO) run ./cmd/mediactl migrate up
+
+.PHONY: sqlc
+sqlc: ## Regenerate sqlc code
+	$(SQLC) generate -f internal/db/sqlc.yaml
+
+.PHONY: image
+image: ## Build api and worker images for the local arch
+	$(DOCKER) build -f deploy/Dockerfile --target api -t $(IMAGE)-api:$(TAG) .
+	$(DOCKER) build -f deploy/Dockerfile --target worker -t $(IMAGE)-worker:$(TAG) .
+
+.PHONY: image-multiarch
+image-multiarch: ## Build multi-arch images with buildx (amd64 + arm64)
+	docker buildx build --platform $(PLATFORMS) -f deploy/Dockerfile --target api -t $(IMAGE)-api:$(TAG) .
+	docker buildx build --platform $(PLATFORMS) -f deploy/Dockerfile --target worker -t $(IMAGE)-worker:$(TAG) .
+
+.PHONY: dev-env
+dev-env: deploy/.env ## Generate deploy/.env with random dev secrets (once)
+
+deploy/.env:
+	@umask 077; { \
+	  echo "POSTGRES_PASSWORD=$$(openssl rand -hex 16)"; \
+	  echo "SECURE_LINK_SECRET=$$(openssl rand -hex 32)"; \
+	  echo "TOKEN_SECRET=$$(openssl rand -hex 32)"; \
+	  echo "WEBHOOK_ENCRYPTION_KEY=$$(openssl rand -hex 32)"; \
+	  echo "PUBLIC_BASE_URL=http://localhost:8000"; \
+	  echo "HTTP_PORT=8000"; \
+	} > $@
+	@echo "generated $@"

@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1
+# Multi-arch (amd64 + arm64) build. Go cross-compiles on the build platform; only the
+# small runtime stages run on the target architecture.
+
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24 AS build
+ARG TARGETOS=linux
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+COPY web ./web
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
+
+# ---------------------------------------------------------------------------
+FROM alpine:3.24 AS api
+RUN apk add --no-cache ca-certificates tzdata \
+ && addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app \
+ && mkdir -p /data/media && chown app:app /data/media
+COPY --from=build /out/api /usr/local/bin/
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/api"]
+
+# ---------------------------------------------------------------------------
+FROM alpine:3.24 AS worker
+# ffmpeg runs as the unprivileged "app" user; CPU/memory limits come from the
+# orchestrator (compose / Swarm deploy.resources).
+RUN apk add --no-cache ca-certificates tzdata ffmpeg \
+ && addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app \
+ && mkdir -p /data/media /work && chown app:app /data/media /work
+COPY --from=build /out/worker /usr/local/bin/
+USER 10001:10001
+ENV WORK_DIR=/work
+EXPOSE 9090
+ENTRYPOINT ["/usr/local/bin/worker"]

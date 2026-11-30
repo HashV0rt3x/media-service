@@ -1,0 +1,245 @@
+// Package config loads service configuration from environment variables.
+// There are no config files: secrets must never live in the repository.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Role selects which settings are mandatory.
+type Role int
+
+const (
+	RoleAPI Role = iota
+	RoleWorker
+	RoleCLI
+)
+
+// Config is the full service configuration. Not every field is used by every binary.
+type Config struct {
+	// Common
+	DatabaseURL string
+	LogFormat   string // "json" (default) or "text"
+	LogLevel    string // debug|info|warn|error
+	MediaRoot   string // root directory of the localfs storage
+
+	// API
+	HTTPAddr      string
+	PublicBaseURL *url.URL // externally visible base URL, e.g. https://media.example.com
+	// TrustProxyHeaders makes the API use X-Forwarded-For for the client IP
+	// (only enable behind a trusted reverse proxy such as our nginx).
+	TrustProxyHeaders bool
+
+	// Secrets
+	SecureLinkSecret string // shared with nginx secure_link
+	TokenSecret      string // HMAC key for embed/upload tokens
+	WebhookKey       []byte // 32-byte key encrypting webhook secrets at rest
+
+	// Uploads
+	MaxUploadBytes    int64 // global hard cap per file
+	UploadTokenTTL    time.Duration
+	PlaybackTTL       time.Duration // default playback token lifetime
+	PlaybackMaxTTL    time.Duration
+	UploadCompleteTTL time.Duration
+
+	// Rate limiting (requests per second and burst) — per API key / per client IP.
+	RateLimitRPS   float64
+	RateLimitBurst int
+
+	// Worker
+	MetricsAddr          string // worker health/metrics listener
+	WorkDir              string // scratch dir for ffmpeg output
+	TranscodeWorkers     int
+	WebhookWorkers       int
+	TranscodeTimeout     time.Duration
+	RescueStuckJobsAfter time.Duration
+	FFmpegThreads        int
+	FFmpegPreset         string
+	WebhookAllowPrivate  bool // allow webhook targets on private/loopback networks (dev only)
+	WebhookTimeout       time.Duration
+	WebhookMaxAttempts   int
+}
+
+// Load reads the environment and validates the settings required for role.
+func Load(role Role) (*Config, error) {
+	return load(role, os.Getenv)
+}
+
+func load(role Role, getenv func(string) string) (*Config, error) {
+	e := &envReader{get: getenv}
+	c := &Config{
+		DatabaseURL: e.str("DATABASE_URL", ""),
+		LogFormat:   e.str("LOG_FORMAT", "json"),
+		LogLevel:    e.str("LOG_LEVEL", "info"),
+		MediaRoot:   e.str("MEDIA_ROOT", "/data/media"),
+
+		HTTPAddr:          e.str("HTTP_ADDR", ":8080"),
+		TrustProxyHeaders: e.boolean("TRUST_PROXY_HEADERS", false),
+
+		SecureLinkSecret: e.str("SECURE_LINK_SECRET", ""),
+		TokenSecret:      e.str("TOKEN_SECRET", ""),
+
+		MaxUploadBytes:    e.int64("MAX_UPLOAD_BYTES", 5<<30), // 5 GiB
+		UploadTokenTTL:    e.duration("UPLOAD_TOKEN_TTL", 24*time.Hour),
+		PlaybackTTL:       e.duration("PLAYBACK_TOKEN_TTL", 4*time.Hour),
+		PlaybackMaxTTL:    e.duration("PLAYBACK_TOKEN_MAX_TTL", 24*time.Hour),
+		UploadCompleteTTL: e.duration("UPLOAD_INCOMPLETE_TTL", 7*24*time.Hour),
+
+		RateLimitRPS:   e.float("RATE_LIMIT_RPS", 20),
+		RateLimitBurst: e.integer("RATE_LIMIT_BURST", 40),
+
+		MetricsAddr:          e.str("METRICS_ADDR", ":9090"),
+		WorkDir:              e.str("WORK_DIR", os.TempDir()),
+		TranscodeWorkers:     e.integer("TRANSCODE_WORKERS", 1),
+		WebhookWorkers:       e.integer("WEBHOOK_WORKERS", 10),
+		TranscodeTimeout:     e.duration("TRANSCODE_TIMEOUT", 2*time.Hour),
+		RescueStuckJobsAfter: e.duration("RESCUE_STUCK_JOBS_AFTER", 0),
+		FFmpegThreads:        e.integer("FFMPEG_THREADS", 0),
+		FFmpegPreset:         e.str("FFMPEG_PRESET", "veryfast"),
+		WebhookAllowPrivate:  e.boolean("WEBHOOK_ALLOW_PRIVATE", false),
+		WebhookTimeout:       e.duration("WEBHOOK_TIMEOUT", 10*time.Second),
+		WebhookMaxAttempts:   e.integer("WEBHOOK_MAX_ATTEMPTS", 15),
+	}
+	if raw := e.str("PUBLIC_BASE_URL", "http://localhost:8080"); raw != "" {
+		u, err := url.Parse(strings.TrimRight(raw, "/"))
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			e.errs = append(e.errs, fmt.Errorf("PUBLIC_BASE_URL: must be an absolute http(s) URL"))
+		} else {
+			c.PublicBaseURL = u
+		}
+	}
+	if raw := e.str("WEBHOOK_ENCRYPTION_KEY", ""); raw != "" {
+		k, err := decodeKey(raw)
+		if err != nil {
+			e.errs = append(e.errs, fmt.Errorf("WEBHOOK_ENCRYPTION_KEY: %w", err))
+		}
+		c.WebhookKey = k
+	}
+	if c.RescueStuckJobsAfter == 0 {
+		c.RescueStuckJobsAfter = c.TranscodeTimeout + 10*time.Minute
+	}
+
+	if c.DatabaseURL == "" {
+		e.errs = append(e.errs, errors.New("DATABASE_URL is required"))
+	}
+	switch c.LogFormat {
+	case "json", "text":
+	default:
+		e.errs = append(e.errs, fmt.Errorf("LOG_FORMAT: want json or text, got %q", c.LogFormat))
+	}
+	if role == RoleAPI || role == RoleWorker {
+		requireSecret(e, "SECURE_LINK_SECRET", c.SecureLinkSecret)
+		requireSecret(e, "TOKEN_SECRET", c.TokenSecret)
+		if c.WebhookKey == nil {
+			e.errs = append(e.errs, errors.New("WEBHOOK_ENCRYPTION_KEY is required"))
+		}
+	}
+	if c.MaxUploadBytes <= 0 {
+		e.errs = append(e.errs, errors.New("MAX_UPLOAD_BYTES must be positive"))
+	}
+	if c.PlaybackTTL <= 0 || c.PlaybackMaxTTL < c.PlaybackTTL {
+		e.errs = append(e.errs, errors.New("PLAYBACK_TOKEN_TTL must be positive and <= PLAYBACK_TOKEN_MAX_TTL"))
+	}
+	if c.TranscodeWorkers < 1 || c.WebhookWorkers < 1 {
+		e.errs = append(e.errs, errors.New("TRANSCODE_WORKERS and WEBHOOK_WORKERS must be >= 1"))
+	}
+	if c.RateLimitRPS <= 0 || c.RateLimitBurst < 1 {
+		e.errs = append(e.errs, errors.New("RATE_LIMIT_RPS must be > 0 and RATE_LIMIT_BURST >= 1"))
+	}
+	if len(e.errs) > 0 {
+		return nil, fmt.Errorf("config: %w", errors.Join(e.errs...))
+	}
+	return c, nil
+}
+
+// MinSecretLen is the minimum accepted length of shared secrets.
+const MinSecretLen = 32
+
+func requireSecret(e *envReader, name, v string) {
+	if len(v) < MinSecretLen {
+		e.errs = append(e.errs, fmt.Errorf("%s is required and must be at least %d characters", name, MinSecretLen))
+	}
+}
+
+type envReader struct {
+	get  func(string) string
+	errs []error
+}
+
+func (e *envReader) str(key, def string) string {
+	if v := strings.TrimSpace(e.get(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+func (e *envReader) integer(key string, def int) int {
+	v := e.get(key)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		e.errs = append(e.errs, fmt.Errorf("%s: %w", key, err))
+		return def
+	}
+	return n
+}
+
+func (e *envReader) int64(key string, def int64) int64 {
+	v := e.get(key)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		e.errs = append(e.errs, fmt.Errorf("%s: %w", key, err))
+		return def
+	}
+	return n
+}
+
+func (e *envReader) float(key string, def float64) float64 {
+	v := e.get(key)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		e.errs = append(e.errs, fmt.Errorf("%s: %w", key, err))
+		return def
+	}
+	return n
+}
+
+func (e *envReader) boolean(key string, def bool) bool {
+	v := e.get(key)
+	if v == "" {
+		return def
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		e.errs = append(e.errs, fmt.Errorf("%s: %w", key, err))
+		return def
+	}
+	return b
+}
+
+func (e *envReader) duration(key string, def time.Duration) time.Duration {
+	v := e.get(key)
+	if v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		e.errs = append(e.errs, fmt.Errorf("%s: %w", key, err))
+		return def
+	}
+	return d
+}
