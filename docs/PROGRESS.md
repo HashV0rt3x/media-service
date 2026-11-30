@@ -5,8 +5,8 @@
 
 ## Status
 
-- **Current phase:** all phases 1–9 finished (see "Final summary" at the end)
-- **Branch:** `feat/roadmap` (branched from `main`, which holds only CLAUDE.md + ROADMAP)
+- **Current phase:** 10 — Admin dashboard (branch `feat/admin-ui`)
+- **Branch:** `feat/admin-ui` (from `feat/roadmap`; `main` holds only CLAUDE.md + ROADMAP)
 
 | Phase | Title | Status |
 |------:|-------|--------|
@@ -20,6 +20,7 @@
 | 7 | MyRobo integration (examples only) | done (demo course; real course needs MyRobo) |
 | 8 | Observability & pilot metrics | done |
 | 9 | Hardening | done (Swarm deploy untested on a real cluster) |
+| 10 | Admin dashboard | in progress |
 
 ## Environment (Phase 0)
 
@@ -68,7 +69,10 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
 
 ## Decisions log
 
-- Work happens on branch `feat/roadmap`; `main` only has the initial docs commit.
+- Work happens on branch `feat/roadmap`; `main` only has the initial docs commit. Phase 10
+  (admin UI) is on `feat/admin-ui`, branched from `feat/roadmap`.
+- The roadmap's former "10-bosqich" (pilot go/no-go decision, no code) was renumbered to 11 so
+  the admin dashboard could be inserted as Phase 10.
 - Dev stack runs on rootless podman. `deploy/compose.podman.yml` (auto-added by the Makefile
   when `DOCKER=podman`) raises `oom_score_adj` because rootless podman otherwise refuses `exec`
   into compose-created containers, which breaks healthchecks. Bind mounts use `:z` for SELinux.
@@ -613,3 +617,30 @@ off-host backup target.
   ~10 s (DNS re-resolve); containers can't reach host processes (webhook receivers in containers).
 - The e2e harness has two known artefacts (Playwright proxy causes a non-fatal `fragLoadTimeOut`;
   WebKit drops intercepted upload bodies) — handled in the tests, not product issues.
+
+---
+
+## Phase 10 — Admin dashboard (internal)
+
+### Plan
+- Package `internal/admin` (handlers, sessions, CSRF, auth, i18n) + `web/admin` (templates, CSS,
+  JS, vendored htmx 2 and tus-js-client, embedded with `go:embed`), mounted by `cmd/api` at `/admin`.
+- Migration: `admins`, `admin_sessions`, `admin_audit_log` (+ `videos` retry support).
+- Auth: argon2id (`golang.org/x/crypto/argon2` — the only new dependency, required by the
+  argon2id rule), TOTP (RFC 6238, stdlib), sessions in Postgres (token hash only), cookie
+  `__Host-ms_admin` HttpOnly/Secure/SameSite=Strict, idle 30 min / absolute 12 h, CSRF token per
+  session (form field or `X-CSRF-Token` header) + same-origin check, login rate limit per IP
+  and account lockout, audit log of every admin action, strict CSP (no inline script/style,
+  htmx eval and inline indicator styles disabled).
+- Pages: overview, tenants (+domains, quotas, burn-in logo), API keys, videos (filters, search,
+  detail with renditions/ffprobe/job attempts/player preview/retry/delete), upload (drag-and-drop
+  tus with resume), webhooks (endpoints, deliveries, resend), audit log, account (2FA, password).
+- `mediactl admin create|list|unlock|reset-2fa`.
+- Tests: unit (argon2, TOTP vectors, i18n completeness), integration (login, lockout, rate limit,
+  2FA incl. replay, CSRF on every POST route, idle/absolute expiry, logout, authorization on
+  every route via router walk, audit), Playwright e2e (login+2FA, upload, video detail) one
+  browser at a time; screenshots of every page into `docs/admin-screenshots/`.
+
+### Done when
+- Every page works end to end against the dev stack, all security tests pass, screenshots of each
+  page are in `docs/admin-screenshots/`.
