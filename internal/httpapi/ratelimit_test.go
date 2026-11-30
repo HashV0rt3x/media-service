@@ -54,7 +54,7 @@ func TestLimiter(t *testing.T) {
 func TestLimitByIPMiddleware(t *testing.T) {
 	l := newLimiter(1, 2)
 	h := requestContext(slog.New(slog.NewTextHandler(io.Discard, nil)), true)(
-		limitByIP(l, "public")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })))
+		limitByIP(l)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })))
 	codes := []int{}
 	for i := 0; i < 3; i++ {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)

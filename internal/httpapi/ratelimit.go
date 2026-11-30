@@ -115,11 +115,11 @@ func limitByAPIKey(l *limiter, scope string) func(http.Handler) http.Handler {
 }
 
 // limitByIP limits requests per client IP (public endpoints).
-func limitByIP(l *limiter, scope string) func(http.Handler) http.Handler {
+func limitByIP(l *limiter) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if ok, wait := l.allow(ClientIPFrom(r.Context())); !ok {
-				tooMany(w, r, scope, wait)
+				tooMany(w, r, "public", wait)
 				return
 			}
 			next.ServeHTTP(w, r)
