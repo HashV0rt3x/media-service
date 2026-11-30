@@ -400,3 +400,40 @@ func (s *Service) FailedUnpurged(ctx context.Context, olderThan time.Time) ([]db
 func (s *Service) MarkSourcePurged(ctx context.Context, id string) error {
 	return s.q.MarkSourcePurged(ctx, id)
 }
+
+// ErrSourceMissing means a failed video can't be retried because its source was purged.
+var ErrSourceMissing = errors.New("source file no longer available")
+
+// RetryTranscode re-queues transcoding (admin action). A failed video goes back to uploaded
+// (its failure reason is cleared) if sourceExists; a video stuck in uploaded/processing just
+// gets a new job (a duplicate of a running job is prevented by the queue's unique options).
+func (s *Service) RetryTranscode(ctx context.Context, videoID string, sourceExists bool) (db.Video, error) {
+	var out db.Video
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		v, err := s.q.WithTx(tx).GetVideoForUpdate(ctx, videoID)
+		if err != nil {
+			return notFound(err)
+		}
+		if v.DeletedAt != nil {
+			return ErrDeleted
+		}
+		switch Status(v.Status) {
+		case StatusFailed:
+			if !sourceExists || v.SourcePurgedAt != nil {
+				return ErrSourceMissing
+			}
+			if out, err = s.transitionTx(ctx, tx, v, State{Status: StatusUploaded}, nil); err != nil {
+				return err
+			}
+		case StatusUploaded, StatusProcessing:
+			out = v
+		default:
+			return fmt.Errorf("%w: cannot retry a %s video", ErrInvalidTransition, v.Status)
+		}
+		if s.jobs == nil {
+			return errors.New("no job queue configured")
+		}
+		return s.jobs.EnqueueTranscode(ctx, tx, v.ID)
+	})
+	return out, err
+}

@@ -30,7 +30,8 @@ func TestCheckTransitionAllowed(t *testing.T) {
 		{st(StatusProcessing, false), st(StatusReady, true)},  // fast publish: 360p ready
 		{st(StatusProcessing, false), st(StatusReady, false)}, // single-rendition source
 		{st(StatusProcessing, false), st(StatusFailed, false)},
-		{st(StatusReady, true), st(StatusReady, false)}, // all renditions done
+		{st(StatusReady, true), st(StatusReady, false)},      // all renditions done
+		{st(StatusFailed, false), st(StatusUploaded, false)}, // admin retry
 	}
 	for _, tt := range tests {
 		t.Run(tt.from.String()+"->"+tt.to.String(), func(t *testing.T) {
@@ -56,6 +57,7 @@ func TestCheckTransitionForbidden(t *testing.T) {
 		{st(StatusProcessing, false), st(StatusReady, false)},
 		{st(StatusProcessing, false), st(StatusFailed, false)},
 		{st(StatusReady, true), st(StatusReady, false)},
+		{st(StatusFailed, false), st(StatusUploaded, false)},
 	} {
 		allowedPairs[[2]State{p.from, p.to}] = true
 	}
@@ -74,8 +76,8 @@ func TestCheckTransitionForbidden(t *testing.T) {
 			})
 		}
 	}
-	if n != 49-10 {
-		t.Fatalf("checked %d forbidden pairs, want %d", n, 49-10)
+	if n != 49-11 {
+		t.Fatalf("checked %d forbidden pairs, want %d", n, 49-11)
 	}
 }
 

@@ -244,3 +244,41 @@ func TestServiceListPagination(t *testing.T) {
 		t.Fatalf("bad cursor: %v", err)
 	}
 }
+
+func TestRetryTranscode(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	rec := &recorder{}
+	svc := video.NewService(pool, rec, rec, 1<<40)
+	tn := newTenant(t, db.New(pool), 1000, 10_000)
+	v, _ := svc.Create(ctx, tn.ID, "x", nil)
+
+	if _, err := svc.RetryTranscode(ctx, v.ID, true); !errors.Is(err, video.ErrInvalidTransition) {
+		t.Fatalf("retry of a created video: %v", err)
+	}
+	_, _ = svc.BeginUpload(ctx, tn.ID, v.ID, 10)
+	_, _ = svc.CompleteUpload(ctx, v.ID, 10)
+	_, _ = svc.StartProcessing(ctx, v.ID)
+	_, _ = svc.Fail(ctx, v.ID, "boom")
+
+	if _, err := svc.RetryTranscode(ctx, v.ID, false); !errors.Is(err, video.ErrSourceMissing) {
+		t.Fatalf("retry without source: %v", err)
+	}
+	jobsBefore := len(rec.jobs)
+	got, err := svc.RetryTranscode(ctx, v.ID, true)
+	if err != nil || got.Status != "uploaded" || got.FailureReason != nil {
+		t.Fatalf("retry: %v %+v", err, got)
+	}
+	if len(rec.jobs) != jobsBefore+1 {
+		t.Fatalf("no job enqueued")
+	}
+	// processing (stuck) -> re-enqueue only
+	_, _ = svc.StartProcessing(ctx, v.ID)
+	if got, err := svc.RetryTranscode(ctx, v.ID, true); err != nil || got.Status != "processing" {
+		t.Fatalf("retry processing: %v %s", err, got.Status)
+	}
+	_, _ = svc.Publish(ctx, v.ID, false)
+	if _, err := svc.RetryTranscode(ctx, v.ID, true); !errors.Is(err, video.ErrInvalidTransition) {
+		t.Fatalf("retry of a ready video: %v", err)
+	}
+}

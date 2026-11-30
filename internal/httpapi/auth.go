@@ -35,12 +35,12 @@ func requireAPIKey(a APIKeyAuthenticator, failLimit *limiter) func(http.Handler)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ip := ClientIPFrom(r.Context())
-			if blocked, wait := failLimit.blocked(ip); blocked {
+			if blocked, wait := failLimit.Blocked(ip); blocked {
 				tooMany(w, r, "auth_fail", wait)
 				return
 			}
 			unauthorized := func(w http.ResponseWriter, r *http.Request) {
-				failLimit.allow(ip)
+				failLimit.Allow(ip)
 				unauthorized(w, r)
 			}
 			tok := bearerToken(r)
