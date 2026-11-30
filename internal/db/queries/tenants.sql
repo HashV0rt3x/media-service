@@ -26,3 +26,9 @@ WHERE tenant_id = @tenant_id AND deleted_at IS NULL AND status <> 'failed';
 
 -- name: GetTenantForUpdate :one
 SELECT * FROM tenants WHERE id = @id FOR UPDATE;
+
+-- name: SetTenantBurnin :one
+UPDATE tenants
+SET burnin_logo_key = sqlc.narg(burnin_logo_key), burnin_position = @burnin_position,
+    burnin_opacity = @burnin_opacity, burnin_scale = @burnin_scale, updated_at = now()
+WHERE id = @id RETURNING *;

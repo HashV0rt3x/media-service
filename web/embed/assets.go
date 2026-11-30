@@ -10,7 +10,7 @@ import (
 	"io/fs"
 )
 
-//go:embed hls.min.js player.js player.css
+//go:embed hls.min.js player.js player.css embed-sdk.js
 var static embed.FS
 
 //go:embed embed.html error.html
@@ -25,7 +25,7 @@ var Templates = template.Must(template.ParseFS(pages, "embed.html", "error.html"
 // Version is a short content hash used to bust caches of the static assets.
 var Version = func() string {
 	h := sha256.New()
-	for _, n := range []string{"hls.min.js", "player.js", "player.css"} {
+	for _, n := range []string{"hls.min.js", "player.js", "player.css", "embed-sdk.js"} {
 		b, _ := static.ReadFile(n)
 		h.Write(b)
 	}

@@ -37,7 +37,7 @@ func TestMigrationsUpDownUp(t *testing.T) {
 		{"up again is a no-op", func() ([]string, error) { return db.MigrateUp(ctx, pool) }, 7},
 		{"down all", func() ([]string, error) { return db.MigrateDown(ctx, pool, true) }, 0},
 		{"up after down", func() ([]string, error) { return db.MigrateUp(ctx, pool) }, 7},
-		{"down one step", func() ([]string, error) { return db.MigrateDown(ctx, pool, false) }, 1}, // river_job remains
+		{"down one step", func() ([]string, error) { return db.MigrateDown(ctx, pool, false) }, 7}, // only 00002 rolled back
 	}
 	for _, s := range steps {
 		out, err := s.run()
@@ -52,7 +52,7 @@ func TestMigrationsUpDownUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st) == 0 || !strings.HasPrefix(st[0], "pending") {
+	if len(st) < 2 || !strings.HasPrefix(st[0], "applied") || !strings.HasPrefix(st[len(st)-1], "pending") {
 		t.Fatalf("status after down: %v", st)
 	}
 }

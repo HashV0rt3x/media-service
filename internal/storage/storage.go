@@ -48,6 +48,9 @@ func UploadKey(videoID string) string         { return "uploads/" + videoID }
 func VideoPrefix(videoID string) string       { return "videos/" + videoID }
 func MasterPlaylistKey(videoID string) string { return VideoPrefix(videoID) + "/master.m3u8" }
 func PosterKey(videoID string) string         { return VideoPrefix(videoID) + "/poster.jpg" }
+func TenantLogoKey(tenantID, contentHash string) string {
+	return "tenants/" + tenantID + "/watermark-" + contentHash + ".png"
+}
 func RenditionKey(videoID, rendition, file string) string {
 	return VideoPrefix(videoID) + "/" + rendition + "/" + file
 }

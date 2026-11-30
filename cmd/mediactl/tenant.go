@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"media-service/internal/auth"
 	"media-service/internal/config"
 	"media-service/internal/db"
+	"media-service/internal/storage"
 	"media-service/internal/tenant"
 )
 
@@ -117,9 +119,65 @@ func cmdTenant(ctx context.Context, args []string) error {
 			return err
 		}
 		return printJSON(t)
+	case "set-watermark":
+		return cmdSetWatermark(ctx, q, args[1:])
 	default:
 		return fmt.Errorf("unknown tenant action %q", args[0])
 	}
+}
+
+// cmdSetWatermark stores a validated, re-encoded PNG logo that the worker burns into every
+// rendition of the tenant's future videos (existing videos are not re-encoded).
+func cmdSetWatermark(ctx context.Context, q *db.Queries, args []string) error {
+	fs := flag.NewFlagSet("tenant set-watermark", flag.ContinueOnError)
+	id := fs.String("id", "", "tenant id")
+	file := fs.String("file", "", "PNG logo (max 2 MiB, 2048x2048)")
+	pos := fs.String("position", "top-right", "top-left|top-right|bottom-left|bottom-right")
+	opacity := fs.Float64("opacity", 0.6, "0 < opacity <= 1")
+	scale := fs.Float64("scale", 0.12, "logo width as a fraction of the video width (0.02-0.5)")
+	clear := fs.Bool("clear", false, "remove the burned-in watermark")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *id == "" {
+		return errors.New("--id is required")
+	}
+	if !tenant.ValidPosition(*pos) || *opacity <= 0 || *opacity > 1 || *scale < 0.02 || *scale > 0.5 {
+		return errors.New("invalid --position, --opacity or --scale")
+	}
+	p := db.SetTenantBurninParams{ID: *id, BurninPosition: *pos, BurninOpacity: float32(*opacity), BurninScale: float32(*scale)}
+	if !*clear {
+		if *file == "" {
+			return errors.New("--file is required (or --clear)")
+		}
+		cfg, err := config.Load(config.RoleCLI)
+		if err != nil {
+			return err
+		}
+		store, err := storage.NewLocalFS(cfg.MediaRoot)
+		if err != nil {
+			return err
+		}
+		f, err := os.Open(*file) // #nosec G304 -- operator-supplied path
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		png, hash, err := tenant.PrepareLogo(f)
+		if err != nil {
+			return err
+		}
+		key := storage.TenantLogoKey(*id, hash)
+		if err := store.Put(ctx, key, bytes.NewReader(png)); err != nil {
+			return err
+		}
+		p.BurninLogoKey = &key
+	}
+	t, err := q.SetTenantBurnin(ctx, p)
+	if err != nil {
+		return fmt.Errorf("update tenant: %w", err)
+	}
+	return printJSON(t)
 }
 
 func cmdAPIKey(ctx context.Context, args []string) error {

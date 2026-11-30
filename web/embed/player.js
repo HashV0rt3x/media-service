@@ -85,17 +85,54 @@
     setTimeout(move, 6000 + Math.random() * 6000);
   }
 
-  // ---- full screen on the wrapper so the watermark stays visible ------------------------
+  // ---- full screen that keeps the watermark visible --------------------------------------
+  // Desktop/Android: the Fullscreen API on the wrapper (video + watermark).
+  // iPhone: Safari only supports native *video* fullscreen, which would hide the watermark, so
+  // we use a CSS "pseudo fullscreen" container instead and tell the parent page (embed-sdk.js)
+  // to expand the iframe. Native fullscreen attempts on iOS are intercepted and redirected.
+  var ua = navigator.userAgent || "";
+  var isIPhone = /iPhone|iPod/.test(ua);
   var requestFS = root.requestFullscreen || root.webkitRequestFullscreen;
   var exitFS = document.exitFullscreen || document.webkitExitFullscreen;
+  var fsEnabled = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+  var useNativeFS = !!requestFS && !!fsEnabled && !isIPhone;
   var fsElement = function () { return document.fullscreenElement || document.webkitFullscreenElement; };
-  if (requestFS) {
-    fsBtn.hidden = false;
-    var toggle = function () {
+
+  var notifyParent = function (active) {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "media-service:fullscreen", active: active, videoId: cfg.video }, "*");
+      }
+    } catch (e) { /* ignore */ }
+  };
+  var setPseudo = function (on) {
+    root.classList.toggle("pseudo-fs", on);
+    document.documentElement.classList.toggle("pseudo-fs-active", on);
+    fsBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    notifyParent(on);
+  };
+  var isPseudo = function () { return root.classList.contains("pseudo-fs"); };
+  var toggle = function () {
+    if (useNativeFS) {
       if (fsElement()) exitFS.call(document);
       else requestFS.call(root);
-    };
-    fsBtn.addEventListener("click", toggle);
-    video.addEventListener("dblclick", toggle);
-  }
+    } else {
+      setPseudo(!isPseudo());
+    }
+  };
+  fsBtn.hidden = false;
+  fsBtn.addEventListener("click", toggle);
+  video.addEventListener("dblclick", toggle);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && isPseudo()) setPseudo(false);
+  });
+  // iOS: the native controls' fullscreen button would take the bare <video> fullscreen.
+  video.addEventListener("webkitbeginfullscreen", function () {
+    if (typeof video.webkitExitFullscreen === "function") {
+      setTimeout(function () { try { video.webkitExitFullscreen(); } catch (e) { /* ignore */ } }, 0);
+    }
+    setPseudo(true);
+  });
+  window.MSPlayer.fullscreenMode = useNativeFS ? "native" : "pseudo";
+  window.MSPlayer.toggleFullscreen = toggle;
 })();

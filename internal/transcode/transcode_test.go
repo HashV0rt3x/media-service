@@ -2,6 +2,8 @@ package transcode
 
 import (
 	"context"
+	"image"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -134,7 +136,7 @@ func TestValidatePolicy(t *testing.T) {
 
 func TestTranscodeArgsNoShell(t *testing.T) {
 	tl := &Tools{Encoder: "libx264", Preset: "veryfast", Threads: 2}
-	args := tl.TranscodeArgs("/data/uploads/x; rm -rf /", PlanLadder(1280, 720)[0], true, "/work/360p")
+	args := tl.TranscodeArgs("/data/uploads/x; rm -rf /", PlanLadder(1280, 720)[0], true, "/work/360p", nil)
 	joined := strings.Join(args, " ")
 	for _, want := range []string{"-protocol_whitelist file", "-format_whitelist", "file:/data/uploads/x; rm -rf /", "-hls_segment_type fmp4", "-hls_time 4", "-profile:v main", "scale=640:360"} {
 		if !strings.Contains(joined, want) {
@@ -195,7 +197,7 @@ func TestTranscodeRendition(t *testing.T) {
 	}
 	p := PlanLadder(pr.Width, pr.Height)[0]
 	dir := t.TempDir()
-	if err := tl.Transcode(ctx, src, p, pr.HasAudio, dir); err != nil {
+	if err := tl.Transcode(ctx, src, p, pr.HasAudio, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	st, err := InspectRendition(dir, pr.HasAudio)
@@ -255,5 +257,62 @@ func TestTimeoutPolicy(t *testing.T) {
 				t.Fatalf("For(%v,%d) = %v, want %v", tt.dur, tt.renditions, got, tt.want)
 			}
 		})
+	}
+}
+
+// firstFrame decodes the first video frame of a rendition dir (init + first segment) to an image.
+func firstFrame(t *testing.T, tl *Tools, dir string) image.Image {
+	t.Helper()
+	init, _ := os.ReadFile(filepath.Join(dir, InitSegment))
+	seg, _ := os.ReadFile(filepath.Join(dir, "seg_00000.m4s"))
+	joined := filepath.Join(dir, "joined.mp4")
+	_ = os.WriteFile(joined, append(init, seg...), 0o600)
+	out := filepath.Join(dir, "frame.png")
+	if b, err := exec.Command(tl.FFmpeg, "-v", "error", "-y", "-i", joined, "-frames:v", "1", out).CombinedOutput(); err != nil {
+		t.Fatalf("extract frame: %v %s", err, b)
+	}
+	f, _ := os.Open(out)
+	defer func() { _ = f.Close() }()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
+func TestBurnedInLogo(t *testing.T) {
+	tl := tools(t)
+	ctx := context.Background()
+	src := testdata("sample_720p.mp4")
+	p := PlanLadder(1280, 720)[1] // 720p
+	logo, _ := filepath.Abs(testdata("watermark.png"))
+	positions := []struct {
+		pos  string
+		x, y int // a point inside the expected logo area
+	}{
+		{"top-right", 1280 - 28 - 20, 28 + 10},
+		{"bottom-left", 28 + 20, 720 - 28 - 10},
+	}
+	for _, c := range positions {
+		t.Run(c.pos, func(t *testing.T) {
+			dir := t.TempDir()
+			ov := &Overlay{Path: logo, Position: c.pos, Opacity: 1, Scale: 0.2} // 256 px wide, red
+			if err := tl.Transcode(ctx, src, p, true, dir, ov); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := InspectRendition(dir, true); err != nil {
+				t.Fatal(err)
+			}
+			r, g, b, _ := firstFrame(t, tl, dir).At(c.x, c.y).RGBA()
+			if r>>8 < 180 || g>>8 > 80 || b>>8 > 80 {
+				t.Fatalf("pixel at (%d,%d) = %d,%d,%d; want logo red", c.x, c.y, r>>8, g>>8, b>>8)
+			}
+		})
+	}
+	args := strings.Join(tl.TranscodeArgs(src, p, true, "/w", &Overlay{Path: "/l.png", Position: "top-left", Opacity: 0.5, Scale: 0.1}), " ")
+	for _, want := range []string{"-f png_pipe -i file:/l.png", "-filter_complex", "colorchannelmixer=aa=0.500", "overlay=28:28", "-map [v]"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("args missing %q: %s", want, args)
+		}
 	}
 }
