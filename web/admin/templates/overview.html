@@ -1,0 +1,59 @@
+{{define "content"}}
+{{with .Data}}
+<h1>{{t "nav.overview"}}</h1>
+<div class="stats">
+  <div class="stat card"><div class="stat-label">{{t "ov.videos"}}</div><div class="stat-value">{{.Total}}</div></div>
+  <div class="stat card {{if gt .Failures24h 0}}stat-warn{{end}}"><div class="stat-label">{{t "ov.failures24h"}}</div><div class="stat-value">{{.Failures24h}}</div></div>
+  <div class="stat card {{if gt .QueueWaiting 10}}stat-warn{{end}}"><div class="stat-label">{{t "ov.queue_waiting"}}</div><div class="stat-value">{{.QueueWaiting}}</div></div>
+  <div class="stat card"><div class="stat-label">{{t "ov.storage"}}</div><div class="stat-value">{{bytes (add64 .SourceBytes .HLSBytes)}}</div>
+    <div class="stat-sub">{{t "ov.hls"}} {{bytes .HLSBytes}} · {{t "ov.sources"}} {{bytes .SourceBytes}}</div></div>
+  <div class="stat card"><div class="stat-label">{{t "ov.tenants"}}</div><div class="stat-value">{{.Tenants}}</div>
+    <div class="stat-sub">{{.ActiveAPIKeys}} {{t "ov.active_keys"}}</div></div>
+</div>
+
+<div class="cols">
+  <section class="card">
+    <h2>{{t "ov.by_status"}}</h2>
+    <table class="table">
+      <thead><tr><th>{{t "col.status"}}</th><th class="num">{{t "col.count"}}</th></tr></thead>
+      <tbody>
+      {{range .Statuses}}<tr><td><a href="/admin/videos?status={{.Status}}"><span class="badge badge-{{.Status}}">{{t (print "status." .Status)}}</span></a>{{if .Partial}} <span class="badge">{{t "status.partial"}}</span>{{end}}</td><td class="num">{{.N}}</td></tr>
+      {{else}}<tr><td colspan="2" class="muted">{{t "common.none"}}</td></tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+  <section class="card">
+    <h2>{{t "ov.queue"}}</h2>
+    <table class="table">
+      <thead><tr><th>{{t "col.queue"}}</th><th>{{t "col.state"}}</th><th class="num">{{t "col.count"}}</th></tr></thead>
+      <tbody>
+      {{range .Queue}}<tr><td>{{.Queue}}</td><td>{{.State}}</td><td class="num">{{.N}}</td></tr>
+      {{else}}<tr><td colspan="3" class="muted">{{t "ov.queue_empty"}}</td></tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<section class="card">
+  <h2>{{t "ov.recent_failures"}}</h2>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>{{t "col.video"}}</th><th>{{t "col.tenant"}}</th><th>{{t "col.reason"}}</th><th>{{t "col.when"}}</th></tr></thead>
+    <tbody>
+    {{range .Recent}}<tr><td><a href="/admin/videos/{{.ID}}">{{or .Title .ID}}</a></td><td>{{.TenantName}}</td><td class="reason">{{derefs .FailureReason}}</td><td>{{ts .UpdatedAt}}</td></tr>
+    {{else}}<tr><td colspan="4" class="muted">{{t "ov.no_failures"}}</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+
+{{if .GrafanaURL}}
+<section class="card">
+  <h2>{{t "ov.dashboards"}}</h2>
+  <ul class="links">
+    <li><a href="{{.GrafanaURL}}/d/media-service-pilot" rel="noopener noreferrer" target="_blank">{{t "ov.grafana_pilot"}}</a></li>
+    <li><a href="{{.GrafanaURL}}/alerting/list" rel="noopener noreferrer" target="_blank">{{t "ov.grafana_alerts"}}</a></li>
+    <li><a href="{{.GrafanaURL}}/explore" rel="noopener noreferrer" target="_blank">{{t "ov.grafana_logs"}}</a></li>
+  </ul>
+</section>
+{{end}}
+{{end}}
+{{end}}

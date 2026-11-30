@@ -1,0 +1,21 @@
+{{define "content"}}
+{{with .Data}}
+<p class="crumbs"><a href="/admin/webhooks">{{t "nav.webhooks"}}</a> / {{.TenantName}}</p>
+<h1 class="mono break">{{.Endpoint.Url}}</h1>
+<p class="muted">{{.TenantName}} · {{join .Endpoint.Events ", "}}</p>
+<section class="card">
+  <h2>{{t "webhooks.deliveries"}}</h2>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>{{t "col.created"}}</th><th>{{t "webhooks.event"}}</th><th>{{t "col.status"}}</th><th class="num">{{t "webhooks.attempts"}}</th><th>{{t "webhooks.last"}}</th><th></th></tr></thead>
+    <tbody>{{range .Deliveries}}<tr>
+      <td>{{ts .CreatedAt}}</td><td>{{.EventType}}<div class="mono small muted">{{.EventID}}</div></td>
+      <td><span class="badge badge-{{.Status}}">{{t (print "wh." .Status)}}</span></td>
+      <td class="num">{{.Attempts}}</td>
+      <td class="small">{{if .LastStatusCode}}HTTP {{derefi .LastStatusCode}}{{end}} {{derefs .LastError}}<div class="muted">{{tsp .LastAttemptAt}}</div></td>
+      <td><form method="post" action="/admin/webhooks/deliveries/{{.ID}}/resend" hx-post="/admin/webhooks/deliveries/{{.ID}}/resend" hx-confirm="{{t "webhooks.resend_confirm"}}" class="inline">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-sm" type="submit">{{t "webhooks.resend"}}</button></form></td>
+    </tr>{{else}}<tr><td colspan="6" class="muted">{{t "common.none"}}</td></tr>{{end}}</tbody>
+  </table></div>
+</section>
+{{end}}
+{{end}}

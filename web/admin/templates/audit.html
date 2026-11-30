@@ -1,0 +1,30 @@
+{{define "content"}}
+{{with .Data}}
+<h1>{{t "nav.audit"}}</h1>
+<section class="card">
+  <form method="get" action="/admin/audit" class="filters" hx-get="/admin/audit" hx-target="#results" hx-push-url="true" hx-trigger="change, submit">
+    <label>{{t "audit.admin"}}<select name="admin"><option value="">{{t "common.all"}}</option>{{$e := .Email}}{{range .Admins}}<option value="{{.Email}}" {{if eq .Email $e}}selected{{end}}>{{.Email}}</option>{{end}}</select></label>
+    <label>{{t "audit.action"}}<select name="action"><option value="">{{t "common.all"}}</option>{{$a := .Action}}{{range .Actions}}<option value="{{.}}" {{if eq . $a}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+    <label>{{t "common.from"}}<input type="date" name="from" value="{{.From}}"></label>
+    <label>{{t "common.to"}}<input type="date" name="to" value="{{.To}}"></label>
+    <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
+  </form>
+  <div id="results">{{template "results" $}}</div>
+</section>
+{{end}}
+{{end}}
+
+{{define "results"}}
+{{with .Data}}
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>{{t "col.when"}}</th><th>{{t "audit.admin"}}</th><th>{{t "audit.action"}}</th><th>{{t "audit.target"}}</th><th>{{t "audit.details"}}</th><th>IP</th></tr></thead>
+  <tbody>{{range .Entries}}<tr {{if not .Success}}class="failed-row"{{end}}>
+    <td>{{ts .CreatedAt}}</td><td>{{or .AdminEmail "—"}}</td>
+    <td><span class="badge {{if not .Success}}badge-failed{{end}}">{{.Action}}</span></td>
+    <td class="small">{{.TargetType}}{{if .TargetID}} <span class="mono">{{.TargetID}}</span>{{end}}</td>
+    <td class="small mono details">{{rawjson .Details}}</td><td class="mono small">{{.Ip}}</td>
+  </tr>{{else}}<tr><td colspan="6" class="muted">{{t "common.none"}}</td></tr>{{end}}</tbody>
+</table></div>
+{{if .NextQuery}}<p class="pager"><a class="btn" href="/admin/audit?{{.NextQuery}}" hx-get="/admin/audit?{{.NextQuery}}" hx-target="#results" hx-push-url="true">{{t "common.older"}} →</a></p>{{end}}
+{{end}}
+{{end}}

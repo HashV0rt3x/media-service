@@ -1,0 +1,48 @@
+{{define "content"}}
+{{with .Data}}
+<h1>{{t "account.title"}}</h1>
+<div class="cols">
+<section class="card">
+  <h2>{{t "account.2fa"}}</h2>
+  {{if .TOTPEnabled}}
+    <p><span class="badge badge-ready">{{t "account.2fa_on"}}</span></p>
+    <form method="post" action="/admin/account/2fa/disable" class="form">
+      <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+      <label>{{t "login.password"}}<input type="password" name="password" required autocomplete="current-password"></label>
+      <label>{{t "totp.code"}}<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+      <button class="btn btn-danger" type="submit">{{t "account.2fa_disable"}}</button>
+    </form>
+  {{else if .PendingKey}}
+    <ol class="steps">
+      <li>{{t "account.2fa_step1"}} <a href="{{.PendingURI}}">{{t "account.2fa_open_app"}}</a></li>
+      <li>{{t "account.2fa_step2"}}<div class="copy-row"><code id="totp-key" class="secret">{{.PendingKey}}</code><button class="btn" type="button" data-copy="#totp-key">{{t "common.copy"}}</button></div></li>
+      <li>{{t "account.2fa_step3"}}</li>
+    </ol>
+    <form method="post" action="/admin/account/2fa/confirm" class="form">
+      <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+      <label>{{t "totp.code"}}<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autofocus autocomplete="one-time-code"></label>
+      <button class="btn btn-primary" type="submit">{{t "account.2fa_confirm"}}</button>
+    </form>
+  {{else}}
+    <p><span class="badge">{{t "account.2fa_off"}}</span></p>
+    <p class="muted">{{t "account.2fa_help"}}</p>
+    <form method="post" action="/admin/account/2fa/start" class="form">
+      <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+      <button class="btn btn-primary" type="submit">{{t "account.2fa_enable"}}</button>
+    </form>
+  {{end}}
+</section>
+<section class="card">
+  <h2>{{t "account.password"}}</h2>
+  <form method="post" action="/admin/account/password" class="form">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <label>{{t "account.current"}}<input type="password" name="current" required autocomplete="current-password"></label>
+    <label>{{t "account.new"}}<input type="password" name="new" required minlength="12" autocomplete="new-password"></label>
+    <label>{{t "account.confirm"}}<input type="password" name="confirm" required minlength="12" autocomplete="new-password"></label>
+    <p class="hint">{{t "account.password_policy"}}</p>
+    <button class="btn btn-primary" type="submit">{{t "common.save"}}</button>
+  </form>
+</section>
+</div>
+{{end}}
+{{end}}

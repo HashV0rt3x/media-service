@@ -1,0 +1,812 @@
+package admin
+
+import (
+	"bytes"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+
+	"media-service/internal/auth"
+	"media-service/internal/db"
+	"media-service/internal/logx"
+	"media-service/internal/storage"
+	"media-service/internal/tenant"
+	"media-service/internal/video"
+)
+
+func itoa(n int) string         { return strconv.Itoa(n) }
+func urlEscape(s string) string { return url.QueryEscape(s) }
+
+// constEq compares secrets in constant time; empty never matches.
+func constEq(a, b string) bool {
+	return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func validID(id string) bool { return uuidRe.MatchString(id) }
+
+func (s *Server) internal(w http.ResponseWriter, r *http.Request, err error) {
+	logx.From(r.Context()).Error("admin request failed", "path", r.URL.Path, "err", err)
+	s.errorPage(w, r, http.StatusInternalServerError, "err.internal")
+}
+
+// ---- overview -------------------------------------------------------------------------------
+
+type queueRow struct {
+	Queue, State string
+	N            int64
+}
+
+type overviewView struct {
+	Statuses      []db.AdminVideoStatusCountsRow
+	Total         int64
+	Failures24h   int64
+	Recent        []db.AdminRecentFailuresRow
+	Queue         []queueRow
+	QueueWaiting  int64
+	SourceBytes   int64
+	HLSBytes      int64
+	GrafanaURL    string
+	Tenants       int
+	ActiveAPIKeys int64
+}
+
+func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	v := overviewView{GrafanaURL: strings.TrimRight(s.Config.GrafanaURL, "/")}
+	var err error
+	if v.Statuses, err = s.q.AdminVideoStatusCounts(ctx); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	for _, st := range v.Statuses {
+		v.Total += st.N
+	}
+	since := s.Now().Add(-24 * time.Hour)
+	if v.Failures24h, err = s.q.AdminCountFailuresSince(ctx, since); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if v.Recent, err = s.q.AdminRecentFailures(ctx, since); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT queue, state::text, count(*) FROM river_job
+		WHERE state IN ('available','scheduled','running','retryable') GROUP BY 1, 2 ORDER BY 1, 2`)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	for rows.Next() {
+		var q queueRow
+		if err := rows.Scan(&q.Queue, &q.State, &q.N); err != nil {
+			rows.Close()
+			s.internal(w, r, err)
+			return
+		}
+		if q.State == "available" {
+			v.QueueWaiting += q.N
+		}
+		v.Queue = append(v.Queue, q)
+	}
+	rows.Close()
+	st, err := s.q.AdminStorageTotals(ctx)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	v.SourceBytes, v.HLSBytes = st.SourceBytes, st.HlsBytes
+	ts, err := s.q.AdminTenantStats(ctx)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	v.Tenants = len(ts)
+	for _, t := range ts {
+		v.ActiveAPIKeys += t.ActiveKeys
+	}
+	pd := s.base(r, "overview", "nav.overview")
+	pd.Data = v
+	s.render(w, r, http.StatusOK, "overview", pd)
+}
+
+// ---- tenants --------------------------------------------------------------------------------
+
+func (s *Server) tenantsPage(w http.ResponseWriter, r *http.Request) {
+	ts, err := s.q.AdminTenantStats(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	pd := s.base(r, "tenants", "nav.tenants")
+	pd.Data = ts
+	s.render(w, r, http.StatusOK, "tenants", pd)
+}
+
+func parseLimits(r *http.Request) (maxUpload int64, maxDur int32, quota int64, ok bool) {
+	mu, e1 := strconv.ParseFloat(r.PostFormValue("max_upload_gb"), 64)
+	md, e2 := strconv.Atoi(r.PostFormValue("max_duration_min"))
+	qg, e3 := strconv.ParseFloat(r.PostFormValue("quota_gb"), 64)
+	if e1 != nil || e2 != nil || e3 != nil || mu <= 0 || mu > 1024 || md <= 0 || md > 24*60 || qg <= 0 || qg > 1e6 {
+		return 0, 0, 0, false
+	}
+	return int64(mu * (1 << 30)), int32(md * 60), int64(qg * (1 << 30)), true // #nosec G115 -- bounded above
+}
+
+func splitDomains(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == ',' || r == ' ' || r == '\r' || r == '\t' })
+}
+
+func (s *Server) createTenant(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	domains, derr := tenant.NormalizeDomains(splitDomains(r.PostFormValue("domains")))
+	mu, md, q, ok := parseLimits(r)
+	if name == "" || len(name) > 200 || derr != nil || !ok {
+		redirect(w, r, "/admin/tenants", "err.invalid")
+		return
+	}
+	t, err := s.q.CreateTenant(r.Context(), db.CreateTenantParams{Name: name, AllowedDomains: domains, MaxUploadBytes: mu, MaxDurationSeconds: md, StorageQuotaBytes: q})
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, s.actor(r), "", "tenant.create", "tenant", t.ID, map[string]any{"name": name, "domains": domains}, true)
+	redirect(w, r, "/admin/tenants/"+t.ID, "ok.created")
+}
+
+type tenantView struct {
+	Tenant       db.Tenant
+	Domains      string
+	MaxUploadGB  string
+	MaxDurMin    int32
+	QuotaGB      string
+	UsedBytes    int64
+	VideoCount   int64
+	LogoURL      string
+	Positions    []string
+	APIKeyCount  int64
+	WebhookCount int
+}
+
+func gb(b int64) string { return strconv.FormatFloat(float64(b)/(1<<30), 'f', -1, 64) }
+
+func (s *Server) tenantPage(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if !validID(id) {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
+	stats, err := s.q.AdminTenantStats(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	var v *tenantView
+	for _, t := range stats {
+		if t.ID == id {
+			v = &tenantView{
+				Tenant: db.Tenant{ID: t.ID, Name: t.Name, AllowedDomains: t.AllowedDomains, MaxUploadBytes: t.MaxUploadBytes,
+					MaxDurationSeconds: t.MaxDurationSeconds, StorageQuotaBytes: t.StorageQuotaBytes, CreatedAt: t.CreatedAt,
+					UpdatedAt: t.UpdatedAt, BurninLogoKey: t.BurninLogoKey, BurninPosition: t.BurninPosition,
+					BurninOpacity: t.BurninOpacity, BurninScale: t.BurninScale},
+				UsedBytes: t.UsedBytes, VideoCount: t.VideoCount, APIKeyCount: t.ActiveKeys,
+			}
+		}
+	}
+	if v == nil {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
+	v.Domains = strings.Join(v.Tenant.AllowedDomains, "\n")
+	v.MaxUploadGB = gb(v.Tenant.MaxUploadBytes)
+	v.QuotaGB = gb(v.Tenant.StorageQuotaBytes)
+	v.MaxDurMin = v.Tenant.MaxDurationSeconds / 60
+	v.Positions = tenant.LogoPositions
+	if eps, err := s.q.ListWebhookEndpoints(r.Context(), id); err == nil {
+		v.WebhookCount = len(eps)
+	}
+	if v.Tenant.BurninLogoKey != nil {
+		v.LogoURL = "/admin/tenants/" + id + "/logo.png"
+	}
+	pd := s.base(r, "tenants", "nav.tenants")
+	pd.Data = v
+	s.render(w, r, http.StatusOK, "tenant", pd)
+}
+
+func (s *Server) updateTenant(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	domains, derr := tenant.NormalizeDomains(splitDomains(r.PostFormValue("domains")))
+	mu, md, q, ok := parseLimits(r)
+	if !validID(id) || name == "" || len(name) > 200 || derr != nil || !ok {
+		redirect(w, r, "/admin/tenants/"+id, "err.invalid")
+		return
+	}
+	ctx := r.Context()
+	if err := s.q.UpdateTenantName(ctx, db.UpdateTenantNameParams{ID: id, Name: name}); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if _, err := s.q.UpdateTenantDomains(ctx, db.UpdateTenantDomainsParams{ID: id, AllowedDomains: domains}); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if _, err := s.q.UpdateTenantLimits(ctx, db.UpdateTenantLimitsParams{ID: id, MaxUploadBytes: mu, MaxDurationSeconds: md, StorageQuotaBytes: q}); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, s.actor(r), "", "tenant.update", "tenant", id, map[string]any{"name": name, "domains": domains,
+		"max_upload_bytes": mu, "max_duration_seconds": md, "quota_bytes": q}, true)
+	redirect(w, r, "/admin/tenants/"+id, "ok.saved")
+}
+
+func (s *Server) setLogo(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	pos := r.PostFormValue("position")
+	opacity, e1 := strconv.ParseFloat(r.PostFormValue("opacity"), 64)
+	scale, e2 := strconv.ParseFloat(r.PostFormValue("scale"), 64)
+	f, _, ferr := r.FormFile("logo")
+	if !validID(id) || !tenant.ValidPosition(pos) || e1 != nil || e2 != nil || opacity <= 0 || opacity > 1 || scale < 0.02 || scale > 0.5 || ferr != nil {
+		redirect(w, r, "/admin/tenants/"+id, "err.logo")
+		return
+	}
+	defer func() { _ = f.Close() }()
+	png, hash, err := tenant.PrepareLogo(f)
+	if err != nil {
+		s.audit(r, s.actor(r), "", "tenant.logo.set", "tenant", id, map[string]any{"error": err.Error()}, false)
+		redirect(w, r, "/admin/tenants/"+id, "err.logo")
+		return
+	}
+	key := storage.TenantLogoKey(id, hash)
+	if err := s.Store.Put(r.Context(), key, bytes.NewReader(png)); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if _, err := s.q.SetTenantBurnin(r.Context(), db.SetTenantBurninParams{ID: id, BurninLogoKey: &key, BurninPosition: pos,
+		BurninOpacity: float32(opacity), BurninScale: float32(scale)}); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, s.actor(r), "", "tenant.logo.set", "tenant", id, map[string]any{"key": key, "position": pos, "opacity": opacity, "scale": scale}, true)
+	redirect(w, r, "/admin/tenants/"+id, "ok.logo_set")
+}
+
+func (s *Server) clearLogo(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	t, err := s.q.GetTenant(r.Context(), id)
+	if !validID(id) || err != nil {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
+	if _, err := s.q.SetTenantBurnin(r.Context(), db.SetTenantBurninParams{ID: id, BurninPosition: t.BurninPosition,
+		BurninOpacity: t.BurninOpacity, BurninScale: t.BurninScale}); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, s.actor(r), "", "tenant.logo.clear", "tenant", id, nil, true)
+	redirect(w, r, "/admin/tenants/"+id, "ok.logo_cleared")
+}
+
+// tenantLogo serves the current burn-in logo for the tenant page preview.
+func (s *Server) tenantLogo(w http.ResponseWriter, r *http.Request) {
+	t, err := s.q.GetTenant(r.Context(), chi.URLParam(r, "id"))
+	if err != nil || t.BurninLogoKey == nil {
+		http.NotFound(w, r)
+		return
+	}
+	rc, err := s.Store.Open(r.Context(), *t.BurninLogoKey)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer func() { _ = rc.Close() }()
+	w.Header().Set("Content-Type", "image/png")
+	_, _ = io.Copy(w, io.LimitReader(rc, 4<<20))
+}
+
+// ---- API keys -------------------------------------------------------------------------------
+
+type apiKeysView struct {
+	Keys     []db.AdminListAPIKeysRow
+	Tenants  []db.AdminTenantStatsRow
+	TenantID string
+	NewKey   string // shown exactly once, right after creation
+	NewName  string
+}
+
+func (s *Server) apiKeysData(r *http.Request, tenantID string) (apiKeysView, error) {
+	v := apiKeysView{TenantID: tenantID}
+	var tid *string
+	if validID(tenantID) {
+		tid = &tenantID
+	}
+	var err error
+	if v.Keys, err = s.q.AdminListAPIKeys(r.Context(), tid); err != nil {
+		return v, err
+	}
+	v.Tenants, err = s.q.AdminTenantStats(r.Context())
+	return v, err
+}
+
+func (s *Server) apiKeysPage(w http.ResponseWriter, r *http.Request) {
+	v, err := s.apiKeysData(r, r.URL.Query().Get("tenant"))
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	pd := s.base(r, "apikeys", "nav.apikeys")
+	pd.Data = v
+	s.render(w, r, http.StatusOK, "apikeys", pd)
+}
+
+func (s *Server) createAPIKey(w http.ResponseWriter, r *http.Request) {
+	tid := r.PostFormValue("tenant_id")
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if _, err := s.q.GetTenant(r.Context(), tid); !validID(tid) || err != nil || len(name) > 100 {
+		redirect(w, r, "/admin/apikeys", "err.invalid")
+		return
+	}
+	key, prefix, hash, err := auth.NewAPIKey()
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	row, err := s.q.CreateAPIKey(r.Context(), db.CreateAPIKeyParams{TenantID: tid, Name: name, Prefix: prefix, KeyHash: hash})
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, s.actor(r), "", "apikey.create", "api_key", row.ID, map[string]any{"tenant_id": tid, "name": name, "prefix": prefix}, true)
+	v, err := s.apiKeysData(r, tid)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	v.NewKey, v.NewName = key, name
+	pd := s.base(r, "apikeys", "nav.apikeys")
+	pd.Msg = "ok.created"
+	pd.Data = v
+	s.render(w, r, http.StatusOK, "apikeys", pd) // not a redirect: the key is never shown again
+}
+
+func (s *Server) revokeAPIKey(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	k, err := s.q.AdminGetAPIKey(r.Context(), id)
+	if !validID(id) || err != nil {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
+	if _, err := s.q.RevokeAPIKey(r.Context(), id); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, s.actor(r), "", "apikey.revoke", "api_key", id, map[string]any{"tenant_id": k.TenantID, "prefix": k.Prefix}, true)
+	redirect(w, r, "/admin/apikeys?tenant="+k.TenantID, "ok.revoked")
+}
+
+// ---- videos ---------------------------------------------------------------------------------
+
+type videosView struct {
+	Videos     []db.AdminSearchVideosRow
+	Tenants    []db.AdminTenantStatsRow
+	F          videoFilter
+	NextCursor string
+	Statuses   []string
+}
+
+type videoFilter struct {
+	Tenant, Status, Q, From, To string
+	Deleted                     bool
+}
+
+func (f videoFilter) query(cursor string) string {
+	v := url.Values{}
+	for k, val := range map[string]string{"tenant": f.Tenant, "status": f.Status, "q": f.Q, "from": f.From, "to": f.To, "cursor": cursor} {
+		if val != "" {
+			v.Set(k, val)
+		}
+	}
+	if f.Deleted {
+		v.Set("deleted", "1")
+	}
+	return v.Encode()
+}
+
+func parseDate(s string) *time.Time {
+	t, err := time.ParseInLocation("2006-01-02", s, time.Local)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
+
+func (s *Server) videosPage(w http.ResponseWriter, r *http.Request) {
+	qv := r.URL.Query()
+	f := videoFilter{Tenant: qv.Get("tenant"), Status: qv.Get("status"), Q: strings.TrimSpace(qv.Get("q")),
+		From: qv.Get("from"), To: qv.Get("to"), Deleted: qv.Get("deleted") == "1"}
+	p := db.AdminSearchVideosParams{Lim: 51, IncludeDeleted: f.Deleted}
+	if validID(f.Tenant) {
+		p.TenantID = &f.Tenant
+	}
+	for _, st := range video.AllStatuses {
+		if string(st) == f.Status {
+			p.Status = &f.Status
+		}
+	}
+	if f.Q != "" && len(f.Q) <= 100 {
+		p.Q = &f.Q
+	}
+	if t := parseDate(f.From); t != nil {
+		p.Since = t
+	}
+	if t := parseDate(f.To); t != nil {
+		end := t.Add(24 * time.Hour)
+		p.Until = &end
+	}
+	if c := qv.Get("cursor"); c != "" {
+		ts, id, ok := strings.Cut(c, "_")
+		us, err := strconv.ParseInt(ts, 10, 64)
+		if ok && err == nil && validID(id) {
+			t := time.UnixMicro(us)
+			p.CursorCreatedAt, p.CursorID = &t, &id
+		}
+	}
+	vs, err := s.q.AdminSearchVideos(r.Context(), p)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	v := videosView{F: f}
+	if len(vs) > 50 {
+		vs = vs[:50]
+		last := vs[len(vs)-1]
+		v.NextCursor = f.query(strconv.FormatInt(last.CreatedAt.UnixMicro(), 10) + "_" + last.ID)
+	}
+	v.Videos = vs
+	for _, st := range video.AllStatuses {
+		v.Statuses = append(v.Statuses, string(st))
+	}
+	if v.Tenants, err = s.q.AdminTenantStats(r.Context()); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	pd := s.base(r, "videos", "nav.videos")
+	pd.Data = v
+	s.render(w, r, http.StatusOK, "videos", pd)
+}
+
+type jobAttempt struct {
+	ID          int64
+	State       string
+	Attempt     int
+	MaxAttempts int
+	CreatedAt   time.Time
+	AttemptedAt *time.Time
+	FinalizedAt *time.Time
+	Errors      []jobError
+}
+
+type jobError struct {
+	At      time.Time `json:"at"`
+	Attempt int       `json:"attempt"`
+	Error   string    `json:"error"`
+}
+
+type videoView struct {
+	Video      db.Video
+	TenantName string
+	Renditions []db.Rendition
+	Metadata   string
+	Jobs       []jobAttempt
+	HLSPath    string
+	PosterPath string
+	Viewer     string
+	CanRetry   bool
+	SourceOK   bool
+}
+
+func (s *Server) videoPage(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if !validID(id) {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
+	ctx := r.Context()
+	vid, err := s.Videos.GetAny(ctx, id)
+	if err != nil {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
+	v := videoView{Video: vid}
+	if t, err := s.q.GetTenant(ctx, vid.TenantID); err == nil {
+		v.TenantName = t.Name
+	}
+	if v.Renditions, err = s.Videos.Renditions(ctx, id); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if len(vid.SourceMetadata) > 0 {
+		var buf bytes.Buffer
+		if json.Indent(&buf, vid.SourceMetadata, "", "  ") == nil {
+			v.Metadata = buf.String()
+		}
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT id, state::text, attempt, max_attempts, created_at, attempted_at, finalized_at,
+		COALESCE(errors, '{}')::jsonb[] FROM river_job WHERE kind = 'transcode' AND args->>'video_id' = $1 ORDER BY id DESC LIMIT 20`, id)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	for rows.Next() {
+		var j jobAttempt
+		var errs [][]byte
+		if err := rows.Scan(&j.ID, &j.State, &j.Attempt, &j.MaxAttempts, &j.CreatedAt, &j.AttemptedAt, &j.FinalizedAt, &errs); err != nil {
+			rows.Close()
+			s.internal(w, r, err)
+			return
+		}
+		for _, e := range errs {
+			var je jobError
+			if json.Unmarshal(e, &je) == nil && je.Error != "" {
+				je.Error = truncate(je.Error, 600)
+				j.Errors = append(j.Errors, je)
+			}
+		}
+		v.Jobs = append(v.Jobs, j)
+	}
+	rows.Close()
+	if ok, err := s.Store.Exists(ctx, storage.UploadKey(id)); err == nil {
+		v.SourceOK = ok && vid.SourcePurgedAt == nil
+	}
+	st := video.Status(vid.Status)
+	v.CanRetry = vid.DeletedAt == nil && ((st == video.StatusFailed && v.SourceOK) || st == video.StatusUploaded || st == video.StatusProcessing)
+	if st == video.StatusReady && vid.DeletedAt == nil {
+		// Short-lived, same-origin preview link; viewer id = the admin.
+		prefix := s.Links.Prefix(id, s.Now().Add(15*time.Minute))
+		v.HLSPath = prefix + "/master.m3u8"
+		if vid.HasPoster {
+			v.PosterPath = prefix + "/poster.jpg"
+		}
+		if sess, ok := sessionFrom(ctx); ok {
+			v.Viewer = "admin:" + sess.Admin.Email
+		}
+	}
+	pd := s.base(r, "videos", "nav.videos")
+	pd.Data = v
+	s.render(w, r, http.StatusOK, "video", pd)
+}
+
+func (s *Server) retryVideo(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if !validID(id) {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
+	exists, _ := s.Store.Exists(r.Context(), storage.UploadKey(id))
+	_, err := s.Videos.RetryTranscode(r.Context(), id, exists)
+	switch {
+	case err == nil:
+		s.audit(r, s.actor(r), "", "video.retry", "video", id, nil, true)
+		redirect(w, r, "/admin/videos/"+id, "ok.retried")
+	case errors.Is(err, video.ErrSourceMissing):
+		s.audit(r, s.actor(r), "", "video.retry", "video", id, map[string]any{"error": "source missing"}, false)
+		redirect(w, r, "/admin/videos/"+id, "err.source_missing")
+	case errors.Is(err, video.ErrInvalidTransition), errors.Is(err, video.ErrDeleted):
+		redirect(w, r, "/admin/videos/"+id, "err.state")
+	case errors.Is(err, video.ErrNotFound):
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+	default:
+		s.internal(w, r, err)
+	}
+}
+
+func (s *Server) deleteVideo(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	v, err := s.Videos.GetAny(r.Context(), id)
+	if !validID(id) || err != nil {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
+	if err := s.Videos.Delete(r.Context(), v.TenantID, id); err != nil && !errors.Is(err, video.ErrNotFound) {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, s.actor(r), "", "video.delete", "video", id, map[string]any{"tenant_id": v.TenantID, "title": v.Title}, true)
+	redirect(w, r, "/admin/videos/"+id, "ok.deleted")
+}
+
+// ---- upload ---------------------------------------------------------------------------------
+
+func (s *Server) uploadPage(w http.ResponseWriter, r *http.Request) {
+	ts, err := s.q.AdminTenantStats(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	pd := s.base(r, "upload", "nav.upload")
+	pd.Data = ts
+	s.render(w, r, http.StatusOK, "upload", pd)
+}
+
+// uploadCreate creates a video for a tenant and returns a per-video upload token; the browser
+// then uploads with tus directly to /v1/uploads/ (resumable).
+func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
+	tid := r.PostFormValue("tenant_id")
+	title := strings.TrimSpace(r.PostFormValue("title"))
+	size, err := strconv.ParseInt(r.PostFormValue("size"), 10, 64)
+	if !validID(tid) || err != nil || size <= 0 || len(title) > 500 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
+		return
+	}
+	v, err := s.Videos.Create(r.Context(), tid, title, &size)
+	if err != nil {
+		code := http.StatusBadRequest
+		if !errors.Is(err, video.ErrTooLarge) && !errors.Is(err, video.ErrQuotaExceeded) && !errors.Is(err, video.ErrInvalidArgument) {
+			code = http.StatusInternalServerError
+			logx.From(r.Context()).Error("admin upload create", "err", err)
+		}
+		writeJSON(w, code, map[string]string{"error": err.Error()})
+		return
+	}
+	tok, claims, err := s.Signer.Sign(auth.KindUpload, auth.Claims{VideoID: v.ID, TenantID: tid}, 24*time.Hour)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, s.actor(r), "", "video.upload.create", "video", v.ID, map[string]any{"tenant_id": tid, "title": title, "size": size}, true)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"video_id": v.ID, "upload_url": "/v1/uploads/", "upload_token": tok, "expires_at": claims.ExpiresAt().UTC(),
+		"video_url": "/admin/videos/" + v.ID,
+	})
+}
+
+// ---- webhooks -------------------------------------------------------------------------------
+
+type webhooksView struct {
+	Endpoints []db.AdminListWebhookEndpointsRow
+	Tenants   []db.AdminTenantStatsRow
+	TenantID  string
+}
+
+func (s *Server) webhooksPage(w http.ResponseWriter, r *http.Request) {
+	v := webhooksView{TenantID: r.URL.Query().Get("tenant")}
+	var tid *string
+	if validID(v.TenantID) {
+		tid = &v.TenantID
+	}
+	var err error
+	if v.Endpoints, err = s.q.AdminListWebhookEndpoints(r.Context(), tid); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if v.Tenants, err = s.q.AdminTenantStats(r.Context()); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	pd := s.base(r, "webhooks", "nav.webhooks")
+	pd.Data = v
+	s.render(w, r, http.StatusOK, "webhooks", pd)
+}
+
+type webhookView struct {
+	Endpoint   db.WebhookEndpoint
+	TenantName string
+	Deliveries []db.WebhookDelivery
+}
+
+func (s *Server) webhookPage(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	ep, err := s.q.GetWebhookEndpoint(r.Context(), id)
+	if !validID(id) || err != nil {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
+	v := webhookView{Endpoint: ep}
+	if t, err := s.q.GetTenant(r.Context(), ep.TenantID); err == nil {
+		v.TenantName = t.Name
+	}
+	if v.Deliveries, err = s.q.AdminListDeliveries(r.Context(), db.AdminListDeliveriesParams{EndpointID: id, Lim: 100}); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	pd := s.base(r, "webhooks", "nav.webhooks")
+	pd.Data = v
+	s.render(w, r, http.StatusOK, "webhook", pd)
+}
+
+func (s *Server) resendDelivery(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if !validID(id) {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
+	var nd db.WebhookDelivery
+	err := db.InTx(r.Context(), s.Pool, func(tx pgx.Tx) error {
+		var err error
+		if nd, err = s.q.WithTx(tx).CopyWebhookDelivery(r.Context(), id); err != nil {
+			return err
+		}
+		return s.Queue.EnqueueWebhook(r.Context(), tx, nd.ID, s.WebhookMaxAttempts)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, s.actor(r), "", "webhook.resend", "webhook_delivery", id, map[string]any{"new_delivery_id": nd.ID, "event_id": nd.EventID}, true)
+	redirect(w, r, "/admin/webhooks/"+nd.EndpointID, "ok.resent")
+}
+
+// ---- audit ----------------------------------------------------------------------------------
+
+type auditView struct {
+	Entries     []db.AdminAuditLog
+	Actions     []string
+	Admins      []db.Admin
+	Email       string
+	Action      string
+	From, To    string
+	NextQuery   string
+	FailureOnly bool
+}
+
+func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
+	qv := r.URL.Query()
+	v := auditView{Email: qv.Get("admin"), Action: qv.Get("action"), From: qv.Get("from"), To: qv.Get("to")}
+	p := db.ListAuditParams{Lim: 101}
+	if v.Email != "" {
+		p.AdminEmail = &v.Email
+	}
+	if v.Action != "" {
+		p.Action = &v.Action
+	}
+	p.Since = parseDate(v.From)
+	if t := parseDate(v.To); t != nil {
+		end := t.Add(24 * time.Hour)
+		p.Until = &end
+	}
+	if b, err := strconv.ParseInt(qv.Get("before"), 10, 64); err == nil {
+		p.BeforeID = &b
+	}
+	var err error
+	if v.Entries, err = s.q.ListAudit(r.Context(), p); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if len(v.Entries) > 100 {
+		v.Entries = v.Entries[:100]
+		nv := url.Values{}
+		for k, val := range map[string]string{"admin": v.Email, "action": v.Action, "from": v.From, "to": v.To} {
+			if val != "" {
+				nv.Set(k, val)
+			}
+		}
+		nv.Set("before", strconv.FormatInt(v.Entries[len(v.Entries)-1].ID, 10))
+		v.NextQuery = nv.Encode()
+	}
+	if v.Actions, err = s.q.ListAuditActions(r.Context()); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if v.Admins, err = s.q.ListAdmins(r.Context()); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	pd := s.base(r, "audit", "nav.audit")
+	pd.Data = v
+	s.render(w, r, http.StatusOK, "audit", pd)
+}

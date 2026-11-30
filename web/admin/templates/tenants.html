@@ -1,0 +1,30 @@
+{{define "content"}}
+<h1>{{t "nav.tenants"}}</h1>
+<section class="card">
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>{{t "col.name"}}</th><th>{{t "col.domains"}}</th><th class="num">{{t "col.videos"}}</th><th>{{t "col.storage"}}</th><th class="num">{{t "col.keys"}}</th></tr></thead>
+    <tbody>
+    {{range .Data}}<tr>
+      <td><a href="/admin/tenants/{{.ID}}">{{.Name}}</a></td>
+      <td class="small">{{join .AllowedDomains ", "}}</td>
+      <td class="num">{{.VideoCount}}</td>
+      <td><div class="meter" title="{{pct .UsedBytes .StorageQuotaBytes}}"><progress max="100" value="{{pctv .UsedBytes .StorageQuotaBytes}}">{{pct .UsedBytes .StorageQuotaBytes}}</progress></div>
+          <span class="small">{{bytes .UsedBytes}} / {{bytes .StorageQuotaBytes}}</span></td>
+      <td class="num">{{.ActiveKeys}}</td>
+    </tr>{{else}}<tr><td colspan="5" class="muted">{{t "common.none"}}</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+<section class="card">
+  <h2>{{t "tenant.create"}}</h2>
+  <form method="post" action="/admin/tenants" class="form grid2">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <label>{{t "col.name"}}<input name="name" required maxlength="200"></label>
+    <label>{{t "tenant.domains"}}<textarea name="domains" rows="2" placeholder="myrobo.uz&#10;*.myrobo.uz"></textarea><span class="hint">{{t "tenant.domains_hint"}}</span></label>
+    <label>{{t "tenant.max_upload_gb"}}<input name="max_upload_gb" type="number" step="0.1" min="0.1" max="1024" value="5" required></label>
+    <label>{{t "tenant.max_duration_min"}}<input name="max_duration_min" type="number" min="1" max="1440" value="240" required></label>
+    <label>{{t "tenant.quota_gb"}}<input name="quota_gb" type="number" step="1" min="1" value="1024" required></label>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "common.create"}}</button></div>
+  </form>
+</section>
+{{end}}

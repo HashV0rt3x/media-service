@@ -1,0 +1,16 @@
+{{define "content"}}
+<section class="auth-card card">
+  <h1>{{t "login.title"}}</h1>
+  {{with .Data}}
+  {{if .Error}}<div class="flash flash-err" role="alert">{{t .Error}}</div>{{end}}
+  <form method="post" action="/admin/login" class="form" autocomplete="on">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <input type="hidden" name="next" value="{{.Next}}">
+    <label>{{t "login.email"}}<input type="email" name="email" value="{{.Email}}" required autofocus autocomplete="username" maxlength="254"></label>
+    <label>{{t "login.password"}}<input type="password" name="password" required autocomplete="current-password" maxlength="1024"></label>
+    <button class="btn btn-primary" type="submit">{{t "login.submit"}}</button>
+  </form>
+  <p class="muted small">{{t "login.hint"}}</p>
+  {{end}}
+</section>
+{{end}}

@@ -1,0 +1,770 @@
+package admin_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"log/slog"
+	"mime/multipart"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"media-service/internal/admin"
+	"media-service/internal/auth"
+	"media-service/internal/db"
+	"media-service/internal/dbtest"
+	"media-service/internal/queue"
+	"media-service/internal/storage"
+	"media-service/internal/video"
+	"media-service/internal/webhook"
+)
+
+const testPassword = "correct horse battery staple"
+
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *clock) add(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+type env struct {
+	t      *testing.T
+	srv    *httptest.Server
+	pool   *pgxpool.Pool
+	q      *db.Queries
+	clock  *clock
+	sealer *webhook.Sealer
+	videos *video.Service
+	store  *storage.LocalFS
+	routes chi.Routes
+}
+
+type jobRecorder struct {
+	mu   sync.Mutex
+	jobs []string
+}
+
+func (j *jobRecorder) EnqueueTranscode(_ context.Context, _ pgx.Tx, id string) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.jobs = append(j.jobs, "transcode:"+id)
+	return nil
+}
+func (j *jobRecorder) EnqueuePurge(context.Context, pgx.Tx, string) error { return nil }
+func (j *jobRecorder) EnqueueWebhook(_ context.Context, _ pgx.Tx, id string, _ int) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.jobs = append(j.jobs, "webhook:"+id)
+	return nil
+}
+
+var _ queue.Queue = (*jobRecorder)(nil)
+
+func newEnv(t *testing.T, mutate func(*admin.Config)) *env {
+	t.Helper()
+	pool := dbtest.New(t)
+	store, _ := storage.NewLocalFS(t.TempDir())
+	sealer, _ := webhook.NewSealer(bytes.Repeat([]byte{9}, 32))
+	jobs := &jobRecorder{}
+	vs := video.NewService(pool, jobs, nil, 1<<40)
+	ck := &clock{t: time.Now()}
+	cfg := admin.Config{TokenSecret: strings.Repeat("k", 32), GrafanaURL: "http://grafana.local"}
+	if mutate != nil {
+		mutate(&cfg)
+	}
+	admin.ClientIP = func(ctx context.Context) string { return ctxIP(ctx) }
+	s, err := admin.New(admin.Deps{
+		Config: cfg, Pool: pool, Videos: vs, Store: store, Sealer: sealer,
+		Signer: auth.NewSigner(strings.Repeat("t", 32)), Links: auth.NewSecureLinker(strings.Repeat("s", 32)),
+		Queue: jobs, WebhookMaxAttempts: 5, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: ck.now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	root := chi.NewRouter()
+	root.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ip := r.Header.Get("X-Test-IP")
+			if ip == "" {
+				ip, _, _ = net.SplitHostPort(r.RemoteAddr)
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ipKey{}, ip)))
+		})
+	})
+	root.Mount("/admin", h)
+	e := &env{t: t, srv: httptest.NewServer(root), pool: pool, q: db.New(pool), clock: ck, sealer: sealer, videos: vs, store: store, routes: h.(chi.Routes)}
+	t.Cleanup(e.srv.Close)
+	return e
+}
+
+type ipKey struct{}
+
+func ctxIP(ctx context.Context) string { s, _ := ctx.Value(ipKey{}).(string); return s }
+
+func (e *env) createAdmin(email string) db.Admin {
+	h, err := admin.HashPassword(testPassword)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	a, err := e.q.CreateAdmin(context.Background(), db.CreateAdminParams{Email: email, Name: "Test", PasswordHash: h})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return a
+}
+
+// browser keeps cookies manually: Go's cookie jar won't send Secure cookies over plain http.
+type browser struct {
+	e       *env
+	cookies map[string]*http.Cookie
+	ip      string
+	last    *http.Response
+}
+
+func (e *env) browser() *browser {
+	return &browser{e: e, cookies: map[string]*http.Cookie{}, ip: "198.51.100.1"}
+}
+
+func (b *browser) do(method, path string, form url.Values, hdr map[string]string) (*http.Response, string) {
+	b.e.t.Helper()
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, _ := http.NewRequest(method, b.e.srv.URL+path, body)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	req.Header.Set("X-Test-IP", b.ip)
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	for _, c := range b.cookies {
+		req.AddCookie(c)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		b.e.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	for _, c := range resp.Cookies() {
+		if c.MaxAge < 0 {
+			delete(b.cookies, c.Name)
+		} else {
+			b.cookies[c.Name] = c
+		}
+	}
+	data, _ := io.ReadAll(resp.Body)
+	b.last = resp
+	return resp, string(data)
+}
+
+func (b *browser) get(path string) (*http.Response, string) {
+	return b.do(http.MethodGet, path, nil, nil)
+}
+
+var csrfRe = regexp.MustCompile(`name="_csrf" value="([0-9a-f]{64})"`)
+
+func formCSRF(page string) string {
+	m := csrfRe.FindStringSubmatch(page)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+func (b *browser) login(email, password string) *http.Response {
+	_, page := b.get("/admin/login")
+	resp, _ := b.do(http.MethodPost, "/admin/login", url.Values{"_csrf": {formCSRF(page)}, "email": {email}, "password": {password}}, nil)
+	return resp
+}
+
+// post submits a form with the session's CSRF token taken from the given page.
+func (b *browser) post(path string, form url.Values) (*http.Response, string) {
+	_, page := b.get("/admin/account")
+	if form == nil {
+		form = url.Values{}
+	}
+	form.Set("_csrf", formCSRF(page))
+	return b.do(http.MethodPost, path, form, nil)
+}
+
+func (e *env) auditActions() []string {
+	rows, err := e.q.ListAudit(context.Background(), db.ListAuditParams{Lim: 1000})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out []string
+	for i := len(rows) - 1; i >= 0; i-- {
+		out = append(out, rows[i].Action)
+	}
+	return out
+}
+
+func contains(xs []string, x string) bool {
+	for _, v := range xs {
+		if v == x {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- tests -----------------------------------------------------------------------------------
+
+func TestLoginLogoutAndHeaders(t *testing.T) {
+	e := newEnv(t, nil)
+	e.createAdmin("ops@example.uz")
+	b := e.browser()
+
+	resp, _ := b.get("/admin/")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/admin/login" {
+		t.Fatalf("anonymous overview: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp, page := b.get("/admin/login")
+	csp := resp.Header.Get("Content-Security-Policy")
+	if resp.StatusCode != 200 || !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "unsafe") ||
+		!strings.Contains(csp, "frame-ancestors 'none'") || resp.Header.Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("login page headers: %d csp=%q", resp.StatusCode, csp)
+	}
+	if strings.Contains(page, "<script>") || regexp.MustCompile(`(?i)\son[a-z]+=`).MatchString(page) || strings.Contains(page, "style=") {
+		t.Fatal("inline script, event handler or style attribute in page")
+	}
+
+	// Missing / wrong login CSRF.
+	resp, _ = b.do(http.MethodPost, "/admin/login", url.Values{"email": {"ops@example.uz"}, "password": {testPassword}}, nil)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("login without csrf: %d", resp.StatusCode)
+	}
+	// Wrong password and unknown account give the same answer.
+	r1 := b.login("ops@example.uz", "wrong password!!")
+	r2 := b.login("nobody@example.uz", "wrong password!!")
+	if r1.StatusCode != 401 || r2.StatusCode != 401 {
+		t.Fatalf("bad logins: %d %d", r1.StatusCode, r2.StatusCode)
+	}
+	resp = b.login("OPS@example.uz ", testPassword)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/admin/" {
+		t.Fatalf("login: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	c := b.cookies["__Host-ms_admin"]
+	if c == nil || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.Domain != "" || c.MaxAge != 0 {
+		t.Fatalf("session cookie flags: %+v", c)
+	}
+	var stored int
+	_ = e.pool.QueryRow(context.Background(), "SELECT count(*) FROM admin_sessions WHERE id = $1", c.Value).Scan(&stored)
+	if stored != 0 {
+		t.Fatal("raw session token stored in the database")
+	}
+	resp, page = b.get("/admin/")
+	if resp.StatusCode != 200 || !strings.Contains(page, "ops@example.uz") || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("overview: %d", resp.StatusCode)
+	}
+	resp, _ = b.post("/admin/logout", nil)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("logout: %d", resp.StatusCode)
+	}
+	// The old cookie value no longer works even if replayed.
+	b.cookies["__Host-ms_admin"] = c
+	if resp, _ := b.get("/admin/"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("session usable after logout: %d", resp.StatusCode)
+	}
+	acts := e.auditActions()
+	for _, want := range []string{"login.failure", "login.success", "logout"} {
+		if !contains(acts, want) {
+			t.Errorf("audit missing %s: %v", want, acts)
+		}
+	}
+	var ip string
+	_ = e.pool.QueryRow(context.Background(), "SELECT ip FROM admin_audit_log WHERE action='login.success'").Scan(&ip)
+	if ip != "198.51.100.1" {
+		t.Fatalf("audit ip %q", ip)
+	}
+}
+
+func TestLockout(t *testing.T) {
+	e := newEnv(t, func(c *admin.Config) { c.LockoutFailures = 5; c.LockoutDuration = 15 * time.Minute })
+	e.createAdmin("ops@example.uz")
+	b := e.browser()
+	for i := 0; i < 5; i++ {
+		b.ip = "198.51.100." + itoa(10+i) // different IPs: lockout is per account, not per IP
+		if r := b.login("ops@example.uz", "nope nope nope"); r.StatusCode != 401 {
+			t.Fatalf("attempt %d: %d", i, r.StatusCode)
+		}
+	}
+	// Correct password is refused while locked, with the same generic message.
+	if r := b.login("ops@example.uz", testPassword); r.StatusCode != 401 {
+		t.Fatalf("locked account accepted: %d", r.StatusCode)
+	}
+	acts := e.auditActions()
+	if !contains(acts, "account.locked") || !contains(acts, "login.locked") {
+		t.Fatalf("audit: %v", acts)
+	}
+	e.clock.add(16 * time.Minute)
+	if r := b.login("ops@example.uz", testPassword); r.StatusCode != http.StatusSeeOther {
+		t.Fatalf("after lockout expiry: %d", r.StatusCode)
+	}
+	a, _ := e.q.GetAdminByEmail(context.Background(), "ops@example.uz")
+	if a.FailedLogins != 0 || a.LockedUntil != nil {
+		t.Fatalf("counter not reset: %+v", a)
+	}
+}
+
+func TestLoginRateLimitPerIP(t *testing.T) {
+	e := newEnv(t, func(c *admin.Config) { c.LockoutFailures = 1000 })
+	e.createAdmin("ops@example.uz")
+	b := e.browser()
+	codes := map[int]int{}
+	for i := 0; i < 13; i++ {
+		codes[b.login("ops@example.uz", "nope nope nope").StatusCode]++
+	}
+	if codes[401] != 10 || codes[429] != 3 {
+		t.Fatalf("codes %v", codes)
+	}
+	if b.last.Header.Get("Retry-After") == "" {
+		t.Fatal("no Retry-After")
+	}
+	// Even the correct password is throttled from this IP; another IP still works.
+	if r := b.login("ops@example.uz", testPassword); r.StatusCode != 429 {
+		t.Fatalf("throttled ip: %d", r.StatusCode)
+	}
+	b2 := e.browser()
+	b2.ip = "203.0.113.9"
+	if r := b2.login("ops@example.uz", testPassword); r.StatusCode != http.StatusSeeOther {
+		t.Fatalf("other ip: %d", r.StatusCode)
+	}
+}
+
+var keyRe = regexp.MustCompile(`id="totp-key" class="secret">([A-Z2-7 ]+)<`)
+
+func TestTwoFactor(t *testing.T) {
+	e := newEnv(t, nil)
+	e.createAdmin("ops@example.uz")
+	b := e.browser()
+	b.login("ops@example.uz", testPassword)
+
+	_, page := b.post("/admin/account/2fa/start", nil)
+	m := keyRe.FindStringSubmatch(page)
+	if m == nil || !strings.Contains(page, "otpauth://totp/") {
+		t.Fatalf("enrolment page lacks key/uri")
+	}
+	secret := strings.ReplaceAll(m[1], " ", "")
+	if r, _ := b.post("/admin/account/2fa/confirm", url.Values{"code": {"000000"}}); !strings.Contains(r.Header.Get("Location"), "err.totp") {
+		t.Fatalf("wrong enrolment code accepted: %s", r.Header.Get("Location"))
+	}
+	code, _ := admin.TOTPCode(secret, e.clock.now())
+	if r, _ := b.post("/admin/account/2fa/confirm", url.Values{"code": {code}}); !strings.Contains(r.Header.Get("Location"), "ok.2fa_on") {
+		t.Fatalf("enable: %s", r.Header.Get("Location"))
+	}
+	a, _ := e.q.GetAdminByEmail(context.Background(), "ops@example.uz")
+	if !a.TotpEnabled || bytes.Contains(a.TotpSecretEnc, []byte(secret)) {
+		t.Fatal("2FA not enabled or secret stored in plaintext")
+	}
+
+	// New login: password alone gives only an MFA-pending session.
+	e.clock.add(time.Minute)
+	b2 := e.browser()
+	r := b2.login("ops@example.uz", testPassword)
+	if !strings.HasPrefix(r.Header.Get("Location"), "/admin/login/totp") {
+		t.Fatalf("expected totp step, got %s", r.Header.Get("Location"))
+	}
+	if r, _ := b2.get("/admin/"); r.StatusCode != http.StatusSeeOther || !strings.HasPrefix(r.Header.Get("Location"), "/admin/login") {
+		t.Fatalf("pending session reached overview: %d", r.StatusCode)
+	}
+	_, totpPage := b2.get("/admin/login/totp")
+	tok := formCSRF(totpPage)
+	if r, _ := b2.do(http.MethodPost, "/admin/login/totp", url.Values{"_csrf": {tok}, "code": {"123456"}}, nil); r.StatusCode != 401 {
+		t.Fatalf("wrong code: %d", r.StatusCode)
+	}
+	code, _ = admin.TOTPCode(secret, e.clock.now())
+	r, _ = b2.do(http.MethodPost, "/admin/login/totp", url.Values{"_csrf": {tok}, "code": {code}}, nil)
+	if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/admin/" {
+		t.Fatalf("correct code: %d %s", r.StatusCode, r.Header.Get("Location"))
+	}
+	if r, _ := b2.get("/admin/"); r.StatusCode != 200 {
+		t.Fatalf("after 2FA: %d", r.StatusCode)
+	}
+
+	// Replay: the same code (same time step) can't be used for another login.
+	b3 := e.browser()
+	b3.login("ops@example.uz", testPassword)
+	_, totpPage = b3.get("/admin/login/totp")
+	if r, _ := b3.do(http.MethodPost, "/admin/login/totp", url.Values{"_csrf": {formCSRF(totpPage)}, "code": {code}}, nil); r.StatusCode != 401 {
+		t.Fatalf("replayed code accepted: %d", r.StatusCode)
+	}
+	if !contains(e.auditActions(), "login.totp_replay") {
+		t.Fatal("replay not audited")
+	}
+	// The MFA-pending session itself expires after 5 minutes.
+	e.clock.add(6 * time.Minute)
+	if r, _ := b3.get("/admin/login/totp"); !strings.HasPrefix(r.Header.Get("Location"), "/admin/login") {
+		t.Fatalf("pending session outlived its window: %s", r.Header.Get("Location"))
+	}
+
+	// Disable needs password + code.
+	e.clock.add(time.Minute)
+	code, _ = admin.TOTPCode(secret, e.clock.now())
+	if r, _ := b2.post("/admin/account/2fa/disable", url.Values{"password": {"wrong"}, "code": {code}}); !strings.Contains(r.Header.Get("Location"), "err.totp") {
+		t.Fatal("disabled without password")
+	}
+	if r, _ := b2.post("/admin/account/2fa/disable", url.Values{"password": {testPassword}, "code": {code}}); !strings.Contains(r.Header.Get("Location"), "ok.2fa_off") {
+		t.Fatalf("disable: %s", r.Header.Get("Location"))
+	}
+}
+
+func TestRequire2FAConfig(t *testing.T) {
+	e := newEnv(t, func(c *admin.Config) { c.Require2FA = true })
+	e.createAdmin("ops@example.uz")
+	b := e.browser()
+	b.login("ops@example.uz", testPassword)
+	r, _ := b.get("/admin/videos")
+	if !strings.HasPrefix(r.Header.Get("Location"), "/admin/account") {
+		t.Fatalf("admin without 2FA reached videos: %d %s", r.StatusCode, r.Header.Get("Location"))
+	}
+	if r, _ := b.get("/admin/account"); r.StatusCode != 200 {
+		t.Fatalf("account page: %d", r.StatusCode)
+	}
+}
+
+func TestSessionExpiry(t *testing.T) {
+	e := newEnv(t, func(c *admin.Config) { c.SessionIdle = 30 * time.Minute; c.SessionMax = 2 * time.Hour })
+	e.createAdmin("ops@example.uz")
+	b := e.browser()
+	b.login("ops@example.uz", testPassword)
+
+	// Idle timeout.
+	e.clock.add(31 * time.Minute)
+	r, _ := b.get("/admin/")
+	if r.StatusCode != http.StatusSeeOther || !strings.Contains(r.Header.Get("Location"), "session_expired") {
+		t.Fatalf("idle session still valid: %d %s", r.StatusCode, r.Header.Get("Location"))
+	}
+	var n int
+	_ = e.pool.QueryRow(context.Background(), "SELECT count(*) FROM admin_sessions").Scan(&n)
+	if n != 0 {
+		t.Fatalf("expired session not deleted: %d", n)
+	}
+
+	// Absolute lifetime: activity every 20 min keeps it alive only until SessionMax.
+	b.login("ops@example.uz", testPassword)
+	for i := 0; i < 5; i++ { // 100 min of activity
+		e.clock.add(20 * time.Minute)
+		if _, err := e.pool.Exec(context.Background(), "UPDATE admin_sessions SET last_seen_at = $1", e.clock.now()); err != nil {
+			t.Fatal(err)
+		}
+		if r, _ := b.get("/admin/"); r.StatusCode != 200 {
+			t.Fatalf("active session dropped at step %d: %d", i, r.StatusCode)
+		}
+	}
+	e.clock.add(25 * time.Minute) // past 2 h total, idle only 25 min
+	if _, err := e.pool.Exec(context.Background(), "UPDATE admin_sessions SET last_seen_at = $1", e.clock.now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := b.get("/admin/"); r.StatusCode != http.StatusSeeOther {
+		t.Fatalf("session outlived absolute lifetime: %d", r.StatusCode)
+	}
+}
+
+// adminRoutes lists every route of the admin router with {params} filled in.
+func (e *env) adminRoutes() [][2]string {
+	var out [][2]string
+	_ = chi.Walk(e.routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		path := "/admin" + strings.TrimSuffix(strings.ReplaceAll(route, "{id}", "00000000-0000-4000-8000-000000000000"), "/*")
+		if path == "/admin" {
+			path = "/admin/"
+		}
+		out = append(out, [2]string{method, path})
+		return nil
+	})
+	return out
+}
+
+var publicRoutes = map[string]bool{
+	"GET /admin/login": true, "POST /admin/login": true, "GET /admin/login/totp": true, "POST /admin/login/totp": true,
+	"GET /admin/lang": true, "GET /admin/static": true,
+}
+
+func TestAuthorizationOnEveryRoute(t *testing.T) {
+	e := newEnv(t, nil)
+	a := e.createAdmin("ops@example.uz")
+	routes := e.adminRoutes()
+	if len(routes) < 25 {
+		t.Fatalf("only %d routes found", len(routes))
+	}
+	anon := e.browser()
+	// MFA-pending session (password ok, TOTP missing).
+	secret, _ := admin.NewTOTPSecret()
+	sealed, _ := e.sealer.Seal(secret, "admin-totp:"+a.ID)
+	_ = e.q.SetAdminTOTP(context.Background(), db.SetAdminTOTPParams{ID: a.ID, TotpSecretEnc: sealed, TotpEnabled: true})
+	pending := e.browser()
+	pending.ip = "203.0.113.50"
+	pending.login("ops@example.uz", testPassword)
+	if pending.cookies["__Host-ms_admin"] == nil {
+		t.Fatal("no pending session")
+	}
+	checked := 0
+	for _, rt := range routes {
+		key := rt[0] + " " + rt[1]
+		if publicRoutes[key] {
+			continue
+		}
+		for name, b := range map[string]*browser{"anonymous": anon, "mfa-pending": pending} {
+			r, body := b.do(rt[0], rt[1], url.Values{"x": {"1"}}, nil)
+			ok := false
+			switch rt[0] {
+			case http.MethodGet:
+				ok = r.StatusCode == http.StatusSeeOther && strings.HasPrefix(r.Header.Get("Location"), "/admin/login")
+			default:
+				ok = r.StatusCode == http.StatusForbidden
+			}
+			if !ok {
+				t.Errorf("%s %s as %s: %d %s %.80s", rt[0], rt[1], name, r.StatusCode, r.Header.Get("Location"), body)
+			}
+			checked++
+		}
+	}
+	t.Logf("checked %d (route, identity) pairs", checked)
+}
+
+func TestCSRFOnEveryStateChangingRoute(t *testing.T) {
+	e := newEnv(t, nil)
+	e.createAdmin("ops@example.uz")
+	b := e.browser()
+	b.login("ops@example.uz", testPassword)
+	_, page := b.get("/admin/account")
+	good := formCSRF(page)
+	n := 0
+	for _, rt := range e.adminRoutes() {
+		if rt[0] != http.MethodPost || publicRoutes[rt[0]+" "+rt[1]] {
+			continue
+		}
+		n++
+		cases := []struct {
+			name string
+			form url.Values
+			hdr  map[string]string
+		}{
+			{"no token", url.Values{}, nil},
+			{"wrong token", url.Values{"_csrf": {strings.Repeat("0", 64)}}, nil},
+			{"right token, cross-site fetch", url.Values{"_csrf": {good}}, map[string]string{"Sec-Fetch-Site": "cross-site"}},
+			{"right token, foreign origin", url.Values{"_csrf": {good}}, map[string]string{"Origin": "https://evil.example"}},
+		}
+		for _, c := range cases {
+			if r, _ := b.do(http.MethodPost, rt[1], c.form, c.hdr); r.StatusCode != http.StatusForbidden {
+				t.Errorf("POST %s (%s): %d", rt[1], c.name, r.StatusCode)
+			}
+		}
+	}
+	if n < 15 {
+		t.Fatalf("only %d POST routes", n)
+	}
+	// Header variant (htmx) is accepted; the session survived all the rejected requests.
+	r, _ := b.do(http.MethodPost, "/admin/logout", nil, map[string]string{"X-CSRF-Token": good, "Sec-Fetch-Site": "same-origin"})
+	if r.StatusCode != http.StatusSeeOther {
+		t.Fatalf("logout with header token: %d", r.StatusCode)
+	}
+}
+
+func TestPagesEndToEnd(t *testing.T) {
+	e := newEnv(t, nil)
+	e.createAdmin("ops@example.uz")
+	b := e.browser()
+	b.login("ops@example.uz", testPassword)
+	ctx := context.Background()
+
+	// Tenants: create, update, logo.
+	r, _ := b.post("/admin/tenants", url.Values{"name": {"MyRobo"}, "domains": {"myrobo.uz\n*.myrobo.uz"},
+		"max_upload_gb": {"2"}, "max_duration_min": {"120"}, "quota_gb": {"100"}})
+	loc := r.Header.Get("Location")
+	tid := strings.TrimPrefix(strings.Split(loc, "?")[0], "/admin/tenants/")
+	if r.StatusCode != http.StatusSeeOther || len(tid) != 36 {
+		t.Fatalf("create tenant: %d %s", r.StatusCode, loc)
+	}
+	if r, _ := b.post("/admin/tenants", url.Values{"name": {"x"}, "domains": {"bad; domain"}, "max_upload_gb": {"1"}, "max_duration_min": {"1"}, "quota_gb": {"1"}}); !strings.Contains(r.Header.Get("Location"), "err.invalid") {
+		t.Fatal("invalid domain accepted")
+	}
+	b.post("/admin/tenants/"+tid, url.Values{"name": {"MyRobo LMS"}, "domains": {"myrobo.uz"},
+		"max_upload_gb": {"3"}, "max_duration_min": {"60"}, "quota_gb": {"200"}})
+	tn, _ := e.q.GetTenant(ctx, tid)
+	if tn.Name != "MyRobo LMS" || tn.MaxUploadBytes != 3<<30 || tn.MaxDurationSeconds != 3600 || len(tn.AllowedDomains) != 1 {
+		t.Fatalf("update: %+v", tn)
+	}
+	_, page := b.get("/admin/tenants/" + tid)
+	if !strings.Contains(page, "MyRobo LMS") {
+		t.Fatal("tenant page")
+	}
+	// logo (multipart)
+	var mp bytes.Buffer
+	mw := multipart.NewWriter(&mp)
+	_ = mw.WriteField("_csrf", formCSRF(page))
+	_ = mw.WriteField("position", "top-left")
+	_ = mw.WriteField("opacity", "0.5")
+	_ = mw.WriteField("scale", "0.1")
+	fw, _ := mw.CreateFormFile("logo", "logo.png")
+	png, _ := io.ReadAll(mustOpen(t, "../../testdata/watermark.png"))
+	_, _ = fw.Write(png)
+	_ = mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/admin/tenants/"+tid+"/logo", &mp)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("X-Test-IP", b.ip)
+	for _, c := range b.cookies {
+		req.AddCookie(c)
+	}
+	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	tn, _ = e.q.GetTenant(ctx, tid)
+	if tn.BurninLogoKey == nil || tn.BurninPosition != "top-left" || !strings.Contains(resp.Header.Get("Location"), "ok.logo_set") {
+		t.Fatalf("logo: %s %+v", resp.Header.Get("Location"), tn)
+	}
+	if r, body := b.get("/admin/tenants/" + tid + "/logo.png"); r.StatusCode != 200 || !strings.HasPrefix(body, "\x89PNG") {
+		t.Fatalf("logo preview: %d", r.StatusCode)
+	}
+	b.post("/admin/tenants/"+tid+"/logo/clear", nil)
+	if tn, _ = e.q.GetTenant(ctx, tid); tn.BurninLogoKey != nil {
+		t.Fatal("logo not cleared")
+	}
+
+	// API keys: create shows the key once and it authenticates; revoke disables it.
+	_, page = b.post("/admin/apikeys", url.Values{"tenant_id": {tid}, "name": {"backend"}})
+	key := regexp.MustCompile(`msk_[0-9a-f]{12}_[A-Za-z0-9_-]{43}`).FindString(page)
+	if key == "" {
+		t.Fatal("new key not shown")
+	}
+	authn := auth.NewAPIKeyAuthenticator(e.q)
+	p, err := authn.Authenticate(ctx, key)
+	if err != nil || p.TenantID != tid {
+		t.Fatalf("created key doesn't authenticate: %v", err)
+	}
+	_, page = b.get("/admin/apikeys?tenant=" + tid)
+	if strings.Contains(page, key) {
+		t.Fatal("key shown again on the list page")
+	}
+	b.post("/admin/apikeys/"+p.APIKeyID+"/revoke", nil)
+	if _, err := authn.Authenticate(ctx, key); err == nil {
+		t.Fatal("revoked key still works")
+	}
+
+	// Videos: a failed video with its source can be retried; list filters; detail; delete.
+	v, _ := e.videos.Create(ctx, tid, "Lesson one", nil)
+	_, _ = e.videos.BeginUpload(ctx, tid, v.ID, 5)
+	_ = e.store.Put(ctx, storage.UploadKey(v.ID), strings.NewReader("12345"))
+	_, _ = e.videos.CompleteUpload(ctx, v.ID, 5)
+	_, _ = e.videos.StartProcessing(ctx, v.ID)
+	_, _ = e.videos.Fail(ctx, v.ID, "not a readable media file (test)")
+	_, page = b.get("/admin/videos?status=failed&q=lesson&tenant=" + tid)
+	if !strings.Contains(page, "Lesson one") {
+		t.Fatal("filter by status/search/tenant")
+	}
+	if _, page = b.get("/admin/videos?status=ready"); strings.Contains(page, "Lesson one") {
+		t.Fatal("status filter ignored")
+	}
+	resp, page = b.do(http.MethodGet, "/admin/videos?q=lesson", nil, map[string]string{"HX-Request": "true", "HX-Target": "results"})
+	if resp.StatusCode != 200 || strings.Contains(page, "<html") || !strings.Contains(page, "Lesson one") {
+		t.Fatal("htmx partial")
+	}
+	_, page = b.get("/admin/videos/" + v.ID)
+	if !strings.Contains(page, "not a readable media file (test)") || !strings.Contains(page, "/retry") {
+		t.Fatal("detail page lacks failure reason or retry")
+	}
+	r, _ = b.post("/admin/videos/"+v.ID+"/retry", nil)
+	if got, _ := e.videos.GetAny(ctx, v.ID); got.Status != "uploaded" || !strings.Contains(r.Header.Get("Location"), "ok.retried") {
+		t.Fatalf("retry: %s %s", got.Status, r.Header.Get("Location"))
+	}
+	r, _ = b.do(http.MethodPost, "/admin/videos/"+v.ID+"/delete", url.Values{"_csrf": {formCSRF(page)}}, map[string]string{"HX-Request": "true"})
+	if r.Header.Get("HX-Redirect") == "" {
+		t.Fatal("htmx delete should answer with HX-Redirect")
+	}
+	if got, _ := e.videos.GetAny(ctx, v.ID); got.DeletedAt == nil {
+		t.Fatal("not deleted")
+	}
+
+	// Upload: JSON endpoint creates the video and a per-video token.
+	_, page = b.get("/admin/upload")
+	resp, body := b.do(http.MethodPost, "/admin/upload/create", url.Values{"tenant_id": {tid}, "title": {"Up"}, "size": {"1000"}},
+		map[string]string{"X-CSRF-Token": formCSRF(strings.Replace(page, `name="csrf-token" content="`, `name="_csrf" value="`, 1))})
+	if resp.StatusCode != http.StatusCreated || !strings.Contains(body, `"upload_token":"mut.`) || !strings.Contains(body, `"upload_url":"/v1/uploads/"`) {
+		t.Fatalf("upload create: %d %s", resp.StatusCode, body)
+	}
+
+	// Webhooks: resend creates a new delivery with the same event id and enqueues it.
+	sealed, _ := e.sealer.Seal("whsec_x", tid)
+	ep, _ := e.q.CreateWebhookEndpoint(ctx, db.CreateWebhookEndpointParams{TenantID: tid, Url: "https://myrobo.uz/hook", SecretEnc: sealed, Events: []string{"video.ready"}})
+	d, _ := e.q.CreateWebhookDelivery(ctx, db.CreateWebhookDeliveryParams{EndpointID: ep.ID, TenantID: tid, EventID: "11111111-1111-4111-8111-111111111111", EventType: "video.ready", Payload: []byte(`{}`)})
+	if _, page = b.get("/admin/webhooks/" + ep.ID); !strings.Contains(page, "video.ready") {
+		t.Fatal("deliveries page")
+	}
+	b.post("/admin/webhooks/deliveries/"+d.ID+"/resend", nil)
+	ds, _ := e.q.AdminListDeliveries(ctx, db.AdminListDeliveriesParams{EndpointID: ep.ID, Lim: 10})
+	if len(ds) != 2 || ds[0].EventID != d.EventID || ds[0].ID == d.ID {
+		t.Fatalf("resend: %+v", ds)
+	}
+
+	// Every page renders.
+	for _, p := range []string{"/admin/", "/admin/tenants", "/admin/apikeys", "/admin/videos", "/admin/upload", "/admin/webhooks", "/admin/audit", "/admin/account"} {
+		if r, _ := b.get(p); r.StatusCode != 200 {
+			t.Errorf("%s: %d", p, r.StatusCode)
+		}
+	}
+	// Audit log has every action, filterable.
+	acts := e.auditActions()
+	for _, want := range []string{"tenant.create", "tenant.update", "tenant.logo.set", "tenant.logo.clear", "apikey.create", "apikey.revoke",
+		"video.retry", "video.delete", "video.upload.create", "webhook.resend"} {
+		if !contains(acts, want) {
+			t.Errorf("audit missing %s", want)
+		}
+	}
+	_, page = b.get("/admin/audit?action=apikey.revoke")
+	rowAction := func(a string) bool {
+		return regexp.MustCompile(`class="badge[^"]*">` + regexp.QuoteMeta(a) + `</span>`).MatchString(page)
+	}
+	if !rowAction("apikey.revoke") || rowAction("tenant.create") {
+		t.Fatal("audit filter")
+	}
+	// English UI.
+	b.do(http.MethodGet, "/admin/lang?l=en", nil, nil)
+	if _, page = b.get("/admin/"); !strings.Contains(page, "Overview") {
+		t.Fatal("language switch")
+	}
+}
+
+func mustOpen(t *testing.T, path string) io.Reader {
+	b, err := io.ReadAll(must(t, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.NewReader(b)
+}
+
+func itoa(i int) string { return strconv.Itoa(i) }
+
+func must(t *testing.T, path string) io.Reader {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	return f
+}
