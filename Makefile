@@ -98,5 +98,6 @@ deploy/.env:
 	  echo "PUBLIC_BASE_URL=http://localhost:8000"; \
 	  echo "HTTP_PORT=8000"; \
 	  echo "GRAFANA_ADMIN_PASSWORD=$$(openssl rand -hex 12)"; \
+	  echo "RESTIC_PASSWORD=$$(openssl rand -hex 24)"; \
 	} > $@
 	@echo "generated $@"

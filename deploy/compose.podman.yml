@@ -9,3 +9,5 @@ services:
   media-init: {oom_score_adj: 500}
   worker: {oom_score_adj: 500}
   nginx: {oom_score_adj: 500}
+  pg-backup: {oom_score_adj: 500}
+  media-backup: {oom_score_adj: 500}
