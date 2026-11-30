@@ -7,10 +7,13 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"media-service/internal/auth"
 	"media-service/internal/config"
+	"media-service/internal/db"
 	"media-service/internal/video"
+	"media-service/internal/webhook"
 )
 
 // Deps are the dependencies of the API router.
@@ -23,6 +26,10 @@ type Deps struct {
 	Signer  *auth.Signer
 	Links   *auth.SecureLinker
 	Uploads UploadDirProvider
+	// Webhooks (optional in tests without webhook routes).
+	Pool     *pgxpool.Pool
+	Sealer   *webhook.Sealer
+	Webhooks *webhook.Publisher
 }
 
 type server struct {
@@ -32,6 +39,11 @@ type server struct {
 	apiKeys APIKeyAuthenticator
 	signer  *auth.Signer
 	links   *auth.SecureLinker
+
+	pool     *pgxpool.Pool
+	q        *db.Queries
+	sealer   *webhook.Sealer
+	webhooks *webhook.Publisher
 }
 
 // NewRouter builds the API HTTP handler.
@@ -49,7 +61,11 @@ func NewRouter(d Deps) (http.Handler, error) {
 		return r, nil
 	}
 
-	s := &server{cfg: d.Config, log: d.Log, videos: d.Videos, apiKeys: d.APIKeys, signer: d.Signer, links: d.Links}
+	s := &server{cfg: d.Config, log: d.Log, videos: d.Videos, apiKeys: d.APIKeys, signer: d.Signer, links: d.Links,
+		pool: d.Pool, sealer: d.Sealer, webhooks: d.Webhooks}
+	if d.Pool != nil {
+		s.q = db.New(d.Pool)
+	}
 	uploads, err := s.newUploadHandler(d.Uploads)
 	if err != nil {
 		return nil, fmt.Errorf("upload handler: %w", err)
@@ -65,6 +81,13 @@ func NewRouter(d Deps) (http.Handler, error) {
 		r.Get("/videos/{id}", s.getVideo)
 		r.Delete("/videos/{id}", s.deleteVideo)
 		r.Post("/videos/{id}/playback-token", s.createPlaybackToken)
+		if s.webhooks != nil {
+			r.Post("/webhooks", s.createWebhook)
+			r.Get("/webhooks", s.listWebhooks)
+			r.Delete("/webhooks/{id}", s.deleteWebhook)
+			r.Get("/webhooks/{id}/deliveries", s.listDeliveries)
+			r.Post("/webhooks/{id}/test", s.testWebhook)
+		}
 	})
 	return r, nil
 }

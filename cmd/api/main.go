@@ -20,6 +20,7 @@ import (
 	"media-service/internal/queue"
 	"media-service/internal/storage"
 	"media-service/internal/video"
+	"media-service/internal/webhook"
 )
 
 func main() {
@@ -54,16 +55,24 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	videos := video.NewService(pool, jobs, nil, cfg.MaxUploadBytes)
+	sealer, err := webhook.NewSealer(cfg.WebhookKey)
+	if err != nil {
+		return err
+	}
+	publisher := &webhook.Publisher{Queue: jobs, MaxAttempts: cfg.WebhookMaxAttempts}
+	videos := video.NewService(pool, jobs, publisher, cfg.MaxUploadBytes)
 	handler, err := httpapi.NewRouter(httpapi.Deps{
-		Config:  cfg,
-		Log:     log,
-		DB:      pool,
-		Videos:  videos,
-		APIKeys: auth.NewAPIKeyAuthenticator(db.New(pool)),
-		Signer:  auth.NewSigner(cfg.TokenSecret),
-		Links:   auth.NewSecureLinker(cfg.SecureLinkSecret),
-		Uploads: store,
+		Config:   cfg,
+		Log:      log,
+		DB:       pool,
+		Videos:   videos,
+		APIKeys:  auth.NewAPIKeyAuthenticator(db.New(pool)),
+		Signer:   auth.NewSigner(cfg.TokenSecret),
+		Links:    auth.NewSecureLinker(cfg.SecureLinkSecret),
+		Uploads:  store,
+		Pool:     pool,
+		Sealer:   sealer,
+		Webhooks: publisher,
 	})
 	if err != nil {
 		return err

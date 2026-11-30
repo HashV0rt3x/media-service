@@ -318,3 +318,26 @@ mobile-safari-iphone15  ok  t=2.2 hls.js levels=[360,720,1080] wm moved  evil bl
 
 Phase 5 criteria: expired/modified token → 403 ✔; embed blocked on non-allowed site ✔ (5
 browsers); plays on phone and desktop browsers ✔ (emulated; physical devices under Needs Jaloliddin).
+
+---
+
+## Phase 6 — Webhooks
+
+### Plan
+- `internal/webhook`: per-endpoint secret (`whsec_…`, shown once, stored AES-256-GCM encrypted
+  with `WEBHOOK_ENCRYPTION_KEY`), `Publisher` implementing `video.Events` (delivery rows + River
+  jobs in the same transaction as the state change), `Sender` River worker.
+- Signature: `X-Signature: sha256=<hex HMAC-SHA256(secret, "<X-Webhook-Timestamp>.<body>")>`,
+  plus `X-Webhook-ID` (event id, for dedupe), `X-Webhook-Event`, `X-Webhook-Delivery`.
+- Retries: exponential `WEBHOOK_RETRY_BASE`×2^(n-1) ±20 % jitter, capped at 6 h,
+  `WEBHOOK_MAX_ATTEMPTS` (15 ≈ 2 days); every attempt recorded on `webhook_deliveries`.
+- SSRF protection: https only, no redirects, no proxies, dialer refuses private/loopback/
+  link-local/CGNAT/multicast addresses (unless `WEBHOOK_ALLOW_PRIVATE=true`, dev only).
+- API: `POST/GET /v1/webhooks`, `DELETE /v1/webhooks/{id}`, `GET /v1/webhooks/{id}/deliveries`,
+  `POST /v1/webhooks/{id}/test`. Events: `video.ready`, `video.partial_ready`, `video.failed`,
+  `video.deleted` (+ `webhook.test`).
+- `docs/webhooks.md` with verification snippets (Go, Python, Node, PHP);
+  `examples/webhook-receiver` (Go) used for the end-to-end check.
+
+### Done when
+- A test receiver verifies the signature; if it is down, the message still arrives later.

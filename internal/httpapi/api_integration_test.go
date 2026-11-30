@@ -25,6 +25,7 @@ import (
 	"media-service/internal/storage"
 	"media-service/internal/tusclient"
 	"media-service/internal/video"
+	"media-service/internal/webhook"
 )
 
 type env struct {
@@ -60,15 +61,20 @@ func newEnv(t *testing.T) *env {
 		PlaybackMaxTTL: 2 * time.Hour,
 		TokenSecret:    strings.Repeat("t", 32),
 	}
+	sealer, _ := webhook.NewSealer(bytes.Repeat([]byte{3}, 32))
+	pub := &webhook.Publisher{Queue: jobs, MaxAttempts: 5}
 	h, err = httpapi.NewRouter(httpapi.Deps{
-		Config:  cfg,
-		Log:     log,
-		DB:      pool,
-		Videos:  video.NewService(pool, jobs, nil, cfg.MaxUploadBytes),
-		APIKeys: auth.NewAPIKeyAuthenticator(e.q),
-		Signer:  auth.NewSigner(cfg.TokenSecret),
-		Links:   auth.NewSecureLinker(strings.Repeat("s", 32)),
-		Uploads: store,
+		Config:   cfg,
+		Log:      log,
+		DB:       pool,
+		Videos:   video.NewService(pool, jobs, pub, cfg.MaxUploadBytes),
+		APIKeys:  auth.NewAPIKeyAuthenticator(e.q),
+		Signer:   auth.NewSigner(cfg.TokenSecret),
+		Links:    auth.NewSecureLinker(strings.Repeat("s", 32)),
+		Uploads:  store,
+		Pool:     pool,
+		Sealer:   sealer,
+		Webhooks: pub,
 	})
 	if err != nil {
 		t.Fatal(err)
