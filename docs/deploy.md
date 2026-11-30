@@ -61,6 +61,17 @@ docker exec -it $(docker ps -qf name=media_api) mediactl tenant create --name My
 docker exec -it $(docker ps -qf name=media_api) mediactl apikey create --tenant <id> --name myrobo-backend
 ```
 
+## Admin UI (/admin)
+
+```sh
+read -rs PW; echo "$PW" | docker exec -i $(docker ps -qf name=media_api) mediactl admin create --email ops@<domain> --name Ops
+```
+
+Sign in at `https://media.<domain>/admin/login`; the stack sets `ADMIN_REQUIRE_2FA=true`, so the
+first page is the 2FA enrolment. Recovery: `mediactl admin unlock|reset-2fa|set-password --email …`.
+The admin UI needs HTTPS (its cookies are `Secure`/`__Host-`). Recommended: allow `/admin` only
+from the office/VPN at the TLS proxy (or an nginx `allow`/`deny` block in `media-locations.inc`).
+
 ## Resource limits (per replica)
 
 | service | replicas | CPU limit | memory limit |

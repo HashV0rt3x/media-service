@@ -20,6 +20,10 @@ curl -H "Authorization: Bearer $MEDIA_API_KEY" localhost:8000/v1/videos
 curl -X POST -H "Authorization: Bearer $MEDIA_API_KEY" localhost:8000/v1/videos/<id>/playback-token
 ```
 
+Admin UI: `echo '<password>' | docker compose -f deploy/docker-compose.yml exec -T api mediactl admin create --email you@example.uz`,
+then http://localhost:8000/admin (Chrome/Firefox) or, after `make dev-tls`, https://localhost:8443/admin
+(any browser). Screenshots: `docs/admin-screenshots/`.
+
 With podman use `make DOCKER=podman …`. Observability: `make obs-up` → Grafana on
 http://localhost:3000 (password in `deploy/.env`).
 

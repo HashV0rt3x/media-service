@@ -9,3 +9,4 @@ __pycache__/
 /deploy/backups/
 /deploy/backups-restore-drill/
 /deploy/loadtest/summary.json
+/deploy/certs/
