@@ -1,0 +1,141 @@
+// Package queue is the Postgres-backed job queue (River). Producers enqueue inside their own
+// pgx transaction so a job exists if and only if the triggering change was committed.
+package queue
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+)
+
+// Queue names.
+const (
+	QueueTranscode = "transcode"
+	QueueWebhooks  = "webhooks"
+	QueueDefault   = river.QueueDefault
+)
+
+// TranscodeArgs transcodes an uploaded video into HLS.
+type TranscodeArgs struct {
+	VideoID string `json:"video_id"`
+}
+
+func (TranscodeArgs) Kind() string { return "transcode" }
+
+// InsertOpts: a video is transcoded by at most one job at a time; up to 5 attempts.
+func (TranscodeArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{
+		Queue:       QueueTranscode,
+		MaxAttempts: 5,
+		UniqueOpts:  river.UniqueOpts{ByArgs: true},
+	}
+}
+
+// PurgeArgs removes all stored media of a deleted video.
+type PurgeArgs struct {
+	VideoID string `json:"video_id"`
+}
+
+func (PurgeArgs) Kind() string { return "purge_video" }
+
+func (PurgeArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 10, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+}
+
+// WebhookArgs delivers one webhook delivery row.
+type WebhookArgs struct {
+	DeliveryID string `json:"delivery_id"`
+}
+
+func (WebhookArgs) Kind() string { return "webhook_delivery" }
+
+// Queue is what producers need from the job queue.
+type Queue interface {
+	EnqueueTranscode(ctx context.Context, tx pgx.Tx, videoID string) error
+	EnqueuePurge(ctx context.Context, tx pgx.Tx, videoID string) error
+	EnqueueWebhook(ctx context.Context, tx pgx.Tx, deliveryID string, maxAttempts int) error
+}
+
+// River implements Queue with a River client.
+type River struct {
+	Client *river.Client[pgx.Tx]
+}
+
+var _ Queue = (*River)(nil)
+
+// NewInsertOnly returns a client that can only insert jobs (used by the API).
+func NewInsertOnly(pool *pgxpool.Pool, log *slog.Logger) (*River, error) {
+	c, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Logger: log})
+	if err != nil {
+		return nil, fmt.Errorf("river client: %w", err)
+	}
+	return &River{Client: c}, nil
+}
+
+// WorkerConfig configures a job-working client.
+type WorkerConfig struct {
+	TranscodeWorkers     int
+	WebhookWorkers       int
+	DefaultWorkers       int
+	JobTimeout           time.Duration
+	RescueStuckJobsAfter time.Duration
+	ErrorHandler         river.ErrorHandler
+	PeriodicJobs         []*river.PeriodicJob
+}
+
+// NewWorker returns a client that works jobs with the given workers.
+func NewWorker(pool *pgxpool.Pool, log *slog.Logger, workers *river.Workers, wc WorkerConfig) (*River, error) {
+	if wc.DefaultWorkers < 1 {
+		wc.DefaultWorkers = 2
+	}
+	c, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
+		Logger: log,
+		Queues: map[string]river.QueueConfig{
+			QueueTranscode: {MaxWorkers: wc.TranscodeWorkers},
+			QueueWebhooks:  {MaxWorkers: wc.WebhookWorkers},
+			QueueDefault:   {MaxWorkers: wc.DefaultWorkers},
+		},
+		Workers:              workers,
+		JobTimeout:           wc.JobTimeout,
+		RescueStuckJobsAfter: wc.RescueStuckJobsAfter,
+		ErrorHandler:         wc.ErrorHandler,
+		PeriodicJobs:         wc.PeriodicJobs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("river worker client: %w", err)
+	}
+	return &River{Client: c}, nil
+}
+
+// EnqueueTranscode implements Queue.
+func (r *River) EnqueueTranscode(ctx context.Context, tx pgx.Tx, videoID string) error {
+	if _, err := r.Client.InsertTx(ctx, tx, TranscodeArgs{VideoID: videoID}, nil); err != nil {
+		return fmt.Errorf("insert transcode job: %w", err)
+	}
+	return nil
+}
+
+// EnqueuePurge implements Queue.
+func (r *River) EnqueuePurge(ctx context.Context, tx pgx.Tx, videoID string) error {
+	if _, err := r.Client.InsertTx(ctx, tx, PurgeArgs{VideoID: videoID}, nil); err != nil {
+		return fmt.Errorf("insert purge job: %w", err)
+	}
+	return nil
+}
+
+// EnqueueWebhook implements Queue.
+func (r *River) EnqueueWebhook(ctx context.Context, tx pgx.Tx, deliveryID string, maxAttempts int) error {
+	_, err := r.Client.InsertTx(ctx, tx, WebhookArgs{DeliveryID: deliveryID}, &river.InsertOpts{
+		Queue: QueueWebhooks, MaxAttempts: maxAttempts,
+	})
+	if err != nil {
+		return fmt.Errorf("insert webhook job: %w", err)
+	}
+	return nil
+}
