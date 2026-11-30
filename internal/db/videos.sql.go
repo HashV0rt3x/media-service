@@ -186,6 +186,52 @@ func (q *Queries) ListStaleUploads(ctx context.Context, olderThan time.Time) ([]
 	return items, nil
 }
 
+const listStuckUploads = `-- name: ListStuckUploads :many
+SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at FROM videos
+WHERE status = 'uploading' AND deleted_at IS NULL AND updated_at < $1
+ORDER BY updated_at
+LIMIT 100
+`
+
+// Uploads still marked uploading although nothing happened for a while (finish hook may have failed).
+func (q *Queries) ListStuckUploads(ctx context.Context, olderThan time.Time) ([]Video, error) {
+	rows, err := q.db.Query(ctx, listStuckUploads, olderThan)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Video
+	for rows.Next() {
+		var i Video
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Title,
+			&i.Status,
+			&i.Partial,
+			&i.FailureReason,
+			&i.UploadSizeBytes,
+			&i.SourceSizeBytes,
+			&i.DurationSeconds,
+			&i.Width,
+			&i.Height,
+			&i.SourceMetadata,
+			&i.HasPoster,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ReadyAt,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantVideos = `-- name: ListTenantVideos :many
 SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at FROM videos
 WHERE tenant_id = $1 AND deleted_at IS NULL

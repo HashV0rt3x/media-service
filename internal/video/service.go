@@ -370,3 +370,23 @@ func (s *Service) transitionTx(ctx context.Context, tx pgx.Tx, v db.Video, to St
 	}
 	return nv, nil
 }
+
+// FinishRendition records a rendition's actual output.
+func (s *Service) FinishRendition(ctx context.Context, p db.FinishRenditionParams) error {
+	return s.q.FinishRendition(ctx, p)
+}
+
+// StuckUploads lists videos left in uploading since before olderThan.
+func (s *Service) StuckUploads(ctx context.Context, olderThan time.Time) ([]db.Video, error) {
+	return s.q.ListStuckUploads(ctx, olderThan)
+}
+
+// StaleUploads lists videos still created/uploading that were created before olderThan.
+func (s *Service) StaleUploads(ctx context.Context, olderThan time.Time) ([]db.Video, error) {
+	return s.q.ListStaleUploads(ctx, olderThan)
+}
+
+// Tenant returns a tenant row.
+func (s *Service) Tenant(ctx context.Context, id string) (db.Tenant, error) {
+	return s.q.GetTenant(ctx, id)
+}

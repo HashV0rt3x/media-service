@@ -9,6 +9,32 @@ import (
 	"context"
 )
 
+const finishRendition = `-- name: FinishRendition :exec
+UPDATE renditions
+SET status = 'ready', bitrate_bps = $1, codecs = $2, size_bytes = $3,
+    error = NULL, updated_at = now()
+WHERE video_id = $4 AND name = $5
+`
+
+type FinishRenditionParams struct {
+	BitrateBps int32
+	Codecs     string
+	SizeBytes  *int64
+	VideoID    string
+	Name       string
+}
+
+func (q *Queries) FinishRendition(ctx context.Context, arg FinishRenditionParams) error {
+	_, err := q.db.Exec(ctx, finishRendition,
+		arg.BitrateBps,
+		arg.Codecs,
+		arg.SizeBytes,
+		arg.VideoID,
+		arg.Name,
+	)
+	return err
+}
+
 const listRenditions = `-- name: ListRenditions :many
 SELECT id, video_id, name, width, height, bitrate_bps, codecs, status, size_bytes, error, created_at, updated_at FROM renditions WHERE video_id = $1 ORDER BY height, width
 `

@@ -57,3 +57,10 @@ LIMIT 100;
 
 -- name: SetVideoUploadSize :exec
 UPDATE videos SET upload_size_bytes = @upload_size_bytes, updated_at = now() WHERE id = @id;
+
+-- name: ListStuckUploads :many
+-- Uploads still marked uploading although nothing happened for a while (finish hook may have failed).
+SELECT * FROM videos
+WHERE status = 'uploading' AND deleted_at IS NULL AND updated_at < @older_than
+ORDER BY updated_at
+LIMIT 100;

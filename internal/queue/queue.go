@@ -139,3 +139,12 @@ func (r *River) EnqueueWebhook(ctx context.Context, tx pgx.Tx, deliveryID string
 	}
 	return nil
 }
+
+// MaintenanceArgs runs periodic housekeeping (stuck/stale uploads).
+type MaintenanceArgs struct{}
+
+func (MaintenanceArgs) Kind() string { return "maintenance" }
+
+func (MaintenanceArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByPeriod: 5 * time.Minute}}
+}

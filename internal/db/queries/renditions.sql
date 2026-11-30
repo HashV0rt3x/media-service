@@ -13,3 +13,9 @@ WHERE video_id = @video_id AND name = @name;
 
 -- name: ListRenditions :many
 SELECT * FROM renditions WHERE video_id = @video_id ORDER BY height, width;
+
+-- name: FinishRendition :exec
+UPDATE renditions
+SET status = 'ready', bitrate_bps = @bitrate_bps, codecs = @codecs, size_bytes = @size_bytes,
+    error = NULL, updated_at = now()
+WHERE video_id = @video_id AND name = @name;
