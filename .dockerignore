@@ -5,3 +5,9 @@ docs
 testdata
 examples
 *.md
+deploy/backups
+deploy/backups-restore-drill
+deploy/certs
+e2e
+tmp
+*.tar

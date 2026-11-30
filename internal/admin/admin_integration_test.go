@@ -392,6 +392,9 @@ func TestTwoFactor(t *testing.T) {
 		t.Fatalf("pending session reached overview: %d", r.StatusCode)
 	}
 	_, totpPage := b2.get("/admin/login/totp")
+	if strings.Contains(totpPage, "/admin/logout") || strings.Contains(totpPage, "ops@example.uz") || strings.Contains(totpPage, `class="nav"`) {
+		t.Fatal("MFA-pending page shows navigation or account data")
+	}
 	tok := formCSRF(totpPage)
 	if r, _ := b2.do(http.MethodPost, "/admin/login/totp", url.Values{"_csrf": {tok}, "code": {"123456"}}, nil); r.StatusCode != 401 {
 		t.Fatalf("wrong code: %d", r.StatusCode)

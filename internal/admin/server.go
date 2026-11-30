@@ -223,8 +223,10 @@ type pageData struct {
 func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
 	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version}
 	if sess, ok := sessionFrom(r.Context()); ok {
-		pd.Admin = &sess.Admin
 		pd.CSRF = sess.CSRFToken
+		if !sess.MFAPending { // a password-only session must not see navigation or account data
+			pd.Admin = &sess.Admin
+		}
 	}
 	if m := r.URL.Query().Get("msg"); flashKeys[m] {
 		pd.Msg = m

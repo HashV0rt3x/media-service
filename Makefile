@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 GO        ?= go
 DOCKER    ?= docker
-COMPOSE_FILES := -f deploy/docker-compose.yml $(if $(filter podman,$(DOCKER)),-f deploy/compose.podman.yml)
+COMPOSE_FILES := -f deploy/docker-compose.yml $(if $(filter podman,$(DOCKER)),-f deploy/compose.podman.yml) $(if $(wildcard deploy/certs/tls.crt),-f deploy/compose.tls.yml)
 COMPOSE   ?= $(DOCKER) compose $(COMPOSE_FILES) --env-file deploy/.env
 GOLANGCI  ?= golangci-lint
 SQLC      ?= sqlc
@@ -102,6 +102,13 @@ image: ## Build api and worker images for the local arch
 image-multiarch: ## Build multi-arch images with buildx (amd64 + arm64)
 	docker buildx build --platform $(PLATFORMS) -f deploy/Dockerfile --target api -t $(IMAGE)-api:$(TAG) .
 	docker buildx build --platform $(PLATFORMS) -f deploy/Dockerfile --target worker -t $(IMAGE)-worker:$(TAG) .
+
+.PHONY: dev-tls
+dev-tls: ## Self-signed certificate for https://localhost:8443 (enables deploy/compose.tls.yml)
+	mkdir -p deploy/certs
+	openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=localhost" \
+	  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -keyout deploy/certs/tls.key -out deploy/certs/tls.crt
+	chmod 0644 deploy/certs/tls.key
 
 .PHONY: dev-env
 dev-env: deploy/.env ## Generate deploy/.env with random dev secrets (once)

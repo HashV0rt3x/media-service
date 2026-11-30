@@ -1,0 +1,60 @@
+# Shared by the HTTP server (default.conf) and the optional TLS server (tls.conf, dev/prod
+# overlay). Rendered from a template, so ${SECURE_LINK_SECRET} is substituted here too.
+# Resumable uploads stream large bodies straight through to the API.
+client_max_body_size 0;
+
+# Metrics are scraped on the internal network, never exposed publicly.
+location = /metrics { return 404; }
+
+# ---- HLS delivery: files straight from disk, signature checked by secure_link ----------
+# /hls/<token>/<expires>/<videoID>/<file>
+# token = base64url(md5("<expires>:<videoID>:<secret>")) — see internal/auth/securelink.go.
+# The token is in the PATH, so relative URIs inside playlists inherit it.
+# Only known file names are accepted (no traversal, no access to uploads/).
+location ~ "^/hls/(?<hls_token>[A-Za-z0-9_-]{22})/(?<hls_expires>[0-9]{10,12})/(?<hls_video>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/(?<hls_file>master\.m3u8|poster\.jpg|(?:360p|720p|1080p)/(?:index\.m3u8|init\.mp4|seg_[0-9]{5}\.m4s))$" {
+    access_log /dev/stdout hls_json;
+    secure_link $hls_token,$hls_expires;
+    secure_link_md5 "$hls_expires:$hls_video:${SECURE_LINK_SECRET}";
+
+    # "" = bad/tampered signature, "0" = expired. Both are 403.
+    if ($secure_link = "") { return 403; }
+    if ($secure_link = "0") { return 403; }
+
+    alias /data/media/videos/$hls_video/$hls_file;
+
+    types {
+        application/vnd.apple.mpegurl m3u8;
+        video/iso.segment             m4s;
+        video/mp4                     mp4;
+        image/jpeg                    jpg;
+    }
+    default_type application/octet-stream;
+
+    add_header Cache-Control $hls_cache_control;  # success only; errors are not cached
+    add_header Access-Control-Allow-Origin "*" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+
+    sendfile on;
+    tcp_nopush on;
+    etag on;
+}
+
+# Anything else under /hls/ is malformed.
+location /hls/ { return 404; }
+
+location / {
+    limit_req zone=api_per_ip burst=200 nodelay;
+    proxy_pass http://media_api;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+}

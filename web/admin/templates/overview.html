@@ -39,7 +39,7 @@
   <div class="table-wrap"><table class="table">
     <thead><tr><th>{{t "col.video"}}</th><th>{{t "col.tenant"}}</th><th>{{t "col.reason"}}</th><th>{{t "col.when"}}</th></tr></thead>
     <tbody>
-    {{range .Recent}}<tr><td><a href="/admin/videos/{{.ID}}">{{or .Title .ID}}</a></td><td>{{.TenantName}}</td><td class="reason">{{derefs .FailureReason}}</td><td>{{ts .UpdatedAt}}</td></tr>
+    {{range .Recent}}<tr><td><a href="/admin/videos/{{.ID}}">{{or .Title .ID}}</a></td><td>{{.TenantName}}</td><td class="reason"><div class="clamp" title="{{derefs .FailureReason}}">{{derefs .FailureReason}}</div></td><td>{{ts .UpdatedAt}}</td></tr>
     {{else}}<tr><td colspan="4" class="muted">{{t "ov.no_failures"}}</td></tr>{{end}}
     </tbody>
   </table></div>

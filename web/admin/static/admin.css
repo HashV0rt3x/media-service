@@ -46,7 +46,8 @@ code, .mono { font-family: var(--mono); font-size: .9em; }
 .table td.num, .table th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .table tr.deleted td { opacity: .6; } .table tr.sub td { border-bottom: 0; padding-top: 0; }
 .table tr.failed-row td { background: color-mix(in srgb, var(--danger) 6%, transparent); }
-.reason { color: var(--danger); white-space: pre-wrap; word-break: break-word; }
+.reason { color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .details { max-width: 28rem; word-break: break-all; }
 
 .badge { display: inline-block; padding: .05rem .5rem; border-radius: 999px; font-size: .78rem; font-weight: 600;
@@ -122,4 +123,7 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible, .dropzone:focus-v
   h1 { font-size: 1.25rem; }
   .stat-value { font-size: 1.35rem; }
   .account { display: none; }
+  /* Tables keep a readable width and scroll inside their card instead of squeezing columns. */
+  .table-wrap .table { min-width: 640px; }
+  .table th, .table td { padding: .45rem .5rem; }
 }

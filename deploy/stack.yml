@@ -74,6 +74,9 @@ services:
       <<: *app-env
       HTTP_ADDR: ":8080"
       TRUST_PROXY_HEADERS: "true"
+      ADMIN_REQUIRE_2FA: "true"   # admins must enrol TOTP before using /admin
+      ADMIN_SESSION_IDLE: 30m
+      GRAFANA_URL: ${GRAFANA_URL:-}
     secrets: *media-secrets
     volumes:
       - type: bind

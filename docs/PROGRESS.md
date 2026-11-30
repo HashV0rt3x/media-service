@@ -5,7 +5,7 @@
 
 ## Status
 
-- **Current phase:** 10 — Admin dashboard (branch `feat/admin-ui`)
+- **Current phase:** 10 finished (admin dashboard, branch `feat/admin-ui`). Next roadmap step (11) is the pilot decision — no code.
 - **Branch:** `feat/admin-ui` (from `feat/roadmap`; `main` holds only docs/ARCHITECTURE.md + ROADMAP)
 
 | Phase | Title | Status |
@@ -20,7 +20,7 @@
 | 7 | MyRobo integration (examples only) | done (demo course; real course needs MyRobo) |
 | 8 | Observability & pilot metrics | done |
 | 9 | Hardening | done (Swarm deploy untested on a real cluster) |
-| 10 | Admin dashboard | in progress |
+| 10 | Admin dashboard | done |
 
 ## Environment (Phase 0)
 
@@ -64,6 +64,10 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
    never deployed (no Swarm here). Needed: registry path (`REGISTRY`), public domain + TLS for
    `PUBLIC_BASE_URL`, node labels, `/srv/media` disk, Swarm secrets (docs/deploy.md), then a
    test deploy on the MyRobo ARM64 nodes.
+10. **Admin accounts** — create the real operators with `mediactl admin create` (only
+    `ops@media.local` exists in dev). Decide whether `/admin` is reachable only from an office/VPN
+    IP range (recommended; do it at the TLS proxy). A QR code for 2FA enrolment was skipped (would
+    need a new dependency) — say if you want it.
 9. **Off-host backups** — set `RESTIC_REPOSITORY` to an SFTP/S3 target and copy `pg/` dumps
    off the server; decide the retention you need.
 
@@ -644,3 +648,64 @@ off-host backup target.
 ### Done when
 - Every page works end to end against the dev stack, all security tests pass, screenshots of each
   page are in `docs/admin-screenshots/`.
+
+### Evidence
+Tests (`make DOCKER=podman test-integration`: all 12 packages ok; `make lint` 0 issues;
+`govulncheck` none; Trivy HIGH/CRITICAL 0 for api/nginx images after the change):
+- `TestPasswordHashing` (argon2id PHC, wrong/malformed/oversized-params hashes, policy),
+  `TestTOTP` (RFC 6238 vectors, ±1 step, too old, provisioning URI), `TestI18nComplete` (uz/en
+  parity, every template key exists), `TestTemplatesParse`, `TestSafeNext` (open-redirect cases).
+- `TestLoginLogoutAndHeaders`: anonymous → login redirect; strict CSP (no `unsafe-*`), `DENY`
+  framing, no inline script/handlers/style attributes; login without CSRF 403; wrong password and
+  unknown account both 401; cookie `__Host-ms_admin` HttpOnly+Secure+SameSite=Strict+Path=/; raw
+  token not in DB; logout invalidates a replayed cookie; audit with IP.
+- `TestLockout` (5 failures from 5 IPs → locked; correct password refused with the same message;
+  `account.locked` audited; unlocked after the duration), `TestLoginRateLimitPerIP` (10 then 429 +
+  Retry-After, other IP unaffected).
+- `TestTwoFactor`: enrolment (wrong code refused, secret sealed), password-only session can't reach
+  pages and sees no navigation, wrong code 401, correct code → full session, **replayed code
+  rejected** (`login.totp_replay`), pending session expires after 5 min, disabling needs password+code.
+- `TestRequire2FAConfig`, `TestSessionExpiry` (idle 30 min → `session_expired`, row deleted;
+  absolute lifetime enforced despite activity).
+- `TestAuthorizationOnEveryRoute`: router walk, **54 (route, identity) pairs** — anonymous and
+  MFA-pending get login redirect (GET) or 403 (POST) on every non-public route.
+- `TestCSRFOnEveryStateChangingRoute`: every POST route × {no token, wrong token, right token with
+  `Sec-Fetch-Site: cross-site`, right token with foreign `Origin`} → 403; header token accepted.
+- `TestPagesEndToEnd`: tenant create/update/invalid domain/logo set+preview+clear, API key shown
+  once and authenticates, revoke disables it, video filters + htmx partial, failed video retried
+  to `uploaded`, htmx delete → `HX-Redirect`, upload token JSON, webhook resend (same event id, new
+  delivery, job enqueued), every page 200, audit has all actions and filters, English UI.
+- `TestRetryTranscode` (video service) and state-machine tables updated for `failed → uploaded`.
+
+Dev stack, Playwright (`e2e/admin_e2e.py`, one browser per container run):
+```
+chrome (http, full run with screenshots)
+  ok password login, 2FA enrolled, 2FA step shows no navigation, login with password + TOTP
+  ok session cookie flags {httpOnly, secure, sameSite: Strict}
+  ok every page (/admin/tenants, apikeys, videos, webhooks, audit, account), htmx filter, English UI
+  ok upload interrupted after first chunk (progress before drop = 39 %)
+  ok upload resumed after page reload: status "Davom ettirilmoqda…", same video id, completed
+  ok video detail: ready, 2 renditions, job attempts, ffprobe metadata
+  ok player preview plays (t=1.7 s) with watermark admin:ops@media.local
+  ok mobile 390 px: overview, videos, video detail — no horizontal page scroll
+  ok no console errors (after adding an inline favicon; the deliberate aborted chunks excluded)
+webkit, firefox, chrome over https://localhost:8443 (make dev-tls): login + TOTP, cookie flags,
+  video detail, player — all ok, no console errors
+```
+Screenshots: `docs/admin-screenshots/` — 01 login, 02 2FA step, 03 overview, 04 tenants,
+05 tenant, 06 API keys, 07 videos (+07b English), 08 upload done, 09 upload interrupted,
+10 webhooks, 11 webhook deliveries, 12 audit, 13 account, 14 video detail, 15–17 mobile.
+
+Issues found and fixed while doing this:
+- MFA-pending pages showed the navigation and a Logout button (found by the e2e) → only fully
+  authenticated sessions see navigation/account data (test added).
+- Mobile tables squeezed long failure reasons into a 10 000 px page → tables scroll inside cards,
+  reasons clamped to 3 lines.
+- `.dockerignore` didn't exclude `deploy/backups` → 2.7 GB build context containing backup data;
+  now excluded (build context 429 kB).
+- WebKit rejects `Secure`/`__Host-` cookies on `http://localhost` (correct browser behaviour) →
+  optional dev HTTPS listener: nginx locations moved to `media-locations.inc`, `deploy/compose.tls.yml`,
+  `make dev-tls` (self-signed cert); production already requires HTTPS.
+
+Phase 10 criteria: every page works end to end against the dev stack ✔; all security tests pass ✔;
+screenshots of each page in `docs/admin-screenshots/` ✔. Design: ADR 0010.

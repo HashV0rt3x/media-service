@@ -7,6 +7,7 @@
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
 {{if .CSRF}}<meta name="csrf-token" content="{{.CSRF}}">{{end}}
 <title>{{t .Title}} · media-service admin</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/admin/static/admin.css?v={{.Version}}">
 <script src="/admin/static/htmx.min.js?v={{.Version}}" defer></script>
 <script src="/admin/static/admin.js?v={{.Version}}" defer></script>
