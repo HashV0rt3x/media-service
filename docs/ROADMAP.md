@@ -1,0 +1,208 @@
+# media-service — Texnik yo'l xaritasi
+
+Vimeo'ga o'xshash, Go'da yozilgan, o'z serverimizda turadigan video servis.
+Birinchi mijoz (pilot): **MyRobo**. Pilotdan muvaffaqiyatli o'tgach, bozorga chiqamiz.
+
+Har bir bosqich tuzilishi: **Maqsad → Vazifalar → Tayyor mezoni → Claude Code uchun prompt**.
+Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmaydi.
+
+---
+
+## 0-bosqich. Tayyorgarlik
+
+**Maqsad:** ish muhiti va repozitoriy tayyor.
+
+**Vazifalar:**
+- GitHub'da `media-service` repozitoriysini oching.
+- `CLAUDE.md` va `docs/ROADMAP.md` (shu fayl) ni repozitoriyga qo'ying.
+- Kompyuterda: Go (eng so'nggi barqaror versiya), Docker, FFmpeg, `sqlc`, `goose`, `golangci-lint`.
+- `testdata/` uchun 3–4 ta kichik namunaviy video tayyorlang: qisqa 720p, 1080p, vertikal (telefon), buzilgan fayl.
+
+**Tayyor mezoni:** `go version`, `ffmpeg -version`, `docker compose version` ishlaydi; repo GitHub'da.
+
+---
+
+## 1-bosqich. Loyiha skeleti
+
+**Maqsad:** ishga tushadigan, lekin hali video bilan ishlamaydigan api va worker.
+
+**Vazifalar:**
+- Papka tuzilishi (`CLAUDE.md`dagi kabi), `go.mod`.
+- `internal/config` — muhit o'zgaruvchilaridan konfiguratsiya.
+- `log/slog` bilan JSON log, request ID middleware.
+- `/healthz` va `/readyz` (Postgres'ga ulanishni tekshiradi), `/metrics`.
+- `deploy/docker-compose.yml`: Postgres, api, worker, nginx.
+- `Makefile`: `run`, `test`, `lint`, `migrate`, `sqlc`.
+- GitHub Actions: test + lint + multi-arch (amd64/arm64) image build.
+
+**Tayyor mezoni:** `docker compose up` bilan hammasi ko'tariladi, `/readyz` 200 qaytaradi, CI yashil.
+
+**Claude Code prompt:**
+> Read CLAUDE.md and docs/ROADMAP.md. Implement Phase 1 (project skeleton). First show me a plan with the files you will create, then wait for my approval.
+
+---
+
+## 2-bosqich. Ma'lumotlar bazasi va Storage
+
+**Maqsad:** asosiy jadvallar va fayl saqlash qatlami.
+
+**Vazifalar:**
+- goose migratsiyalari: `tenants`, `api_keys`, `videos`, `renditions`, `webhook_endpoints`, `webhook_deliveries`.
+- `videos.status` holatlari: `created → uploading → uploaded → processing → ready | failed`.
+- sqlc so'rovlari.
+- `internal/storage.Storage` interfeysi: `Put`, `Open`, `Delete`, `Exists`, `PathFor` (faqat localfs uchun).
+- `localfs` implementatsiyasi + testlar.
+- `internal/video` servisi: holat o'tishlari faqat shu yerda, noto'g'ri o'tish xato qaytaradi.
+
+**Tayyor mezoni:** migratsiyalar oldinga/orqaga ishlaydi; storage va holat mashinasi testlari o'tadi.
+
+**Claude Code prompt:**
+> Implement Phase 2 from docs/ROADMAP.md. Include table-driven tests for every allowed and forbidden video state transition. Plan first.
+
+---
+
+## 3-bosqich. Tenant, API kalitlar, yuklash
+
+**Maqsad:** mijoz API kaliti bilan video yarata oladi va katta faylni to'xtab-davom etib yuklay oladi.
+
+**Vazifalar:**
+- API kalitlar: yaratishda bir marta ko'rsatiladi, bazada hash holida saqlanadi.
+- Auth middleware (`Authorization: Bearer <api_key>`).
+- `POST /v1/videos` → video yozuvi + yuklash havolasi.
+- tusd v2 ni kutubxona sifatida ulash (`/v1/uploads/`), yuklash tugaganda holat `uploaded` bo'ladi va transkodlash ishi navbatga qo'yiladi.
+- Cheklovlar: maksimal hajm, tenant bo'yicha kvota.
+- `GET /v1/videos/{id}`, `GET /v1/videos`, `DELETE /v1/videos/{id}`.
+
+**Tayyor mezoni:** 1 GB fayl yuklanadi, o'rtada uzilib qayta davom ettiriladi; noto'g'ri kalit bilan 401.
+
+**Claude Code prompt:**
+> Implement Phase 3. Use tusd v2 as a Go library, not as a separate binary. Store API keys hashed and compare in constant time. Plan first.
+
+---
+
+## 4-bosqich. Transkodlash worker
+
+**Maqsad:** yuklangan video HLS formatiga aylanadi.
+
+**Vazifalar:**
+- Postgres asosidagi navbat (River) `internal/queue` interfeysi orqasida.
+- `ffprobe` bilan tekshirish: haqiqiy video ekanligi, davomiyligi, o'lchami. Buzilgan fayl → `failed` va sababi yoziladi.
+- FFmpeg: H.264 + AAC, HLS fMP4 (CMAF), 4 soniyali segmentlar.
+- Sifatlar: 360p, 720p, 1080p (manbadan katta qilinmaydi).
+- **Tez nashr:** avval 360p tayyorlanadi, video ko'rishga ochiladi (`partial=true`), qolganlari keyin master playlist'ga qo'shiladi.
+- Poster (thumbnail) rasmi.
+- Qayta urinish (retry) va timeout; worker to'xtasa ish yo'qolmaydi.
+- `exec.Command` faqat argumentlar ro'yxati bilan, shell orqali emas.
+
+**Tayyor mezoni:** `testdata/`dagi barcha videolar to'g'ri ishlanadi, buzilgani `failed` bo'ladi; worker o'ldirilsa ish qayta bajariladi.
+
+**Claude Code prompt:**
+> Implement Phase 4. Wrap ffmpeg/ffprobe in internal/transcode with argument slices only, never shell strings. Implement fast publish (360p first). Add integration tests using files in testdata/. Plan first.
+
+---
+
+## 5-bosqich. Tarqatish va pleyer
+
+**Maqsad:** video xavfsiz va tez ko'rsatiladi.
+
+**Vazifalar:**
+- nginx HLS fayllarni diskdan to'g'ridan-to'g'ri beradi, `secure_link` bilan imzoni tekshiradi.
+- Token URL **yo'lida** bo'ladi (`/hls/{token}/{expires}/{video_id}/...`), shunda playlist'dagi nisbiy segment havolalari tokenni o'zi meros oladi.
+- `POST /v1/videos/{id}/playback-token` — qisqa muddatli (masalan, bir necha soat) token.
+- `/embed/{video_id}?token=...` — hls.js asosidagi pleyer sahifasi.
+- Domen cheklovi: `Content-Security-Policy: frame-ancestors <tenant domenlari>`.
+- Pleyerda dinamik watermark (ko'ruvchi ID si), vaqti-vaqti bilan joyi o'zgaradi.
+- To'g'ri kesh sarlavhalari: segmentlar uzoq keshlanadi, playlist qisqa.
+
+**Tayyor mezoni:** muddati o'tgan yoki o'zgartirilgan token bilan 403; ruxsat etilmagan saytda embed ochilmaydi; telefon va kompyuter brauzerlarida ishlaydi.
+
+**Claude Code prompt:**
+> Implement Phase 5. Write the nginx config with secure_link where the token is part of the path so relative segment URLs in playlists keep working. Build the embed page with hls.js and a moving viewer-ID watermark. Plan first.
+
+---
+
+## 6-bosqich. Webhook'lar
+
+**Maqsad:** mijoz (MyRobo) video holati haqida avtomatik xabar oladi.
+
+**Vazifalar:**
+- Hodisalar: `video.ready`, `video.partial_ready`, `video.failed`, `video.deleted`.
+- HMAC-SHA256 imzo (`X-Signature` sarlavhasi), tenant uchun alohida maxfiy kalit.
+- Qayta yuborish: eksponensial kechikish bilan, yuborishlar tarixi bazada.
+
+**Tayyor mezoni:** test qabul qiluvchi server imzoni tekshira oladi; u o'chiq bo'lsa ham xabar keyinroq yetib boradi.
+
+**Claude Code prompt:**
+> Implement Phase 6: HMAC-signed outgoing webhooks with retries and delivery history. Add an example verification snippet in docs/. Plan first.
+
+---
+
+## 7-bosqich. MyRobo integratsiyasi
+
+**Maqsad:** MyRobo darslari videolari shu servis orqali ishlaydi.
+
+**Vazifalar (MyRobo tomonida):**
+- MyRobo uchun tenant va API kalit yaratish, domenini ruxsat ro'yxatiga qo'shish.
+- O'qituvchi dars yaratganda: API orqali video yaratish va yuklash.
+- Webhook qabul qilish: video tayyor bo'lganda dars ochiladi.
+- O'quvchi darsni ochganda: shu o'quvchi uchun playback token olish va embed qilish.
+- Mavjud videolarni ko'chirish skripti.
+
+**Tayyor mezoni:** kamida bitta kurs to'liq yangi servisda ishlaydi.
+
+---
+
+## 8-bosqich. Kuzatuv va pilot o'lchovlari
+
+**Maqsad:** "ishlayapti" degan gap raqamlarga asoslanadi.
+
+**Vazifalar:**
+- Worker metrikalari: transkodlash vaqti, xatolar, navbat uzunligi.
+- Pleyerdan QoE ma'lumotlari: boshlanish vaqti, buferlanish ulushi, pleyer xatolari.
+- Grafana dashboard + Loki loglari + Alertmanager ogohlantirishlari.
+- Xarajat hisobi: 1 soat video uchun disk va trafik.
+
+**Tayyor mezoni:** dashboard'da barcha pilot ko'rsatkichlari real vaqtda ko'rinadi.
+
+**Claude Code prompt:**
+> Implement Phase 8: Prometheus metrics for the worker and an endpoint that collects player QoE beacons (startup time, rebuffering ratio, errors). Provide a Grafana dashboard JSON in deploy/. Plan first.
+
+---
+
+## 9-bosqich. Mustahkamlash
+
+**Maqsad:** servis haqiqiy yukka va hujumlarga tayyor.
+
+**Vazifalar:**
+- Rate limiting (API va token so'rovlari).
+- Zaxira: Postgres (avtomatik backup) va media disk, qayta tiklashni amalda sinash.
+- Yuklama testi (k6): bir vaqtda ko'p ko'ruvchi va bir nechta yuklash.
+- Xavfsizlik tekshiruvi: Trivy bilan image skan, `govulncheck`, token va auth testlari.
+- Docker Swarm `stack.yml` (MyRobo infratuzilmasi uchun), resurs cheklovlari.
+
+**Tayyor mezoni:** backup'dan tiklash ishlaydi; yuklama testida xatolar chegarasidan oshmaydi; kritik zaifliklar yo'q.
+
+---
+
+## 10-bosqich. Pilot va bozorga chiqish qarori
+
+**Maqsad:** ma'lumotga asoslangan "chiqamiz / chiqmaymiz" qarori.
+
+**Pilotdan oldin mezonlarni yozib qo'ying (misol, o'zingiz to'g'rilang):**
+- 1 oy davomida yuklash/transkodlash xatolari < 1%
+- O'rtacha boshlanish vaqti < 2 soniya
+- Buferlanish ulushi < 1%
+- Hech qanday ma'lumot yo'qolishi yoki xavfsizlik hodisasi yo'q
+
+**Bozorga chiqishdan keyingi bosqichlar (keyinroq):** tariflar va mahalliy to'lov (Payme, Click, Uzum), web dashboard, avtomatik o'zbekcha subtitr, SeaweedFS'ga o'tish, DRM, TAS-IX'dagi edge serverlar.
+
+---
+
+## Claude Code bilan ishlash bo'yicha maslahatlar
+
+1. Repo ildizida `claude` ni ishga tushiring; u `CLAUDE.md` ni avtomatik o'qiydi.
+2. Har bir bosqichni **reja rejimida (plan mode)** boshlang va rejani o'qib, keyin tasdiqlang.
+3. Bitta sessiya = bitta bosqich. Bosqich tugagach commit qiling va yangi sessiya oching.
+4. Har doim test so'rang va o'zingiz ishga tushirib ko'ring. "Tayyor mezoni"ni Claude emas, siz tekshirasiz.
+5. Xavfsizlikka oid kodni (auth, token, nginx secure_link, ffmpeg chaqiruvlari) qatorma-qator o'zingiz o'qib chiqing.
+6. Muhim qarorlarni `docs/adr/` ga qisqa yozib boring (nega River, nega localfs va hokazo).
