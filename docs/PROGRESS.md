@@ -5,7 +5,7 @@
 
 ## Status
 
-- **Current phase:** 9 — Hardening
+- **Current phase:** all phases 1–9 finished (see "Final summary" at the end)
 - **Branch:** `feat/roadmap` (branched from `main`, which holds only docs/ARCHITECTURE.md + ROADMAP)
 
 | Phase | Title | Status |
@@ -19,7 +19,7 @@
 | 6 | Webhooks | done |
 | 7 | MyRobo integration (examples only) | done (demo course; real course needs MyRobo) |
 | 8 | Observability & pilot metrics | done |
-| 9 | Hardening | in progress |
+| 9 | Hardening | done (Swarm deploy untested on a real cluster) |
 
 ## Environment (Phase 0)
 
@@ -59,6 +59,12 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
    the bot token / SMTP credentials (mounted as a secret file, never committed).
 7. **Grafana access** — dev Grafana binds to 127.0.0.1:3000 with a generated admin password;
    decide who gets access in production (SSO/VPN).
+8. **Production deployment** — `deploy/stack.yml` is validated against the compose spec but was
+   never deployed (no Swarm here). Needed: registry path (`REGISTRY`), public domain + TLS for
+   `PUBLIC_BASE_URL`, node labels, `/srv/media` disk, Swarm secrets (docs/deploy.md), then a
+   test deploy on the MyRobo ARM64 nodes.
+9. **Off-host backups** — set `RESTIC_REPOSITORY` to an SFTP/S3 target and copy `pg/` dumps
+   off the server; decide the retention you need.
 
 ## Decisions log
 
@@ -503,3 +509,107 @@ playback URLs issued for student-7 / student-8
 
 ### Done when
 - Restore from backup works; load test errors stay under the threshold; no critical vulnerabilities.
+
+### Evidence
+Rate limiting / secrets (tests green, lint 0 issues):
+- `TestLimiter` (burst, refill, independence, sweep), `TestLimitByIPMiddleware` (429 +
+  `Retry-After`), `TestRateLimits` (60 rapid calls with one key → 40+ OK then 429; 12 bad keys from
+  one IP → 429 before credential checks), `TestSecretFiles` (`*_FILE`, both-set error, missing file).
+
+Security scan:
+```
+govulncheck ./...                                   -> No vulnerabilities found.
+trivy (HIGH,CRITICAL) media-service-api:dev         -> alpine 0, api 0, mediactl 0
+trivy (HIGH,CRITICAL) media-service-worker:dev      -> alpine 0, worker 0, mediactl 0
+upstream postgres:18-alpine                          -> CRITICAL CVE-2025-68121 (gosu's Go stdlib) + 7 HIGH libxml2
+  -> deploy/postgres (gosu removed, su-exec, libxml2 upgraded) -> 0 HIGH/CRITICAL
+upstream nginx:1.30.8-alpine                          -> 6 HIGH libxml2 -> deploy/nginx (upgraded) -> 0
+```
+Swarm: `deploy/stack.yml` passes `docker compose config` (only "Swarm-only field" warnings).
+
+Backup + restore drill (separate fresh stack `media-restore`, own empty volumes, port 8100):
+```
+pg-backup (ONCE=1)   -> media-20261130T125625Z.dump (archive verified, sha256)
+media-backup (ONCE=1)-> restic snapshot e8f65704 (2.33 GiB), restic check: no errors found
+restore-pg.sh        -> checksum OK; "26 videos, 43 renditions"
+restore-media.sh     -> Restored 410/409 files/dirs (2.331 GiB) in 0:01; 344 files
+                        (= 369 source files − 25 excluded tusd .info files)
+sha256 over all videos/ + tenants/ files: source 97d5561c… == restored 97d5561c…
+DB row counts (tenants, api_keys, videos, renditions, webhook_endpoints, deliveries): identical
+restored stack: same API key lists 25 live videos; playback URL master 200, segment 200;
+make e2e on :8100 -> desktop-chrome ok, mobile-safari-iphone15 ok
+```
+Issues found and fixed during the drill: concurrent `restic init` from two runs corrupted a new
+repo (drill artefact; scripts now trap SIGTERM, one backup service only); restores from a
+read-only repo hung waiting for a lock → `restic --no-lock restore`.
+
+Load test (`make loadtest`, k6 1.8.3, 200 concurrent viewers in real time on the 720p
+rendition + 4 parallel uploaders, 3 min):
+```
+http_req_failed: 0.00% (0 of 12119)   checks: 100% (11520/11520)
+segment_ttfb p95 1.33 ms   segment_download p95 3.02 ms   data received 13 GB (63 MB/s)
+segments served 8844, uploads 60 (all 60 transcoded to ready; avg upload->ready 65 s with
+1 transcode worker), playback tokens/embed/QoE all 2xx, 429s during the test: 0
+```
+(Local single host — numbers show correctness under concurrency, not production capacity; rerun
+on the real ARM64 nodes.)
+
+Phase 9 criteria: restore from backup works ✔; load test errors under threshold (0 % < 1 %) ✔;
+no critical vulnerabilities ✔ (and no HIGH).
+
+---
+
+# Final summary
+
+## What was built
+A self-hosted video service in Go (module `media-service`, branch `feat/roadmap`, ~40 commits):
+
+- **API** (`cmd/api`, chi): tenants' API keys (hashed, constant-time), `POST/GET/DELETE
+  /v1/videos`, resumable uploads with tusd v2 as a library (per-video upload tokens for browsers,
+  size/quota limits), playback tokens, embed page, webhooks CRUD + delivery history, QoE beacons,
+  `/healthz` `/readyz` `/metrics`, rate limiting, request IDs, JSON logs.
+- **Worker** (`cmd/worker`, River on Postgres): ffprobe validation with protocol/demuxer
+  whitelists, H.264/AAC HLS fMP4 4 s ladder 360/720/1080 by short side (rotation aware, no
+  upscale), fast publish (360p first), poster, optional burned-in tenant logo, duration-based
+  deadlines, per-video advisory lock, crash rescue, purge/maintenance jobs, signed webhook sender
+  with exponential backoff and SSRF guard.
+- **Delivery**: nginx serves HLS from disk with `secure_link` (token in the path), strict file
+  allow-list, cache headers; embed player (hls.js 1.7.4 / native HLS) with moving viewer
+  watermark, iPhone-safe CSS fullscreen, CSP `frame-ancestors` per tenant.
+- **Operations**: `mediactl` (migrations, tenants, API keys, watermark logo, uploads), Prometheus
+  metrics + alert rules, Loki/Alloy logs, Grafana pilot dashboard, backups (pg_dump + restic) with
+  a tested restore, Swarm stack, multi-arch CI with Trivy.
+- **MyRobo**: reference integration in `examples/myrobo/` (client, webhook handler, teacher
+  upload page, student embed, migration script) — verified with a demo course.
+- Docs: ADRs 0001–0009, `docs/webhooks.md`, `docs/cost.md`, `docs/deploy.md`,
+  `deploy/backup/README.md`.
+
+## How to run it
+See `README.md`. Locally: `make up` (or `make DOCKER=podman up`), `make obs-up` for
+monitoring, `make test-integration`, `make lint`, `make e2e`, `make loadtest`, `make security`.
+Production: `docs/deploy.md`.
+
+## Still under "Needs Jaloliddin"
+See the list at the top: module path / GitHub + CI run, physical iPhone check, tenant logo,
+everything on the MyRobo side (stack, domain, keys, migration CSV, first real course), alert
+channel, Grafana access, a real Swarm deployment (registry, domain/TLS, secrets, node labels),
+off-host backup target.
+
+## Known limitations
+- **Storage is local disk**: api, worker and nginx must run on the node that holds `/srv/media`;
+  horizontal scaling needs the planned SeaweedFS/S3 backend.
+- **Not tested on real infrastructure**: no Swarm cluster, no arm64 image build (no QEMU here; CI
+  builds them), CI never ran on GitHub, load test on a single local host.
+- **Browsers**: tested with Playwright (Chrome, Firefox, WebKit, Pixel 7 and iPhone 15 emulation),
+  not physical devices; iOS native fullscreen interception needs a real iPhone.
+- **Watermark** is a deterrent (client-side overlay) plus an optional static burned-in logo — not
+  DRM and not per-viewer forensic watermarking.
+- **Rate limits are per API replica** (in memory).
+- **Backups**: 6 h RPO for metadata (no WAL archiving); restore drill used a local repository.
+- **Source uploads are kept** after successful transcoding (re-encode possible) and count toward the
+  tenant quota; HLS output does not count toward the quota.
+- **Webhooks**: at-least-once and unordered; no manual replay endpoint for `failed` deliveries yet.
+- **Dev on rootless podman**: after an api container restart nginx may answer 502/504 for up to
+  ~10 s (DNS re-resolve); containers can't reach host processes (webhook receivers in containers).
+- The e2e harness has two known artefacts (Playwright proxy causes a non-fatal `fragLoadTimeOut`;
+  WebKit drops intercepted upload bodies) — handled in the tests, not product issues.
