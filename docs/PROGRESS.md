@@ -5,7 +5,11 @@
 
 ## Status
 
-- **Current phase:** 10 finished (admin dashboard, branch `feat/admin-ui`). Next roadmap step (11) is the pilot decision — no code.
+- **Current phase:** 10 finished (admin dashboard, branch `feat/admin-ui`) + single-command
+  local stack (root `docker-compose.yml`). Next roadmap step (11) is the pilot decision — no code.
+- **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
+  `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
+  were replaced by it).
 - **Branch:** `feat/admin-ui` (from `feat/roadmap`; `main` holds only CLAUDE.md + ROADMAP)
 
 | Phase | Title | Status |
@@ -68,6 +72,15 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
     `ops@media.local` exists in dev). Decide whether `/admin` is reachable only from an office/VPN
     IP range (recommended; do it at the TLS proxy). A QR code for 2FA enrolment was skipped (would
     need a new dependency) — say if you want it.
+11. **Docker path of the root compose** — verified with rootless podman (`podman compose`).
+    Docker CE (`docker-ce-cli 29.10.1`) appeared on this machine mid-session, but the user is not
+    in the `docker` group (socket permission denied), so `docker compose` could not be run. To
+    check: `sudo usermod -aG docker $USER`, re-login, then `make init-env && make up-full` in a
+    fresh clone (`make` picks docker automatically once its daemon answers).
+12. **Old dev leftovers you may delete** (not removed by me): `deploy/.env`, host directories
+    `deploy/backups`, `deploy/backups-restore-drill`, `deploy/certs` (all git-ignored), and the
+    volumes `media-service_grafanadata`, `media-service_promdata`, `media-service_lokidata` from the
+    old observability compose (the new file uses `grafana`, `prometheus`, `loki`).
 9. **Off-host backups** — set `RESTIC_REPOSITORY` to an SFTP/S3 target and copy `pg/` dumps
    off the server; decide the retention you need.
 
@@ -709,3 +722,74 @@ Issues found and fixed while doing this:
 
 Phase 10 criteria: every page works end to end against the dev stack ✔; all security tests pass ✔;
 screenshots of each page in `docs/admin-screenshots/` ✔. Design: ADR 0010.
+
+---
+
+## Single-command local stack (root docker-compose.yml)
+
+### Plan
+- One `docker-compose.yml` at the root replacing `deploy/docker-compose.yml`,
+  `deploy/docker-compose.observability.yml`, `deploy/compose.podman*.yml`, `deploy/compose.tls.yml`.
+- Profiles: core (default: postgres, migrate, prepare, api + /admin, worker, nginx, init),
+  `monitoring` (prometheus, alertmanager, loki, alloy, grafana), `backup` (pg-backup,
+  media-backup), `full`. Healthchecks on every long-running service, `depends_on` with
+  `service_healthy` / `service_completed_successfully`, named volumes, worker CPU/memory limits,
+  restart policies; only multi-arch base images.
+- One-shots: `prepare` (media volume owner + self-signed dev TLS cert via `mediactl dev-cert`),
+  `migrate`, `init` (`mediactl demo-init`: admin from env, Demo tenant, API key kept in a volume,
+  `testdata/sample_1080p.mp4` uploaded through the public API, prints URLs; idempotent).
+- `.env.example` + `make init-env` (random secrets, podman detection); Makefile `up`, `up-full`,
+  `down`, `logs`, `ps`, `demo`, `reset` (confirmation).
+
+### Done when
+- Clean machine: `make init-env && make up-full` → everything healthy, no manual steps; demo video
+  plays via the printed embed URL; admin login works; Grafana shows live data; `make down &&
+  make up-full` keeps all data.
+
+### Evidence
+Clean-room test: fresh `git clone` into a scratch directory, `make init-env`, project name set to
+`mediaclean` in the generated `.env` (only so its volumes can't collide with the existing dev
+volumes on this machine — on a clean machine the default works), podman 6.2 rootless.
+```
+make init-env                    -> "created .env for podman", mode 0600, OOM_SCORE_ADJ=500, podman socket
+podman compose --profile full build --no-cache   -> all images built from scratch in 1m50s
+mediaclean volumes before: 0
+make up-full (empty volumes)     -> exit 0 in 67 s
+  postgres, api, worker, nginx, prometheus, alertmanager, loki, alloy, grafana, pg-backup,
+  media-backup: Healthy; prepare, migrate, init: exited 0
+  init: admin created, tenant "Demo" created, API key created, sample_1080p.mp4 uploaded and
+  transcoded; printed admin URL, credentials source (.env), API key, embed + HLS URLs
+printed embed URL in Chrome and Firefox -> plays (t=3.3 s / 3.0 s, levels 360/720/1080, watermark "demo-viewer")
+admin login (e2e/admin_e2e.py with ADMIN_EMAIL/ADMIN_PASSWORD from .env):
+  chrome http://localhost:8000: password login, 2FA enrolment, TOTP login, cookie flags, demo video
+  detail (3 renditions, job, ffprobe), player preview — all ok
+  webkit https://localhost:8443 (cert from the prepare service): same — all ok
+Prometheus targets: api, worker, loki, alertmanager, prometheus — all up
+Grafana (check_dashboard.py, every panel through Grafana's query API): 26/27 panels with data;
+  the WARN/ERROR log panel is empty because nothing warned (Loki holds 378 api/worker lines)
+make down        -> 0 containers, 9 volumes kept
+make up-full     -> exit 0 in 58 s, all 11 long-running services healthy
+  init: "admin exists (password unchanged)", "tenant exists", "API key reused", "demo video exists"
+  before/after: videos=1 (same id), admins=1 (2FA still on), tenants=1, keys=1, media files=16,
+  Prometheus samples 31 -> 35 (history kept), Grafana login with same password 200;
+  backups continued (pg dumps 1 -> 2, restic snapshots 1 -> 2)
+make demo        -> fresh URLs, still 1 video / 1 tenant / 1 key / 1 admin; plays again
+plain `podman compose up -d` -> exit 0, init re-ran idempotently
+echo no | make reset -> "aborted, nothing deleted", 9 volumes still present
+```
+Then the scratch project was removed (`down -v`) and this repo's own dev environment moved to the
+root compose with the old secrets carried over from `deploy/.env`: `make up-full` exit 0 in 51 s,
+existing data intact (90 live videos), plus the new demo tenant/video.
+
+Issues found and fixed on the way:
+- `compose up --wait` reports a one-shot that exits (even with 0) as a failure unless another
+  service depends on it → `make up*` waits for all services except `init`, then runs `init` to
+  completion and checks its exit status.
+- Healthchecks: Loki's image has no shell/HTTP client → thin image adding static busybox; Alloy has
+  bash → `/dev/tcp` check; backup loops now touch a heartbeat file and return failures explicitly
+  (`set -e` does not apply inside a function used as an `if` condition).
+- `.dockerignore` now also excludes `.env` (the build context is the repo root).
+- An idle system showed "No data" in several panels → queue gauges always report known queues (0),
+  rebuffering / player-error panels fall back to 0.
+- Docker CE appeared mid-session without access for this user → `make` uses docker only if its
+  daemon answers, otherwise podman (see Needs Jaloliddin #11).
