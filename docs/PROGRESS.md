@@ -5,7 +5,7 @@
 
 ## Status
 
-- **Current phase:** 8 — Observability & pilot metrics
+- **Current phase:** 9 — Hardening
 - **Branch:** `feat/roadmap` (branched from `main`, which holds only CLAUDE.md + ROADMAP)
 
 | Phase | Title | Status |
@@ -18,8 +18,8 @@
 | 5 | Delivery & player | done |
 | 6 | Webhooks | done |
 | 7 | MyRobo integration (examples only) | done (demo course; real course needs MyRobo) |
-| 8 | Observability & pilot metrics | in progress |
-| 9 | Hardening | todo |
+| 8 | Observability & pilot metrics | done |
+| 9 | Hardening | in progress |
 
 ## Environment (Phase 0)
 
@@ -55,6 +55,10 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
    for the media service, the real `MEDIA_API_KEY`/webhook secret handover, the lesson-table
    change, the CSV of existing lesson videos for `migrate_existing.py`, and choosing the first
    real pilot course. "One course fully works" was verified only with a demo course (below).
+6. **Alert channel** — Alertmanager has a placeholder receiver. Choose Telegram/e-mail and provide
+   the bot token / SMTP credentials (mounted as a secret file, never committed).
+7. **Grafana access** — dev Grafana binds to 127.0.0.1:3000 with a generated admin password;
+   decide who gets access in production (SSO/VPN).
 
 ## Decisions log
 
@@ -456,3 +460,28 @@ playback URLs issued for student-7 / student-8
 
 ### Done when
 - The dashboard shows all pilot metrics in real time.
+
+### Evidence
+- Tests: `TestRecordBeacon` (clamping, NaN/Inf, unknown error types), `TestDeviceClassAndHeight`,
+  `TestQoEBeacons` (valid 204, 30-min-expired token within grace 204, 2 h expired 401, upload-kind
+  token 401, bad JSON 400, 5000 B body 413, values visible on /metrics). Full suite + lint green.
+- `make DOCKER=podman obs-up`: Prometheus targets api, worker, loki, alertmanager, prometheus —
+  all `up`; 10 alert rules loaded.
+- Traffic generated: uploads (incl. a corrupt one), transcodes, 5-browser playback (beacons).
+- `deploy/observability/check_dashboard.py` (runs every panel's query through Grafana's API,
+  last 60 min): **all 27 data panels return data** — pilot criteria (failure rate, avg startup,
+  rebuffering ratio, fatal errors, concurrent viewers, firing alerts), playback quality,
+  processing (rendition times, outcomes, queue length, videos by status, webhooks, uploads),
+  service health, cost (disk per video hour HLS/source, traffic per watched hour, total, nginx
+  HLS bytes and statuses from Loki) and the Loki logs panel.
+- Grafana screenshot inspected (Chrome): values update with the 30 s refresh.
+- Alerting end to end: Alertmanager `/api/v2/alerts` shows `WebhookDeliveriesFailing` active —
+  correct, the test receivers from Phase 6/7 were removed and their deliveries keep failing.
+- Measured cost (docs/cost.md): HLS 0.41 / 1.29 / 2.18 GB per video hour for 360p/720p/1080p
+  (3.88 GB total for a 1080p source).
+- QoE sanity: two artifacts found and handled — (1) stalls in background tabs were counted as
+  rebuffering → now excluded while `document.hidden`; (2) a non-fatal `fragLoadTimeOut` in every
+  proxied e2e session is caused by Playwright's request proxy: playing the embed page directly
+  (no proxy) in Chrome and Firefox gave 0 errors, 0 rebuffering, startup ≈ 100 ms.
+- e2e flakiness: one all-browsers-in-one-process run hung (cause not identified); `make e2e` now
+  runs one container per browser with `--timeout`, which passed every time since.

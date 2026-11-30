@@ -41,6 +41,17 @@ DOCKER_SOCK ?= $(if $(filter podman,$(DOCKER)),$(XDG_RUNTIME_DIR)/podman/podman.
 obs-up: dev-env ## Stack + Prometheus, Alertmanager, Loki, Alloy, Grafana (http://localhost:3000)
 	DOCKER_SOCK=$(DOCKER_SOCK) $(COMPOSE) $(OBS_FILES) up --build -d --wait
 
+E2E_IMAGE    ?= localhost/media-e2e:latest
+E2E_BROWSERS ?= desktop-chrome desktop-firefox desktop-webkit mobile-chrome-pixel7 mobile-safari-iphone15
+
+.PHONY: e2e
+e2e: ## Browser e2e of the embed player, one container per browser (MEDIA_API_KEY, MEDIA_VIDEO_ID)
+	@for b in $(E2E_BROWSERS); do \
+	  $(DOCKER) run --rm --timeout 300 --network host -e E2E_ONLY=$$b -e MEDIA_API_KEY -e MEDIA_VIDEO_ID \
+	    -e MEDIA_BASE_URL=$${MEDIA_BASE_URL:-http://localhost:8000} -v $(CURDIR)/e2e:/e2e:ro,z \
+	    $(E2E_IMAGE) python3 /e2e/player_e2e.py >/dev/null || { echo "FAIL $$b"; exit 1; }; echo "ok   $$b"; \
+	done
+
 .PHONY: test
 test: ## Unit tests (+ integration tests when TEST_DATABASE_URL is set)
 	TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(GO) test -race -count=1 ./...

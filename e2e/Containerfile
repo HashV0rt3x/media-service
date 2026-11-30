@@ -1,0 +1,5 @@
+# Browser test image: Playwright browsers + Google Chrome (H.264/AAC support).
+#   docker build -t localhost/media-e2e:latest e2e/
+FROM mcr.microsoft.com/playwright/python:v1.65.2-noble
+RUN pip install --break-system-packages --no-cache-dir playwright==1.65.2 \
+ && python3 -m playwright install --with-deps chrome
