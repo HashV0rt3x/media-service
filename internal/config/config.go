@@ -48,9 +48,15 @@ type Config struct {
 	PlaybackMaxTTL    time.Duration
 	UploadCompleteTTL time.Duration
 
-	// Rate limiting (requests per second and burst) — per API key / per client IP.
-	RateLimitRPS   float64
-	RateLimitBurst int
+	// Rate limiting (requests per second and burst), per process.
+	RateLimitRPS      float64 // per API key, /v1/*
+	RateLimitBurst    int
+	PlaybackRateRPS   float64 // per API key, playback-token
+	PlaybackRateBurst int
+	PublicRateRPS     float64 // per client IP: embed, QoE, uploads
+	PublicRateBurst   int
+	AuthFailRateRPS   float64 // per client IP: failed authentications
+	AuthFailRateBurst int
 
 	// Worker
 	MetricsAddr      string // worker health/metrics listener
@@ -78,7 +84,16 @@ func Load(role Role) (*Config, error) {
 }
 
 func load(role Role, getenv func(string) string) (*Config, error) {
-	e := &envReader{get: getenv}
+	return loadWith(role, getenv, os.ReadFile)
+}
+
+// secretKeys may be given as files (Docker/Swarm secrets): NAME_FILE=/run/secrets/name.
+var secretKeys = map[string]bool{
+	"DATABASE_URL": true, "SECURE_LINK_SECRET": true, "TOKEN_SECRET": true, "WEBHOOK_ENCRYPTION_KEY": true,
+}
+
+func loadWith(role Role, getenv func(string) string, readFile func(string) ([]byte, error)) (*Config, error) {
+	e := &envReader{get: getenv, readFile: readFile}
 	c := &Config{
 		DatabaseURL: e.str("DATABASE_URL", ""),
 		LogFormat:   e.str("LOG_FORMAT", "json"),
@@ -97,8 +112,14 @@ func load(role Role, getenv func(string) string) (*Config, error) {
 		PlaybackMaxTTL:    e.duration("PLAYBACK_TOKEN_MAX_TTL", 24*time.Hour),
 		UploadCompleteTTL: e.duration("UPLOAD_INCOMPLETE_TTL", 7*24*time.Hour),
 
-		RateLimitRPS:   e.float("RATE_LIMIT_RPS", 20),
-		RateLimitBurst: e.integer("RATE_LIMIT_BURST", 40),
+		RateLimitRPS:      e.float("RATE_LIMIT_RPS", 20),
+		RateLimitBurst:    e.integer("RATE_LIMIT_BURST", 40),
+		PlaybackRateRPS:   e.float("PLAYBACK_RATE_LIMIT_RPS", 50),
+		PlaybackRateBurst: e.integer("PLAYBACK_RATE_LIMIT_BURST", 200),
+		PublicRateRPS:     e.float("PUBLIC_RATE_LIMIT_RPS", 20),
+		PublicRateBurst:   e.integer("PUBLIC_RATE_LIMIT_BURST", 100),
+		AuthFailRateRPS:   e.float("AUTH_FAIL_RATE_LIMIT_RPS", 0.2),
+		AuthFailRateBurst: e.integer("AUTH_FAIL_RATE_LIMIT_BURST", 10),
 
 		MetricsAddr:            e.str("METRICS_ADDR", ":9090"),
 		WorkDir:                e.str("WORK_DIR", os.TempDir()),
@@ -168,8 +189,15 @@ func load(role Role, getenv func(string) string) (*Config, error) {
 	if c.WebhookMaxAttempts < 1 || c.WebhookRetryBase <= 0 || c.WebhookTimeout <= 0 {
 		e.errs = append(e.errs, errors.New("WEBHOOK_MAX_ATTEMPTS >= 1, WEBHOOK_RETRY_BASE > 0 and WEBHOOK_TIMEOUT > 0 required"))
 	}
-	if c.RateLimitRPS <= 0 || c.RateLimitBurst < 1 {
-		e.errs = append(e.errs, errors.New("RATE_LIMIT_RPS must be > 0 and RATE_LIMIT_BURST >= 1"))
+	for _, rl := range []struct {
+		name  string
+		rps   float64
+		burst int
+	}{{"RATE_LIMIT", c.RateLimitRPS, c.RateLimitBurst}, {"PLAYBACK_RATE_LIMIT", c.PlaybackRateRPS, c.PlaybackRateBurst},
+		{"PUBLIC_RATE_LIMIT", c.PublicRateRPS, c.PublicRateBurst}, {"AUTH_FAIL_RATE_LIMIT", c.AuthFailRateRPS, c.AuthFailRateBurst}} {
+		if rl.rps <= 0 || rl.burst < 1 {
+			e.errs = append(e.errs, fmt.Errorf("%s_RPS must be > 0 and %s_BURST >= 1", rl.name, rl.name))
+		}
 	}
 	if len(e.errs) > 0 {
 		return nil, fmt.Errorf("config: %w", errors.Join(e.errs...))
@@ -187,11 +215,26 @@ func requireSecret(e *envReader, name, v string) {
 }
 
 type envReader struct {
-	get  func(string) string
-	errs []error
+	get      func(string) string
+	readFile func(string) ([]byte, error)
+	errs     []error
 }
 
 func (e *envReader) str(key, def string) string {
+	if secretKeys[key] {
+		if path := strings.TrimSpace(e.get(key + "_FILE")); path != "" {
+			if e.get(key) != "" {
+				e.errs = append(e.errs, fmt.Errorf("set either %s or %s_FILE, not both", key, key))
+				return def
+			}
+			b, err := e.readFile(path)
+			if err != nil {
+				e.errs = append(e.errs, fmt.Errorf("%s_FILE: %w", key, err))
+				return def
+			}
+			return strings.TrimSpace(string(b))
+		}
+	}
 	if v := strings.TrimSpace(e.get(key)); v != "" {
 		return v
 	}
