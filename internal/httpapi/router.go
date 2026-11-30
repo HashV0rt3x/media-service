@@ -21,6 +21,7 @@ type Deps struct {
 	Videos  *video.Service
 	APIKeys APIKeyAuthenticator
 	Signer  *auth.Signer
+	Links   *auth.SecureLinker
 	Uploads UploadDirProvider
 }
 
@@ -30,6 +31,7 @@ type server struct {
 	videos  *video.Service
 	apiKeys APIKeyAuthenticator
 	signer  *auth.Signer
+	links   *auth.SecureLinker
 }
 
 // NewRouter builds the API HTTP handler.
@@ -47,12 +49,14 @@ func NewRouter(d Deps) (http.Handler, error) {
 		return r, nil
 	}
 
-	s := &server{cfg: d.Config, log: d.Log, videos: d.Videos, apiKeys: d.APIKeys, signer: d.Signer}
+	s := &server{cfg: d.Config, log: d.Log, videos: d.Videos, apiKeys: d.APIKeys, signer: d.Signer, links: d.Links}
 	uploads, err := s.newUploadHandler(d.Uploads)
 	if err != nil {
 		return nil, fmt.Errorf("upload handler: %w", err)
 	}
 	r.Mount("/v1/uploads", uploads)
+	r.Handle("/embed/assets/{file}", embedAssets())
+	r.Get("/embed/{id}", s.embed)
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(requireAPIKey(d.APIKeys))
@@ -60,6 +64,7 @@ func NewRouter(d Deps) (http.Handler, error) {
 		r.Get("/videos", s.listVideos)
 		r.Get("/videos/{id}", s.getVideo)
 		r.Delete("/videos/{id}", s.deleteVideo)
+		r.Post("/videos/{id}/playback-token", s.createPlaybackToken)
 	})
 	return r, nil
 }

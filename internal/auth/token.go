@@ -95,3 +95,8 @@ func (s *Signer) Verify(kind, tok string) (Claims, error) {
 
 // IsToken reports whether s has the shape of a token of kind.
 func IsToken(kind, s string) bool { return strings.HasPrefix(s, kind+".") }
+
+// WithClock returns a copy of s using now as its clock (tests, token pre-dating).
+func (s *Signer) WithClock(now func() time.Time) *Signer {
+	return &Signer{key: s.key, now: now}
+}

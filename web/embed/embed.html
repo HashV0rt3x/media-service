@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/embed/assets/player.css?v={{.AssetVersion}}">
+</head>
+<body>
+<div id="player" data-src="{{.HLSURL}}" data-poster="{{.PosterURL}}" data-viewer="{{.ViewerID}}" data-video="{{.VideoID}}" data-token="{{.Token}}" data-qoe="{{.QoEURL}}">
+<video controls playsinline preload="metadata" controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture></video>
+<button id="fs" class="fs-btn" type="button" aria-label="Full screen" hidden>&#x26F6;</button>
+<div id="msg" class="msg" role="alert" hidden></div>
+</div>
+<script src="/embed/assets/hls.min.js?v={{.AssetVersion}}"></script>
+<script src="/embed/assets/player.js?v={{.AssetVersion}}"></script>
+</body>
+</html>
