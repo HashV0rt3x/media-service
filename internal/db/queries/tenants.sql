@@ -1,0 +1,28 @@
+-- name: CreateTenant :one
+INSERT INTO tenants (name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes)
+VALUES (@name, @allowed_domains, @max_upload_bytes, @max_duration_seconds, @storage_quota_bytes)
+RETURNING *;
+
+-- name: GetTenant :one
+SELECT * FROM tenants WHERE id = @id;
+
+-- name: ListTenants :many
+SELECT * FROM tenants ORDER BY created_at;
+
+-- name: UpdateTenantDomains :one
+UPDATE tenants SET allowed_domains = @allowed_domains, updated_at = now() WHERE id = @id RETURNING *;
+
+-- name: UpdateTenantLimits :one
+UPDATE tenants
+SET max_upload_bytes = @max_upload_bytes, max_duration_seconds = @max_duration_seconds,
+    storage_quota_bytes = @storage_quota_bytes, updated_at = now()
+WHERE id = @id RETURNING *;
+
+-- name: TenantStorageUsed :one
+-- Bytes counted against the quota: every live, non-failed video (declared size until the upload finishes).
+SELECT COALESCE(SUM(COALESCE(source_size_bytes, upload_size_bytes, 0)), 0)::bigint AS used
+FROM videos
+WHERE tenant_id = @tenant_id AND deleted_at IS NULL AND status <> 'failed';
+
+-- name: GetTenantForUpdate :one
+SELECT * FROM tenants WHERE id = @id FOR UPDATE;

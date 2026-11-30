@@ -1,0 +1,372 @@
+package video
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"media-service/internal/db"
+)
+
+// Errors returned by the service.
+var (
+	ErrNotFound        = errors.New("video not found")
+	ErrDeleted         = errors.New("video deleted")
+	ErrTooLarge        = errors.New("upload exceeds the maximum allowed size")
+	ErrQuotaExceeded   = errors.New("tenant storage quota exceeded")
+	ErrUploadStarted   = errors.New("upload already started for this video")
+	ErrInvalidCursor   = errors.New("invalid pagination cursor")
+	ErrInvalidArgument = errors.New("invalid argument")
+)
+
+// Webhook event types emitted on lifecycle changes.
+const (
+	EventPartialReady = "video.partial_ready"
+	EventReady        = "video.ready"
+	EventFailed       = "video.failed"
+	EventDeleted      = "video.deleted"
+)
+
+// Event is a lifecycle event published inside the transaction that caused it.
+type Event struct {
+	Type  string
+	Video db.Video
+}
+
+// Jobs schedules background work inside the caller's transaction (transactional enqueue).
+type Jobs interface {
+	EnqueueTranscode(ctx context.Context, tx pgx.Tx, videoID string) error
+	EnqueuePurge(ctx context.Context, tx pgx.Tx, videoID string) error
+}
+
+// Events publishes lifecycle events (webhooks) inside the caller's transaction.
+type Events interface {
+	Publish(ctx context.Context, tx pgx.Tx, tenantID string, ev Event) error
+}
+
+// Service owns every video state change.
+type Service struct {
+	pool           *pgxpool.Pool
+	q              *db.Queries
+	jobs           Jobs
+	events         Events
+	globalMaxBytes int64
+}
+
+// NewService returns a Service. jobs and events may be nil (no-op), e.g. in tests or the CLI.
+func NewService(pool *pgxpool.Pool, jobs Jobs, events Events, globalMaxUploadBytes int64) *Service {
+	return &Service{pool: pool, q: db.New(pool), jobs: jobs, events: events, globalMaxBytes: globalMaxUploadBytes}
+}
+
+func notFound(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// Create registers a new video for tenantID. sizeBytes is the declared upload size, if known;
+// it is checked against the per-file limit and the tenant's storage quota.
+func (s *Service) Create(ctx context.Context, tenantID, title string, sizeBytes *int64) (db.Video, error) {
+	if len(title) > 500 {
+		return db.Video{}, fmt.Errorf("%w: title longer than 500 bytes", ErrInvalidArgument)
+	}
+	if sizeBytes != nil && *sizeBytes <= 0 {
+		return db.Video{}, fmt.Errorf("%w: size_bytes must be positive", ErrInvalidArgument)
+	}
+	var v db.Video
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		var size int64
+		if sizeBytes != nil {
+			size = *sizeBytes
+		}
+		if err := s.checkLimits(ctx, q, tenantID, size, 0); err != nil {
+			return err
+		}
+		var err error
+		v, err = q.CreateVideo(ctx, db.CreateVideoParams{TenantID: tenantID, Title: title, UploadSizeBytes: sizeBytes})
+		if err != nil {
+			return fmt.Errorf("create video: %w", err)
+		}
+		return nil
+	})
+	return v, err
+}
+
+// checkLimits locks the tenant row (serialising concurrent quota checks) and verifies that
+// adding size bytes (replacing alreadyCounted bytes) stays within the limits.
+func (s *Service) checkLimits(ctx context.Context, q *db.Queries, tenantID string, size, alreadyCounted int64) error {
+	t, err := q.GetTenantForUpdate(ctx, tenantID)
+	if err != nil {
+		return fmt.Errorf("load tenant: %w", notFound(err))
+	}
+	if size > t.MaxUploadBytes || size > s.globalMaxBytes {
+		return ErrTooLarge
+	}
+	used, err := q.TenantStorageUsed(ctx, tenantID)
+	if err != nil {
+		return fmt.Errorf("storage used: %w", err)
+	}
+	if used-alreadyCounted+size > t.StorageQuotaBytes || (size == 0 && used >= t.StorageQuotaBytes) {
+		return ErrQuotaExceeded
+	}
+	return nil
+}
+
+// Get returns a tenant's live video.
+func (s *Service) Get(ctx context.Context, tenantID, id string) (db.Video, error) {
+	v, err := s.q.GetTenantVideo(ctx, db.GetTenantVideoParams{ID: id, TenantID: tenantID})
+	return v, notFound(err)
+}
+
+// GetAny returns a video regardless of tenant (internal use: worker, embed page).
+func (s *Service) GetAny(ctx context.Context, id string) (db.Video, error) {
+	v, err := s.q.GetVideo(ctx, id)
+	return v, notFound(err)
+}
+
+// List returns a page of a tenant's videos, newest first, and the cursor for the next page.
+func (s *Service) List(ctx context.Context, tenantID, cursor string, limit int) ([]db.Video, string, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 25
+	}
+	p := db.ListTenantVideosParams{TenantID: tenantID, Lim: int32(limit) + 1} // #nosec G115 -- bounded above
+	if cursor != "" {
+		ts, id, err := decodeCursor(cursor)
+		if err != nil {
+			return nil, "", err
+		}
+		p.CursorCreatedAt, p.CursorID = &ts, &id
+	}
+	vs, err := s.q.ListTenantVideos(ctx, p)
+	if err != nil {
+		return nil, "", fmt.Errorf("list videos: %w", err)
+	}
+	next := ""
+	if len(vs) > limit {
+		vs = vs[:limit]
+		last := vs[len(vs)-1]
+		next = encodeCursor(last.CreatedAt, last.ID)
+	}
+	return vs, next, nil
+}
+
+func encodeCursor(t time.Time, id string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(t.UnixMicro(), 10) + "|" + id))
+}
+
+func decodeCursor(c string) (time.Time, string, error) {
+	b, err := base64.RawURLEncoding.DecodeString(c)
+	if err != nil {
+		return time.Time{}, "", ErrInvalidCursor
+	}
+	ts, id, ok := strings.Cut(string(b), "|")
+	if !ok || len(id) != 36 {
+		return time.Time{}, "", ErrInvalidCursor
+	}
+	us, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return time.Time{}, "", ErrInvalidCursor
+	}
+	return time.UnixMicro(us), id, nil
+}
+
+// BeginUpload validates an upload of size bytes for a tenant's video and moves it
+// created → uploading.
+func (s *Service) BeginUpload(ctx context.Context, tenantID, videoID string, size int64) (db.Video, error) {
+	if size <= 0 {
+		return db.Video{}, fmt.Errorf("%w: upload size must be known and positive", ErrInvalidArgument)
+	}
+	var out db.Video
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		v, err := q.GetVideoForUpdate(ctx, videoID)
+		if err != nil {
+			return notFound(err)
+		}
+		if v.TenantID != tenantID {
+			return ErrNotFound
+		}
+		if v.DeletedAt != nil {
+			return ErrDeleted
+		}
+		if Status(v.Status) != StatusCreated {
+			return ErrUploadStarted
+		}
+		var counted int64
+		if v.UploadSizeBytes != nil {
+			counted = *v.UploadSizeBytes
+		}
+		if err := s.checkLimits(ctx, q, tenantID, size, counted); err != nil {
+			return err
+		}
+		if err := q.SetVideoUploadSize(ctx, db.SetVideoUploadSizeParams{ID: videoID, UploadSizeBytes: &size}); err != nil {
+			return fmt.Errorf("set upload size: %w", err)
+		}
+		out, err = s.transitionTx(ctx, tx, v, State{Status: StatusUploading}, nil)
+		return err
+	})
+	return out, err
+}
+
+// CompleteUpload marks the upload finished (uploading → uploaded) and enqueues transcoding
+// in the same transaction, so a finished upload can never be left without a job.
+func (s *Service) CompleteUpload(ctx context.Context, videoID string, size int64) (db.Video, error) {
+	return s.transition(ctx, videoID, State{Status: StatusUploaded}, nil, func(tx pgx.Tx, v db.Video) error {
+		if err := s.q.WithTx(tx).SetVideoSourceSize(ctx, db.SetVideoSourceSizeParams{ID: v.ID, SourceSizeBytes: &size}); err != nil {
+			return fmt.Errorf("set source size: %w", err)
+		}
+		if s.jobs != nil {
+			if err := s.jobs.EnqueueTranscode(ctx, tx, v.ID); err != nil {
+				return fmt.Errorf("enqueue transcode: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+// StartProcessing moves uploaded → processing. If the video is already processing or
+// partially published (a retried job), it is returned unchanged so work can resume.
+func (s *Service) StartProcessing(ctx context.Context, videoID string) (db.Video, error) {
+	var out db.Video
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		v, err := s.q.WithTx(tx).GetVideoForUpdate(ctx, videoID)
+		if err != nil {
+			return notFound(err)
+		}
+		if v.DeletedAt != nil {
+			return ErrDeleted
+		}
+		switch {
+		case Status(v.Status) == StatusProcessing, Status(v.Status) == StatusReady && v.Partial:
+			out = v
+			return nil
+		}
+		out, err = s.transitionTx(ctx, tx, v, State{Status: StatusProcessing}, nil)
+		return err
+	})
+	return out, err
+}
+
+// Publish makes the video playable: partial=true after the first rendition (fast publish),
+// partial=false once every rendition is done.
+func (s *Service) Publish(ctx context.Context, videoID string, partial bool) (db.Video, error) {
+	return s.transition(ctx, videoID, State{Status: StatusReady, Partial: partial}, nil, nil)
+}
+
+// Fail marks the video failed with a human-readable reason.
+func (s *Service) Fail(ctx context.Context, videoID, reason string) (db.Video, error) {
+	if len(reason) > 1000 {
+		reason = reason[:1000]
+	}
+	return s.transition(ctx, videoID, State{Status: StatusFailed}, &reason, nil)
+}
+
+// Delete soft-deletes a tenant's video, emits video.deleted and schedules media removal.
+func (s *Service) Delete(ctx context.Context, tenantID, videoID string) error {
+	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		v, err := s.q.WithTx(tx).SoftDeleteVideo(ctx, db.SoftDeleteVideoParams{ID: videoID, TenantID: tenantID})
+		if err != nil {
+			return notFound(err)
+		}
+		if s.events != nil {
+			if err := s.events.Publish(ctx, tx, v.TenantID, Event{Type: EventDeleted, Video: v}); err != nil {
+				return fmt.Errorf("publish event: %w", err)
+			}
+		}
+		if s.jobs != nil {
+			if err := s.jobs.EnqueuePurge(ctx, tx, v.ID); err != nil {
+				return fmt.Errorf("enqueue purge: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+// SetSourceInfo records probe results for the source file.
+func (s *Service) SetSourceInfo(ctx context.Context, videoID string, duration float64, width, height int32, meta json.RawMessage) error {
+	return s.q.SetVideoSourceInfo(ctx, db.SetVideoSourceInfoParams{
+		ID: videoID, DurationSeconds: &duration, Width: &width, Height: &height, SourceMetadata: meta,
+	})
+}
+
+// SetPoster records that a poster image exists.
+func (s *Service) SetPoster(ctx context.Context, videoID string) error {
+	return s.q.SetVideoPoster(ctx, videoID)
+}
+
+// UpsertRendition creates or resets a rendition row.
+func (s *Service) UpsertRendition(ctx context.Context, p db.UpsertRenditionParams) (db.Rendition, error) {
+	return s.q.UpsertRendition(ctx, p)
+}
+
+// SetRenditionStatus updates a rendition's status.
+func (s *Service) SetRenditionStatus(ctx context.Context, p db.SetRenditionStatusParams) error {
+	return s.q.SetRenditionStatus(ctx, p)
+}
+
+// Renditions lists a video's renditions, lowest first.
+func (s *Service) Renditions(ctx context.Context, videoID string) ([]db.Rendition, error) {
+	return s.q.ListRenditions(ctx, videoID)
+}
+
+func (s *Service) transition(ctx context.Context, videoID string, to State, reason *string, after func(pgx.Tx, db.Video) error) (db.Video, error) {
+	var out db.Video
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		v, err := s.q.WithTx(tx).GetVideoForUpdate(ctx, videoID)
+		if err != nil {
+			return notFound(err)
+		}
+		if v.DeletedAt != nil {
+			return ErrDeleted
+		}
+		out, err = s.transitionTx(ctx, tx, v, to, reason)
+		if err != nil {
+			return err
+		}
+		if after != nil {
+			return after(tx, out)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// transitionTx validates and applies a transition on a row already locked by tx, and
+// publishes the matching webhook event in the same transaction.
+func (s *Service) transitionTx(ctx context.Context, tx pgx.Tx, v db.Video, to State, reason *string) (db.Video, error) {
+	from := State{Status: Status(v.Status), Partial: v.Partial}
+	if err := CheckTransition(from, to); err != nil {
+		return db.Video{}, err
+	}
+	nv, err := s.q.WithTx(tx).UpdateVideoStatus(ctx, db.UpdateVideoStatusParams{
+		ID: v.ID, Status: string(to.Status), Partial: to.Partial, FailureReason: reason,
+	})
+	if err != nil {
+		return db.Video{}, fmt.Errorf("update status: %w", err)
+	}
+	evType := ""
+	switch {
+	case to.Status == StatusReady && to.Partial:
+		evType = EventPartialReady
+	case to.Status == StatusReady:
+		evType = EventReady
+	case to.Status == StatusFailed:
+		evType = EventFailed
+	}
+	if evType != "" && s.events != nil {
+		if err := s.events.Publish(ctx, tx, nv.TenantID, Event{Type: evType, Video: nv}); err != nil {
+			return db.Video{}, fmt.Errorf("publish event: %w", err)
+		}
+	}
+	return nv, nil
+}
