@@ -5,7 +5,7 @@
 
 ## Status
 
-- **Current phase:** 5 — Delivery & player — **PAUSED by Jaloliddin (see "Where I stopped" below)**
+- **Current phase:** 6 — Webhooks
 - **Branch:** `feat/roadmap` (branched from `main`, which holds only CLAUDE.md + ROADMAP)
 
 | Phase | Title | Status |
@@ -15,8 +15,8 @@
 | 2 | Database & storage | done |
 | 3 | Tenants, API keys, uploads | done |
 | 4 | Transcoding worker | done |
-| 5 | Delivery & player | in progress |
-| 6 | Webhooks | todo |
+| 5 | Delivery & player | done |
+| 6 | Webhooks | in progress |
 | 7 | MyRobo integration (examples only) | todo |
 | 8 | Observability & pilot metrics | todo |
 | 9 | Hardening | todo |
@@ -34,51 +34,6 @@ The machine had no Go/Docker. Installed at user level (no sudo):
 
 Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman ...`.
 
-## Where I stopped (resume here)
-
-Run paused on request on 2026-11-30, in the middle of Phase 5's "Done when" verification.
-
-**Done in Phase 5 (committed in "Phase 5: secure_link HLS delivery, playback tokens and embed player"):**
-nginx `secure_link` HLS location, `POST /v1/videos/{id}/playback-token`, `/embed/{id}` page
-(hls.js 1.7.4 vendored, moving watermark, wrapper fullscreen, strict CSP + `frame-ancestors`),
-`internal/auth/securelink.go`, integration test `TestPlaybackTokenAndEmbed`, `e2e/player_e2e.py`.
-`make test-integration` and `make lint` were green at that commit.
-
-**Verified so far (Phase 5 criteria):**
-- Expired / tampered token → 403 at nginx: verified with curl (see Phase 5 evidence below).
-- Embed on a disallowed site doesn't open: verified in Firefox (CSP blocked the frame); header
-  `frame-ancestors myrobo.uz *.myrobo.uz localhost:8000` checked in tests.
-- Plays in browsers: **only desktop Firefox verified** (hls.js, played >2 s, watermark shown and moved).
-
-**Not yet verified — the step that was running when stopped:**
-- Desktop Chrome, desktop WebKit, mobile Chrome (Pixel 7) and mobile Safari (iPhone 15 /
-  WebKit) failed the *first* e2e run with a timeout while loading the iframe. Diagnosis: test
-  harness issue, not a player bug — the fake parent page was public `https://myrobo.uz` framing
-  `http://localhost:8000`, which Chrome's Local Network Access and WebKit's mixed-content rules
-  block. Fix (uncommitted-at-pause, now in this commit): `e2e/player_e2e.py` exposes the service
-  as `https://media.test`, proxied by Playwright to `MEDIA_BASE_URL`. This fixed version has
-  **not completed a run yet** (it was interrupted).
-
-**Next step:**
-1. `make DOCKER=podman up` (stack + test tenant/key/videos persist in the compose volumes).
-2. Re-run the browser test (needs the local image `localhost/media-e2e:latest`; rebuild with the
-   two-line Containerfile: `FROM mcr.microsoft.com/playwright/python:v1.65.2-noble` +
-   `RUN pip install --break-system-packages playwright==1.65.2 && python3 -m playwright install --with-deps chrome`):
-   ```
-   podman run --rm --network host -e MEDIA_API_KEY -e MEDIA_BASE_URL=http://localhost:8000 \
-     -e MEDIA_VIDEO_ID=efdfb7b5-8a26-4efe-b770-29a62254bbd8 -v $PWD/e2e:/e2e:ro,z \
-     localhost/media-e2e:latest python3 /e2e/player_e2e.py
-   ```
-   (`MEDIA_API_KEY` = the dev key of tenant "Pilot Test", created with `mediactl apikey create`;
-   it was kept only in the session scratchpad — if lost, create a new one.)
-3. If all five browsers pass: record the evidence under Phase 5, write ADR 0005 (secure_link +
-   embed/CSP design), mark Phase 5 done, commit, start Phase 6 (webhooks).
-4. If Chrome/WebKit still fail: inspect screenshots (`E2E_SCREENSHOTS`) and browser console;
-   check H.264/MSE support in the container's WebKit (GStreamer libav) before suspecting the player.
-
-**Remaining phases:** 6 webhooks, 7 MyRobo examples (`examples/myrobo/` only), 8 observability,
-9 hardening — none started.
-
 ## Needs Jaloliddin
 
 (things only the owner can decide/provide; safe placeholders are used meanwhile)
@@ -89,9 +44,12 @@ nginx `secure_link` HLS location, `POST /v1/videos/{id}/playback-token`, `/embed
    and every step it runs was run locally, but it has never run on GitHub. Push the repo and
    confirm the workflow is green (needs QEMU on the runner for the arm64 image — the workflow
    sets that up).
-3. **iOS Safari / real phones** — the e2e test uses WebKit with iPhone emulation on Linux; a check
-   on a physical iPhone/Android is still worth doing before the pilot. Known limitation: on iPhone
-   the native fullscreen player hides the watermark overlay.
+3. **iOS Safari / real phones** — e2e uses WebKit with iPhone 15 emulation on Linux (pseudo
+   fullscreen verified there). The interception of the *native* iOS fullscreen button
+   (`webkitbeginfullscreen`) can only be checked on a physical iPhone — please test before the
+   pilot. MyRobo pages should include `/embed/assets/embed-sdk.js` so the iPhone fullscreen
+   covers the whole screen.
+4. **Tenant logo** for the burned-in watermark (optional): `mediactl tenant set-watermark`.
 
 ## Decisions log
 
@@ -292,7 +250,23 @@ river_job 13: completed, attempt 2 ; video ready partial=False
 
 ---
 
-## Phase 5 — Delivery & player (IN PROGRESS — paused)
+## Resumed run (2026-11-30, second session)
+
+Before finishing Phase 5 two requested changes were made:
+1. **Job timeouts / rescue / locking** (ADR 0006, commit "Duration-based transcode deadlines…"):
+   deadline = clamp(MIN + duration × FACTOR × renditions, MIN, MAX); config refuses
+   `RESCUE_STUCK_JOBS_AFTER <= TRANSCODE_TIMEOUT_MAX`; duplicate jobs for finished videos are
+   no-ops; per-video Postgres advisory lock (held lock → `JobSnooze`). Tests:
+   `TestTimeoutPolicy`, config cases, `TestAdvisoryLockAndDuplicateJobs`, `TestTranscodeDeadline`.
+   On the stack: `transcode plan renditions=3 source_seconds=6 deadline=10m54s`.
+2. **iPhone fullscreen + burned-in logo** (ADR 0005): CSS fullscreen container on iPhone,
+   native fullscreen intercepted, parent helper `embed-sdk.js`; migration `00002` + `mediactl
+   tenant set-watermark`; ffmpeg overlay. Tests: `TestBurnedInLogo` (red logo pixels at
+   top-right and bottom-left), `TestPrepareLogo` (non-PNG, oversize, trailing junk stripped).
+   On the stack (libx264): 50 % red logo over the cyan test pattern renders as (128,128,128) at
+   the top-right of the 1080p rendition.
+
+## Phase 5 — Delivery & player
 
 ### Plan
 - nginx: `/hls/<token>/<expires>/<videoID>/<file>` served from disk via `alias`, `secure_link`
@@ -326,6 +300,21 @@ independently signed, valid  200   (proves Go and nginx compute the same token)
 - `TestPlaybackTokenAndEmbed`: 401/404/409/400 cases for the token endpoint; embed with
   tampered / expired / other-video / upload-kind / missing token → 403 and `frame-ancestors 'none'`;
   valid → 200 with `frame-ancestors myrobo.uz`; deleted video → 404; template not served as asset.
-- Browser e2e (first run): desktop Firefox ok (hls.js, 3 levels, t=2.0 s, watermark moved
-  79.1%/69% → 32.2%/67.5%, frame blocked on evil.example). Other four browsers: harness issue
-  described in "Where I stopped" — re-run pending.
+- Browser e2e (`e2e/player_e2e.py` in `mcr.microsoft.com/playwright/python:v1.65.2-noble` +
+  Google Chrome; service exposed as `https://media.test`, parent pages on `https://myrobo.uz`
+  (allowed) and `https://evil.example` (not allowed)), 60 s 1080p video, final run:
+```
+desktop-chrome          ok  t=2.0 hls.js levels=[360,720,1080] wm moved  evil blocked  fs=native
+desktop-firefox         ok  t=2.0 hls.js levels=[360,720,1080] wm moved  evil blocked  fs=native
+desktop-webkit          ok  t=2.3 hls.js levels=[360,720,1080] wm moved  evil blocked  fs=native
+mobile-chrome-pixel7    ok  t=2.5 hls.js levels=[360,720,1080] wm moved  evil blocked  fs=native
+mobile-safari-iphone15  ok  t=2.2 hls.js levels=[360,720,1080] wm moved  evil blocked
+                        fs=pseudo: iframe fills viewport, playing in fullscreen, watermark
+                        visible, <video> not natively fullscreen, restored on exit
+```
+  The first attempt of this session ran on a 6 s clip; the iPhone fullscreen screenshot was black
+  because the clip had ended — the test now asserts playback advances while in fullscreen.
+  Screenshots were inspected (blocked frame on evil.example shows the browser's error page).
+
+Phase 5 criteria: expired/modified token → 403 ✔; embed blocked on non-allowed site ✔ (5
+browsers); plays on phone and desktop browsers ✔ (emulated; physical devices under Needs Jaloliddin).

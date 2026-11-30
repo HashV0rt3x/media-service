@@ -48,7 +48,8 @@ def playback_token(viewer):
 
 def parent_html(embed_url):
     return (
-        "<!doctype html><html><body style='margin:0'>"
+        "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<script src='{PUBLIC}/embed/assets/embed-sdk.js'></script></head><body style='margin:0'>"
         f"<iframe id='f' src='{embed_url}' width='960' height='540' "
         "allow='fullscreen' style='border:0'></iframe></body></html>"
     )
@@ -109,6 +110,41 @@ def run_case(p, name, launch, ctx_opts):
         "() => { const wm = document.querySelector('.wm'); return [wm.style.top, wm.style.left]; }"
     )
 
+    # --- fullscreen: iPhone must use the CSS container and keep the watermark on screen ----
+    mode = f.evaluate("() => window.MSPlayer.fullscreenMode")
+    fs = {"mode": mode}
+    if "iphone" in name:
+        f.evaluate("() => { const v = document.querySelector('#player video'); v.muted = true; return v.play().catch(e => String(e)); }")
+        f.click("#fs")
+        time.sleep(1)
+        t0 = f.evaluate("() => document.querySelector('#player video').currentTime")
+        time.sleep(2)
+        fs["playing_in_fullscreen"] = f.evaluate(
+            "t0 => { const v = document.querySelector('#player video'); return v.currentTime > t0 + 1 && v.readyState >= 2 && !v.paused; }", t0)
+        vp = page.viewport_size
+        box = page.locator("#f").bounding_box()
+        fs["iframe_fills_viewport"] = bool(box) and abs(box["width"] - vp["width"]) < 2 and abs(box["height"] - vp["height"]) < 2
+        fs["pseudo_class"] = f.evaluate("() => document.getElementById('player').classList.contains('pseudo-fs')")
+        fs["video_fullscreen"] = f.evaluate("() => !!document.querySelector('#player video').webkitDisplayingFullscreen")
+        # Watermark is rendered and fully inside the (fullscreen) frame.
+        fs["watermark_visible"] = f.evaluate(
+            """() => { const r = document.querySelector('.wm').getBoundingClientRect();
+                       const s = getComputedStyle(document.querySelector('.wm'));
+                       return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden'
+                              && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }"""
+        )
+        if SHOTS:
+            page.screenshot(path=os.path.join(SHOTS, f"{name}-fullscreen.png"))
+        f.click("#fs")
+        time.sleep(0.5)
+        box2 = page.locator("#f").bounding_box()
+        fs["restored"] = bool(box2) and abs(box2["width"] - min(960, vp["width"])) < 2 or (box2 and box2["width"] <= 960)
+        fs["ok"] = (fs["iframe_fills_viewport"] and fs["pseudo_class"] and fs["watermark_visible"]
+                    and not fs["video_fullscreen"] and fs["playing_in_fullscreen"])
+    else:
+        fs["ok"] = mode in ("native", "pseudo")
+    result["fullscreen"] = fs
+
     # --- disallowed origin: frame must be blocked ----------------------------------------
     page2 = ctx.new_page()
     page2.route("https://evil.example/**", lambda route: route.fulfill(status=200, content_type="text/html", body=html))
@@ -132,6 +168,7 @@ def run_case(p, name, launch, ctx_opts):
         and info["watermark"] == viewer
         and result["allowed"]["wmPosLater"] != info["wmPos"]
         and not has_player
+        and fs["ok"]
     )
     result["ok"] = ok
     return result

@@ -207,11 +207,12 @@ func (w *TranscodeWorker) process(ctx context.Context, id string) error {
 		}
 	}
 
+	ov := w.overlay(ctx, t)
 	for i, p := range plans {
 		if done[p.Name] {
 			continue
 		}
-		if err := w.rendition(ctx, id, src, p, pr.HasAudio, work); err != nil {
+		if err := w.rendition(ctx, id, src, p, pr.HasAudio, work, ov); err != nil {
 			return err
 		}
 		if i == 0 && len(plans) > 1 {
@@ -239,7 +240,21 @@ func (w *TranscodeWorker) process(ctx context.Context, id string) error {
 	return nil
 }
 
-func (w *TranscodeWorker) rendition(ctx context.Context, id, src string, p Plan, hasAudio bool, work string) error {
+// overlay returns the tenant's burned-in logo, if configured and present.
+func (w *TranscodeWorker) overlay(ctx context.Context, t db.Tenant) *Overlay {
+	if t.BurninLogoKey == nil {
+		return nil
+	}
+	ok, err := w.Store.Exists(ctx, *t.BurninLogoKey)
+	path, perr := w.Store.PathFor(*t.BurninLogoKey)
+	if err != nil || perr != nil || !ok {
+		logx.From(ctx).Warn("tenant watermark logo missing; transcoding without it", "key", *t.BurninLogoKey)
+		return nil
+	}
+	return &Overlay{Path: path, Position: t.BurninPosition, Opacity: float64(t.BurninOpacity), Scale: float64(t.BurninScale)}
+}
+
+func (w *TranscodeWorker) rendition(ctx context.Context, id, src string, p Plan, hasAudio bool, work string, ov *Overlay) error {
 	start := time.Now()
 	setFailed := func(err error) error {
 		msg := err.Error()
@@ -258,7 +273,7 @@ func (w *TranscodeWorker) rendition(ctx context.Context, id, src string, p Plan,
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("rendition dir: %w", err)
 	}
-	if err := w.Tools.Transcode(ctx, src, p, hasAudio, dir); err != nil {
+	if err := w.Tools.Transcode(ctx, src, p, hasAudio, dir, ov); err != nil {
 		return setFailed(err)
 	}
 	st, err := InspectRendition(dir, hasAudio)

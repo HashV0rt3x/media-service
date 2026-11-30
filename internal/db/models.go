@@ -44,6 +44,10 @@ type Tenant struct {
 	StorageQuotaBytes  int64
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	BurninLogoKey      *string
+	BurninPosition     string
+	BurninOpacity      float32
+	BurninScale        float32
 }
 
 type Video struct {

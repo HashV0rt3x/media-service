@@ -9,8 +9,8 @@
 </head>
 <body>
 <div id="player" data-src="{{.HLSURL}}" data-poster="{{.PosterURL}}" data-viewer="{{.ViewerID}}" data-video="{{.VideoID}}" data-token="{{.Token}}" data-qoe="{{.QoEURL}}">
-<video controls playsinline preload="metadata" controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture></video>
-<button id="fs" class="fs-btn" type="button" aria-label="Full screen" hidden>&#x26F6;</button>
+<video controls playsinline webkit-playsinline preload="metadata" controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture disableremoteplayback x-webkit-airplay="deny"></video>
+<button id="fs" class="fs-btn" type="button" aria-label="Full screen" aria-pressed="false" hidden>&#x26F6;</button>
 <div id="msg" class="msg" role="alert" hidden></div>
 </div>
 <script src="/embed/assets/hls.min.js?v={{.AssetVersion}}"></script>

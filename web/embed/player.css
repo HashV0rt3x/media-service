@@ -68,3 +68,23 @@ html, body {
 .msg[hidden] {
   display: none;
 }
+
+/* CSS fullscreen used on iPhone (no element Fullscreen API there). */
+#player.pseudo-fs {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 2147483647;
+}
+html.pseudo-fs-active,
+html.pseudo-fs-active body {
+  overflow: hidden;
+}
+/* Touch devices have no hover: keep the fullscreen button visible. */
+@media (hover: none) {
+  .fs-btn {
+    opacity: 0.85;
+  }
+}

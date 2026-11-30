@@ -15,6 +15,7 @@ commands:
   migrate up|down|down-all|status   apply / roll back database migrations
   tenant create --name N [--domains a.uz,*.a.uz] [--max-upload-bytes] [--max-duration-seconds] [--quota-bytes]
   tenant list | set-domains --id ID --domains ... | set-limits --id ID ...
+  tenant set-watermark --id ID --file logo.png [--position top-right] [--opacity 0.6] [--scale 0.12] | --clear
   apikey create --tenant ID [--name N]   prints the key once
   apikey list --tenant ID | revoke --id KEYID
   upload --file F [--base-url URL] [--title T] [--video ID] [--stop-after-bytes N]

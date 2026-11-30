@@ -17,17 +17,47 @@ const (
 	segmentFormat = "seg_%05d.m4s"
 )
 
+// Overlay is a tenant logo burned into every rendition.
+type Overlay struct {
+	Path     string  // local PNG produced by tenant.PrepareLogo
+	Position string  // top-left | top-right | bottom-left | bottom-right
+	Opacity  float64 // 0 < o <= 1
+	Scale    float64 // logo width as a fraction of the video width
+}
+
+// overlayXY returns overlay filter coordinates for a margin m.
+func overlayXY(pos string, m int) (string, string) {
+	x, y := strconv.Itoa(m), strconv.Itoa(m)
+	if pos == "top-right" || pos == "bottom-right" {
+		x = fmt.Sprintf("main_w-overlay_w-%d", m)
+	}
+	if pos == "bottom-left" || pos == "bottom-right" {
+		y = fmt.Sprintf("main_h-overlay_h-%d", m)
+	}
+	return x, y
+}
+
 // TranscodeArgs builds the ffmpeg argument list for one HLS/fMP4 rendition.
-func (t *Tools) TranscodeArgs(src string, p Plan, hasAudio bool, outDir string) []string {
+func (t *Tools) TranscodeArgs(src string, p Plan, hasAudio bool, outDir string, ov *Overlay) []string {
 	args := []string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error"}
 	args = append(args, inputArgs(src)...)
-	args = append(args, "-map", "0:v:0")
+	scale := fmt.Sprintf("scale=%d:%d:flags=bicubic,setsar=1", p.Width, p.Height)
+	if ov != nil {
+		// The logo is read with the single-image PNG demuxer only.
+		args = append(args, "-protocol_whitelist", "file", "-f", "png_pipe", "-i", "file:"+ov.Path)
+		lw := even(float64(p.Width) * ov.Scale)
+		x, y := overlayXY(ov.Position, even(float64(min(p.Width, p.Height))*0.04))
+		args = append(args, "-filter_complex", fmt.Sprintf(
+			"[0:v:0]%s[base];[1:v]scale=%d:-2,format=rgba,colorchannelmixer=aa=%.3f[logo];[base][logo]overlay=%s:%s:format=auto,format=yuv420p[v]",
+			scale, lw, ov.Opacity, x, y), "-map", "[v]")
+	} else {
+		args = append(args, "-map", "0:v:0", "-vf", scale)
+	}
 	if hasAudio {
 		args = append(args, "-map", "0:a:0")
 	}
 	vb := p.VideoBitrate
 	args = append(args,
-		"-vf", fmt.Sprintf("scale=%d:%d:flags=bicubic,setsar=1", p.Width, p.Height),
 		"-fpsmax", "60",
 		"-pix_fmt", "yuv420p",
 		"-c:v", t.Encoder,
@@ -60,8 +90,8 @@ func (t *Tools) TranscodeArgs(src string, p Plan, hasAudio bool, outDir string) 
 }
 
 // Transcode produces one HLS rendition of src into outDir.
-func (t *Tools) Transcode(ctx context.Context, src string, p Plan, hasAudio bool, outDir string) error {
-	_, err := t.run(ctx, t.FFmpeg, t.TranscodeArgs(src, p, hasAudio, outDir), 1<<16)
+func (t *Tools) Transcode(ctx context.Context, src string, p Plan, hasAudio bool, outDir string, ov *Overlay) error {
+	_, err := t.run(ctx, t.FFmpeg, t.TranscodeArgs(src, p, hasAudio, outDir, ov), 1<<16)
 	if err != nil {
 		return fmt.Errorf("transcode %s: %w", p.Name, err)
 	}
