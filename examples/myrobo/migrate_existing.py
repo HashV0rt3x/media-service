@@ -21,6 +21,10 @@ import time
 from media_client import MediaClient, MediaError
 
 
+class SimulatedInterruption(Exception):
+    """Raised by --stop-after-bytes to imitate a crash in the middle of an upload."""
+
+
 def load_state(path):
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
@@ -66,7 +70,7 @@ def main():
         def progress(off, total, lid=lid):
             sent[0] += 1
             if args.stop_after_bytes and off >= args.stop_after_bytes:
-                raise KeyboardInterrupt(f"simulated interruption at {off}/{total}")
+                raise SimulatedInterruption(f"simulated interruption at {off}/{total}")
             print(f"  lesson {lid}: {off}/{total} bytes", flush=True)
 
         for attempt in range(1, args.retries + 1):
@@ -99,4 +103,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SimulatedInterruption as e:
+        print(f"[stop] {e}; state saved, re-run to resume", file=sys.stderr)
+        sys.exit(3)
