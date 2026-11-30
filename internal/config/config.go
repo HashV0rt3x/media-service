@@ -69,6 +69,7 @@ type Config struct {
 	WebhookAllowPrivate  bool // allow webhook targets on private/loopback networks (dev only)
 	WebhookTimeout       time.Duration
 	WebhookMaxAttempts   int
+	WebhookRetryBase     time.Duration
 }
 
 // Load reads the environment and validates the settings required for role.
@@ -112,6 +113,7 @@ func load(role Role, getenv func(string) string) (*Config, error) {
 		WebhookAllowPrivate:    e.boolean("WEBHOOK_ALLOW_PRIVATE", false),
 		WebhookTimeout:         e.duration("WEBHOOK_TIMEOUT", 10*time.Second),
 		WebhookMaxAttempts:     e.integer("WEBHOOK_MAX_ATTEMPTS", 15),
+		WebhookRetryBase:       e.duration("WEBHOOK_RETRY_BASE", 30*time.Second),
 	}
 	if raw := e.str("PUBLIC_BASE_URL", "http://localhost:8080"); raw != "" {
 		u, err := url.Parse(strings.TrimRight(raw, "/"))
@@ -162,6 +164,9 @@ func load(role Role, getenv func(string) string) (*Config, error) {
 	}
 	if c.TranscodeWorkers < 1 || c.WebhookWorkers < 1 {
 		e.errs = append(e.errs, errors.New("TRANSCODE_WORKERS and WEBHOOK_WORKERS must be >= 1"))
+	}
+	if c.WebhookMaxAttempts < 1 || c.WebhookRetryBase <= 0 || c.WebhookTimeout <= 0 {
+		e.errs = append(e.errs, errors.New("WEBHOOK_MAX_ATTEMPTS >= 1, WEBHOOK_RETRY_BASE > 0 and WEBHOOK_TIMEOUT > 0 required"))
 	}
 	if c.RateLimitRPS <= 0 || c.RateLimitBurst < 1 {
 		e.errs = append(e.errs, errors.New("RATE_LIMIT_RPS must be > 0 and RATE_LIMIT_BURST >= 1"))

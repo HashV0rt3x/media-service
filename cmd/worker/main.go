@@ -22,6 +22,7 @@ import (
 	"media-service/internal/storage"
 	"media-service/internal/transcode"
 	"media-service/internal/video"
+	"media-service/internal/webhook"
 )
 
 func main() {
@@ -64,8 +65,17 @@ func run() error {
 	// The queue client is created after the workers are registered; the service only uses
 	// it at job time.
 	q := &queue.River{}
-	videos := video.NewService(pool, q, nil, cfg.MaxUploadBytes)
+	sealer, err := webhook.NewSealer(cfg.WebhookKey)
+	if err != nil {
+		return err
+	}
+	publisher := &webhook.Publisher{Queue: q, MaxAttempts: cfg.WebhookMaxAttempts}
+	videos := video.NewService(pool, q, publisher, cfg.MaxUploadBytes)
 	workers := river.NewWorkers()
+	river.AddWorker(workers, &webhook.Sender{
+		Q: db.New(pool), Sealer: sealer, Client: webhook.NewHTTPClient(cfg.WebhookTimeout, cfg.WebhookAllowPrivate),
+		RetryBase: cfg.WebhookRetryBase, Log: log,
+	})
 	transcode.Register(workers, transcode.Deps{
 		Pool: pool, Videos: videos, Store: store, Tools: tools, WorkDir: cfg.WorkDir,
 		Timeouts: transcode.TimeoutPolicy{
