@@ -372,3 +372,26 @@ deliveries: both succeeded, attempts=3, last_status_code=204
 Python verification snippet from `docs/webhooks.md` verified a Go-signed payload (UTF-8 body)
 → True; tampered body / wrong key → False. Node/PHP snippets are not executed here (no runtimes).
 Design: ADR 0007.
+
+---
+
+## Phase 7 — MyRobo integration (client-side examples only)
+
+Scope rule: nothing outside `examples/myrobo/` is MyRobo-specific; no other repository touched.
+
+### Plan
+- `examples/myrobo/README.md`: integration guide (operator setup, teacher upload, webhook,
+  student playback, migration, security rules for the LMS side).
+- `media_client.py`: stdlib-only Python client (create/get/delete video, resumable tus upload with
+  persisted state, playback token, webhook registration, signature verification).
+- `webhook_handler.py`: WSGI receiver that verifies signatures, dedupes events and opens lessons
+  (demo SQLite store).
+- `teacher_upload.html`: browser upload with tus-js-client 4.3.1 (SRI-pinned) using the
+  per-video upload token issued by the LMS backend.
+- `student_lesson.html`: embed snippet + `embed-sdk.js`.
+- `migrate_existing.py`: idempotent, resumable migration of existing lesson videos from a CSV.
+- Demo run of one course end to end against the compose stack.
+
+### Done when
+- At least one course works fully on the new service. (Real MyRobo course needs MyRobo-side
+  work → "Needs Jaloliddin"; here: a demo course driven by the example code.)
