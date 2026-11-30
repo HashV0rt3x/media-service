@@ -562,7 +562,7 @@ no critical vulnerabilities ✔ (and no HIGH).
 # Final summary
 
 ## What was built
-A self-hosted video service in Go (module `media-service`, branch `feat/roadmap`, ~40 commits):
+A self-hosted video service in Go (module `media-service`, branch `feat/roadmap`, 27 commits incl. the initial one on `main`):
 
 - **API** (`cmd/api`, chi): tenants' API keys (hashed, constant-time), `POST/GET/DELETE
   /v1/videos`, resumable uploads with tusd v2 as a library (per-video upload tokens for browsers,
