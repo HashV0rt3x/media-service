@@ -198,10 +198,12 @@ def main():
         for name, launch, opts in cases:
             if only and only not in name:
                 continue
+            start = time.time()
             try:
                 results.append(run_case(p, name, launch, opts))
             except Exception as e:  # report and continue with the other browsers
                 results.append({"browser": name, "ok": False, "exception": repr(e)[:500]})
+            print(f"# {name}: ok={results[-1].get('ok')} in {time.time() - start:.0f}s", file=sys.stderr, flush=True)
     print(json.dumps(results, indent=2))
     sys.exit(0 if all(r.get("ok") for r in results) else 1)
 

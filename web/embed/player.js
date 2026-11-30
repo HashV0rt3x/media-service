@@ -74,8 +74,9 @@
     }
   });
   video.addEventListener("waiting", function () {
-    // Stalls caused by the viewer seeking are not rebuffering.
-    if (qoe.started && qoe.stallAt === null && !video.seeking) {
+    // Stalls caused by seeking, or while the tab is in the background (browsers throttle
+    // hidden tabs), are not rebuffering.
+    if (qoe.started && qoe.stallAt === null && !video.seeking && document.visibilityState !== "hidden") {
       qoe.stallAt = performance.now();
       qoe.rebufferCount++;
     }
@@ -90,7 +91,7 @@
       if (st) qoe.bytes += st.total || st.loaded || 0;
     });
     hls.on(window.Hls.Events.ERROR, function (_e, data) {
-      if (qoe.errors.length < 20) qoe.errors.push({ type: data.type || "otherError", fatal: !!data.fatal });
+      if (qoe.errors.length < 20) qoe.errors.push({ type: data.type || "otherError", details: data.details || "", fatal: !!data.fatal });
     });
   }
   setInterval(function () {
@@ -117,7 +118,12 @@
   };
   window.MSPlayer.flushQoE = function () { sendQoE(false); };
   setInterval(function () { sendQoE(false); }, 30000);
-  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") sendQoE(true); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") {
+      sendQoE(true);
+      qoe.stallAt = null; // don't count background time as a stall
+    }
+  });
   window.addEventListener("pagehide", function () { sendQoE(true); });
 
   // ---- moving watermark ---------------------------------------------------------------
