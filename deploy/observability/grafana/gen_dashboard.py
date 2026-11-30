@@ -64,8 +64,8 @@ stat("Avg startup time (1h)",
      "sum(rate(media_qoe_startup_seconds_sum[1h])) / clamp_min(sum(rate(media_qoe_startup_seconds_count[1h])), 1e-9)",
      "s", 4, thresholds=[(2, "red")], desc="Target < 2 s")
 stat("Rebuffering ratio (1h)",
-     "sum(rate(media_qoe_rebuffer_seconds_total[1h])) / clamp_min(sum(rate(media_qoe_watch_seconds_total[1h])) + "
-     "sum(rate(media_qoe_rebuffer_seconds_total[1h])), 1e-9)",
+     "(sum(rate(media_qoe_rebuffer_seconds_total[1h])) or vector(0)) / clamp_min(sum(rate(media_qoe_watch_seconds_total[1h])) + "
+     "(sum(rate(media_qoe_rebuffer_seconds_total[1h])) or vector(0)), 1e-9)",
      "percentunit", 8, thresholds=[(0.01, "red")], desc="Target < 1 %")
 stat("Fatal player errors (1h)", 'sum(increase(media_qoe_errors_total{fatal="true"}[1h])) or vector(0)', "short", 12,
      thresholds=[(1, "orange"), (10, "red")])
@@ -82,12 +82,12 @@ ts("Startup time", [
     ("sum(rate(media_qoe_startup_seconds_sum[10m])) / clamp_min(sum(rate(media_qoe_startup_seconds_count[10m])), 1e-9)", "avg")],
    "s", 0)
 ts("Rebuffering ratio by device", [
-    ("sum by (device) (rate(media_qoe_rebuffer_seconds_total[10m])) / clamp_min(sum by (device) (rate(media_qoe_watch_seconds_total[10m])) + "
-     "sum by (device) (rate(media_qoe_rebuffer_seconds_total[10m])), 1e-9)", "{{device}}")], "percentunit", 12)
+    ("(sum by (device) (rate(media_qoe_rebuffer_seconds_total[10m])) or 0 * sum by (device) (rate(media_qoe_watch_seconds_total[10m]))) / "
+     "clamp_min(sum by (device) (rate(media_qoe_watch_seconds_total[10m])), 1e-9)", "{{device}}")], "percentunit", 12)
 advance(8)
 ts("Viewers by rendition (watch seconds per second)", [
     ("sum by (height) (rate(media_qoe_watch_seconds_total[5m]))", "{{height}}p")], "short", 0, w=8)
-ts("Player errors", [("sum by (type, fatal) (rate(media_qoe_errors_total[5m])) * 60", "{{type}} fatal={{fatal}}")], "short", 8, w=8,
+ts("Player errors", [("sum by (type, fatal) (rate(media_qoe_errors_total[5m])) * 60 or vector(0)", "{{type}} fatal={{fatal}}")], "short", 8, w=8,
    desc="errors per minute")
 ts("Delivered bandwidth (player-reported)", [("sum(rate(media_qoe_bytes_total[5m])) * 8", "bits/s")], "bps", 16, w=8)
 advance(8)
