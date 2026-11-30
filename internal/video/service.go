@@ -390,3 +390,13 @@ func (s *Service) StaleUploads(ctx context.Context, olderThan time.Time) ([]db.V
 func (s *Service) Tenant(ctx context.Context, id string) (db.Tenant, error) {
 	return s.q.GetTenant(ctx, id)
 }
+
+// FailedUnpurged lists failed videos (failed before olderThan) whose source is still stored.
+func (s *Service) FailedUnpurged(ctx context.Context, olderThan time.Time) ([]db.Video, error) {
+	return s.q.ListFailedUnpurged(ctx, olderThan)
+}
+
+// MarkSourcePurged records that a failed video's source upload was deleted.
+func (s *Service) MarkSourcePurged(ctx context.Context, id string) error {
+	return s.q.MarkSourcePurged(ctx, id)
+}
