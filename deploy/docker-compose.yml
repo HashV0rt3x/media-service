@@ -125,6 +125,38 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Postgres dump every 6 h (14 days kept) and restic snapshots of the media volume.
+  # BACKUP_DIR is a host directory; in production use an off-host RESTIC_REPOSITORY too.
+  pg-backup:
+    image: localhost/media-service-postgres:dev
+    entrypoint: ["/bin/sh", "/backup/pg-backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: media
+      PGDATABASE: media
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_INTERVAL: ${BACKUP_INTERVAL:-21600}
+    volumes:
+      - ./backup:/backup:ro,z
+      - ${BACKUP_DIR:-./backups}:/backups:z
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  media-backup:
+    image: docker.io/restic/restic:0.19.1
+    entrypoint: ["/bin/sh", "/backup/media-backup.sh"]
+    environment:
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:?set RESTIC_PASSWORD in deploy/.env}
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:-/backups/restic}
+      BACKUP_INTERVAL: ${BACKUP_INTERVAL:-21600}
+    volumes:
+      - ./backup:/backup:ro,z
+      - ${BACKUP_DIR:-./backups}:/backups:z
+      - media:/data/media:ro
+    restart: unless-stopped
+
 volumes:
   pgdata:
   media:
