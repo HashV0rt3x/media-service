@@ -418,9 +418,10 @@ func (q *Queries) ListDueTrackGarbage(ctx context.Context, arg ListDueTrackGarba
 }
 
 const listSubtitleTracks = `-- name: ListSubtitleTracks :many
-SELECT id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at, position FROM subtitle_tracks WHERE video_id = $1 ORDER BY created_at, id
+SELECT id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at, position FROM subtitle_tracks WHERE video_id = $1 ORDER BY position, created_at, id
 `
 
+// Player/menu order: position (set by the compat "reorder"), then the order they were added.
 func (q *Queries) ListSubtitleTracks(ctx context.Context, videoID string) ([]SubtitleTrack, error) {
 	rows, err := q.db.Query(ctx, listSubtitleTracks, videoID)
 	if err != nil {
@@ -565,6 +566,24 @@ type SetSubtitleDirParams struct {
 func (q *Queries) SetSubtitleDir(ctx context.Context, arg SetSubtitleDirParams) error {
 	_, err := q.db.Exec(ctx, setSubtitleDir, arg.Dir, arg.ID)
 	return err
+}
+
+const setSubtitlePosition = `-- name: SetSubtitlePosition :execrows
+UPDATE subtitle_tracks SET position = $1, updated_at = now() WHERE id = $2 AND video_id = $3
+`
+
+type SetSubtitlePositionParams struct {
+	Position int32
+	ID       string
+	VideoID  string
+}
+
+func (q *Queries) SetSubtitlePosition(ctx context.Context, arg SetSubtitlePositionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSubtitlePosition, arg.Position, arg.ID, arg.VideoID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setVideoAudioLayout = `-- name: SetVideoAudioLayout :exec

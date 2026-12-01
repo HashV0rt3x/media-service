@@ -377,6 +377,10 @@ func (s *Service) publishSubtitle(ctx context.Context, q *db.Queries, v db.Video
 			return fmt.Errorf("store subtitle segment: %w", err)
 		}
 	}
+	// the whole track as one file (download link of the compatibility API, contract §8)
+	if err := s.store.Put(ctx, storage.SubtitleKey(v.ID, dir, FullVTT), strings.NewReader(subtitle.WebVTT(cues))); err != nil {
+		return fmt.Errorf("store full subtitle: %w", err)
+	}
 	if err := s.store.Put(ctx, storage.SubtitleKey(v.ID, dir, subtitle.Playlist), strings.NewReader(pl)); err != nil {
 		return fmt.Errorf("store subtitle playlist: %w", err)
 	}
@@ -1080,4 +1084,62 @@ func Ignored(v db.Video) []IgnoredStream {
 	var ig []IgnoredStream
 	_ = json.Unmarshal(v.IgnoredStreams, &ig)
 	return ig
+}
+
+// FullVTT is the file name of a published subtitle track as one WebVTT document.
+const FullVTT = "all.vtt"
+
+// FullVTTKey returns the storage key of the complete WebVTT file of a published subtitle track,
+// writing it first for tracks published before the file existed. ok is false while the track is
+// not published yet (the video's duration is unknown).
+func (s *Service) FullVTTKey(ctx context.Context, t db.SubtitleTrack) (key string, ok bool, err error) {
+	if t.Dir == nil {
+		return "", false, nil
+	}
+	key = storage.SubtitleKey(t.VideoID, *t.Dir, FullVTT)
+	exists, err := s.store.Exists(ctx, key)
+	if err != nil || exists {
+		return key, err == nil, err
+	}
+	doc, err := subtitle.Parse([]byte(t.Vtt))
+	if err != nil {
+		return "", false, fmt.Errorf("stored subtitle %s: %w", t.ID, err)
+	}
+	cues := subtitle.Shift(doc.Cues, time.Duration(t.OffsetMs)*time.Millisecond)
+	if err := s.store.Put(ctx, key, strings.NewReader(subtitle.WebVTT(cues))); err != nil {
+		return "", false, fmt.Errorf("store full subtitle: %w", err)
+	}
+	return key, true, nil
+}
+
+// ReorderSubtitles sets the order of a video's subtitle tracks (player menu and master
+// playlist). ids must list every subtitle track of the video exactly once.
+func (s *Service) ReorderSubtitles(ctx context.Context, v db.Video, ids []string) ([]db.SubtitleTrack, error) {
+	var out []db.SubtitleTrack
+	err := s.mutate(ctx, v.ID, true, func(ctx context.Context, q *db.Queries, _ pgx.Tx) error {
+		cur, err := q.ListSubtitleTracks(ctx, v.ID)
+		if err != nil {
+			return err
+		}
+		if len(ids) != len(cur) {
+			return inputErr("subtitles", "pass every subtitle of the video exactly once")
+		}
+		seen := map[string]bool{}
+		for i, id := range ids {
+			if seen[id] {
+				return inputErr("subtitles", "subtitle %s is listed twice", id)
+			}
+			seen[id] = true
+			n, err := q.SetSubtitlePosition(ctx, db.SetSubtitlePositionParams{ID: id, VideoID: v.ID, Position: int32(i)}) // #nosec G115 -- bounded by len(cur)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return ErrNotFound
+			}
+		}
+		out, err = q.ListSubtitleTracks(ctx, v.ID)
+		return err
+	})
+	return out, err
 }
