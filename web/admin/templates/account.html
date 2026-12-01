@@ -1,12 +1,14 @@
 {{define "content"}}
 {{with .Data}}
 <div class="page-head">
-  <div><h1>{{t "account.title"}}</h1><p class="subtitle">{{$.Admin.Email}}</p></div>
+  <div><h1>{{t "account.title"}} <span class="badge role-{{.Role}}">{{t (print "role." .Role)}}</span></h1><p class="subtitle">{{$.Admin.Email}}{{if .TenantName}} · {{.TenantName}}{{end}}</p></div>
 </div>
 <div class="cols">
 <section class="card">
   <div class="card-head"><h2>{{t "account.2fa"}}</h2>{{if .TOTPEnabled}}<span class="badge badge-ready">{{t "account.2fa_on"}}</span>{{else if not .PendingKey}}<span class="badge">{{t "account.2fa_off"}}</span>{{end}}</div>
-  {{if .TOTPEnabled}}
+  {{if and .TOTPEnabled .Required}}
+    <p class="muted">{{t "account.2fa_required"}}</p>
+  {{else if .TOTPEnabled}}
     <form method="post" action="/admin/account/2fa/disable" class="form">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}">
       <label>{{t "login.password"}}<input type="password" name="password" required autocomplete="current-password"></label>
@@ -25,7 +27,7 @@
       <div><button class="btn btn-primary" type="submit">{{t "account.2fa_confirm"}}</button></div>
     </form>
   {{else}}
-    <p class="muted">{{t "account.2fa_help"}}</p>
+    <p class="muted">{{if .Required}}{{t "account.2fa_required"}}{{else}}{{t "account.2fa_help"}}{{end}}</p>
     <form method="post" action="/admin/account/2fa/start" class="form">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}">
       <div><button class="btn btn-primary" type="submit">{{t "account.2fa_enable"}}</button></div>

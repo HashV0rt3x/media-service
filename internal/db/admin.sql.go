@@ -13,10 +13,16 @@ import (
 
 const adminCountFailuresSince = `-- name: AdminCountFailuresSince :one
 SELECT count(*)::bigint FROM videos WHERE status = 'failed' AND updated_at >= $1
+  AND ($2::uuid IS NULL OR tenant_id = $2)
 `
 
-func (q *Queries) AdminCountFailuresSince(ctx context.Context, since time.Time) (int64, error) {
-	row := q.db.QueryRow(ctx, adminCountFailuresSince, since)
+type AdminCountFailuresSinceParams struct {
+	Since    time.Time
+	TenantID *string
+}
+
+func (q *Queries) AdminCountFailuresSince(ctx context.Context, arg AdminCountFailuresSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, adminCountFailuresSince, arg.Since, arg.TenantID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -192,9 +198,15 @@ const adminRecentFailures = `-- name: AdminRecentFailures :many
 SELECT v.id, v.title, v.failure_reason, v.updated_at, t.name AS tenant_name
 FROM videos v JOIN tenants t ON t.id = v.tenant_id
 WHERE v.status = 'failed' AND v.updated_at >= $1
+  AND ($2::uuid IS NULL OR v.tenant_id = $2)
 ORDER BY v.updated_at DESC
 LIMIT 20
 `
+
+type AdminRecentFailuresParams struct {
+	Since    time.Time
+	TenantID *string
+}
 
 type AdminRecentFailuresRow struct {
 	ID            string
@@ -204,8 +216,8 @@ type AdminRecentFailuresRow struct {
 	TenantName    string
 }
 
-func (q *Queries) AdminRecentFailures(ctx context.Context, since time.Time) ([]AdminRecentFailuresRow, error) {
-	rows, err := q.db.Query(ctx, adminRecentFailures, since)
+func (q *Queries) AdminRecentFailures(ctx context.Context, arg AdminRecentFailuresParams) ([]AdminRecentFailuresRow, error) {
+	rows, err := q.db.Query(ctx, adminRecentFailures, arg.Since, arg.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -330,9 +342,11 @@ func (q *Queries) AdminSearchVideos(ctx context.Context, arg AdminSearchVideosPa
 
 const adminStorageTotals = `-- name: AdminStorageTotals :one
 SELECT
-  (SELECT COALESCE(sum(source_size_bytes), 0) FROM videos WHERE deleted_at IS NULL AND source_purged_at IS NULL)::bigint AS source_bytes,
+  (SELECT COALESCE(sum(source_size_bytes), 0) FROM videos WHERE deleted_at IS NULL AND source_purged_at IS NULL
+     AND ($1::uuid IS NULL OR tenant_id = $1))::bigint AS source_bytes,
   (SELECT COALESCE(sum(r.size_bytes), 0) FROM renditions r JOIN videos v ON v.id = r.video_id
-     WHERE v.deleted_at IS NULL AND r.status = 'ready')::bigint AS hls_bytes
+     WHERE v.deleted_at IS NULL AND r.status = 'ready'
+     AND ($1::uuid IS NULL OR v.tenant_id = $1))::bigint AS hls_bytes
 `
 
 type AdminStorageTotalsRow struct {
@@ -340,8 +354,8 @@ type AdminStorageTotalsRow struct {
 	HlsBytes    int64
 }
 
-func (q *Queries) AdminStorageTotals(ctx context.Context) (AdminStorageTotalsRow, error) {
-	row := q.db.QueryRow(ctx, adminStorageTotals)
+func (q *Queries) AdminStorageTotals(ctx context.Context, tenantID *string) (AdminStorageTotalsRow, error) {
+	row := q.db.QueryRow(ctx, adminStorageTotals, tenantID)
 	var i AdminStorageTotalsRow
 	err := row.Scan(&i.SourceBytes, &i.HlsBytes)
 	return i, err
@@ -354,6 +368,7 @@ SELECT t.id, t.name, t.allowed_domains, t.max_upload_bytes, t.max_duration_secon
      WHERE v.tenant_id = t.id AND v.deleted_at IS NULL AND v.status <> 'failed')::bigint AS used_bytes,
   (SELECT count(*) FROM api_keys k WHERE k.tenant_id = t.id AND k.revoked_at IS NULL)::bigint AS active_keys
 FROM tenants t
+WHERE $1::uuid IS NULL OR t.id = $1
 ORDER BY t.name
 `
 
@@ -375,8 +390,8 @@ type AdminTenantStatsRow struct {
 	ActiveKeys         int64
 }
 
-func (q *Queries) AdminTenantStats(ctx context.Context) ([]AdminTenantStatsRow, error) {
-	rows, err := q.db.Query(ctx, adminTenantStats)
+func (q *Queries) AdminTenantStats(ctx context.Context, tenantID *string) ([]AdminTenantStatsRow, error) {
+	rows, err := q.db.Query(ctx, adminTenantStats, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -412,7 +427,9 @@ func (q *Queries) AdminTenantStats(ctx context.Context) ([]AdminTenantStatsRow, 
 }
 
 const adminVideoStatusCounts = `-- name: AdminVideoStatusCounts :many
-SELECT status, partial, count(*)::bigint AS n FROM videos WHERE deleted_at IS NULL GROUP BY 1, 2 ORDER BY 1, 2
+SELECT status, partial, count(*)::bigint AS n FROM videos
+WHERE deleted_at IS NULL AND ($1::uuid IS NULL OR tenant_id = $1)
+GROUP BY 1, 2 ORDER BY 1, 2
 `
 
 type AdminVideoStatusCountsRow struct {
@@ -421,8 +438,8 @@ type AdminVideoStatusCountsRow struct {
 	N       int64
 }
 
-func (q *Queries) AdminVideoStatusCounts(ctx context.Context) ([]AdminVideoStatusCountsRow, error) {
-	rows, err := q.db.Query(ctx, adminVideoStatusCounts)
+func (q *Queries) AdminVideoStatusCounts(ctx context.Context, tenantID *string) ([]AdminVideoStatusCountsRow, error) {
+	rows, err := q.db.Query(ctx, adminVideoStatusCounts, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -453,13 +470,19 @@ func (q *Queries) CompleteAdminSessionMFA(ctx context.Context, id string) error 
 const copyWebhookDelivery = `-- name: CopyWebhookDelivery :one
 INSERT INTO webhook_deliveries (endpoint_id, tenant_id, event_id, event_type, payload)
 SELECT src.endpoint_id, src.tenant_id, src.event_id, src.event_type, src.payload
-FROM webhook_deliveries AS src WHERE src.id = $1
+FROM webhook_deliveries AS src
+WHERE src.id = $1 AND ($2::uuid IS NULL OR src.tenant_id = $2)
 RETURNING id, endpoint_id, tenant_id, event_id, event_type, payload, status, attempts, last_status_code, last_error, last_attempt_at, delivered_at, created_at
 `
 
+type CopyWebhookDeliveryParams struct {
+	SourceID string
+	TenantID *string
+}
+
 // Resend: a new delivery row with the same event (same event id, so receivers can dedupe).
-func (q *Queries) CopyWebhookDelivery(ctx context.Context, sourceID string) (WebhookDelivery, error) {
-	row := q.db.QueryRow(ctx, copyWebhookDelivery, sourceID)
+func (q *Queries) CopyWebhookDelivery(ctx context.Context, arg CopyWebhookDeliveryParams) (WebhookDelivery, error) {
+	row := q.db.QueryRow(ctx, copyWebhookDelivery, arg.SourceID, arg.TenantID)
 	var i WebhookDelivery
 	err := row.Scan(
 		&i.ID,
@@ -480,17 +503,31 @@ func (q *Queries) CopyWebhookDelivery(ctx context.Context, sourceID string) (Web
 }
 
 const createAdmin = `-- name: CreateAdmin :one
-INSERT INTO admins (email, name, password_hash) VALUES ($1, $2, $3) RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme
+INSERT INTO admins (email, name, password_hash, role, tenant_id, require_2fa, invited_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by
 `
 
 type CreateAdminParams struct {
 	Email        string
 	Name         string
-	PasswordHash string
+	PasswordHash *string
+	Role         string
+	TenantID     *string
+	Require2fa   bool
+	InvitedBy    *string
 }
 
 func (q *Queries) CreateAdmin(ctx context.Context, arg CreateAdminParams) (Admin, error) {
-	row := q.db.QueryRow(ctx, createAdmin, arg.Email, arg.Name, arg.PasswordHash)
+	row := q.db.QueryRow(ctx, createAdmin,
+		arg.Email,
+		arg.Name,
+		arg.PasswordHash,
+		arg.Role,
+		arg.TenantID,
+		arg.Require2fa,
+		arg.InvitedBy,
+	)
 	var i Admin
 	err := row.Scan(
 		&i.ID,
@@ -507,6 +544,10 @@ func (q *Queries) CreateAdmin(ctx context.Context, arg CreateAdminParams) (Admin
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Theme,
+		&i.Role,
+		&i.TenantID,
+		&i.Require2fa,
+		&i.InvitedBy,
 	)
 	return i, err
 }
@@ -552,6 +593,38 @@ func (q *Queries) CreateAdminSession(ctx context.Context, arg CreateAdminSession
 	return i, err
 }
 
+const createInvite = `-- name: CreateInvite :one
+INSERT INTO admin_invites (admin_id, token_hash, created_by, expires_at)
+VALUES ($1, $2, $3, $4) RETURNING id, admin_id, token_hash, created_by, created_at, expires_at, used_at
+`
+
+type CreateInviteParams struct {
+	AdminID   string
+	TokenHash string
+	CreatedBy *string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (AdminInvite, error) {
+	row := q.db.QueryRow(ctx, createInvite,
+		arg.AdminID,
+		arg.TokenHash,
+		arg.CreatedBy,
+		arg.ExpiresAt,
+	)
+	var i AdminInvite
+	err := row.Scan(
+		&i.ID,
+		&i.AdminID,
+		&i.TokenHash,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.UsedAt,
+	)
+	return i, err
+}
+
 const deleteAdminSession = `-- name: DeleteAdminSession :exec
 DELETE FROM admin_sessions WHERE id = $1
 `
@@ -583,7 +656,7 @@ func (q *Queries) DeleteExpiredAdminSessions(ctx context.Context, idleBefore tim
 }
 
 const getAdmin = `-- name: GetAdmin :one
-SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme FROM admins WHERE id = $1
+SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by FROM admins WHERE id = $1
 `
 
 func (q *Queries) GetAdmin(ctx context.Context, id string) (Admin, error) {
@@ -604,12 +677,16 @@ func (q *Queries) GetAdmin(ctx context.Context, id string) (Admin, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Theme,
+		&i.Role,
+		&i.TenantID,
+		&i.Require2fa,
+		&i.InvitedBy,
 	)
 	return i, err
 }
 
 const getAdminByEmail = `-- name: GetAdminByEmail :one
-SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme FROM admins WHERE email = $1
+SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by FROM admins WHERE email = $1
 `
 
 func (q *Queries) GetAdminByEmail(ctx context.Context, email string) (Admin, error) {
@@ -630,6 +707,10 @@ func (q *Queries) GetAdminByEmail(ctx context.Context, email string) (Admin, err
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Theme,
+		&i.Role,
+		&i.TenantID,
+		&i.Require2fa,
+		&i.InvitedBy,
 	)
 	return i, err
 }
@@ -656,13 +737,14 @@ func (q *Queries) GetAdminSession(ctx context.Context, id string) (AdminSession,
 }
 
 const insertAudit = `-- name: InsertAudit :exec
-INSERT INTO admin_audit_log (admin_id, admin_email, action, target_type, target_id, details, success, ip)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO admin_audit_log (admin_id, admin_email, tenant_id, action, target_type, target_id, details, success, ip)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertAuditParams struct {
 	AdminID    *string
 	AdminEmail string
+	TenantID   *string
 	Action     string
 	TargetType string
 	TargetID   string
@@ -675,6 +757,7 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 	_, err := q.db.Exec(ctx, insertAudit,
 		arg.AdminID,
 		arg.AdminEmail,
+		arg.TenantID,
 		arg.Action,
 		arg.TargetType,
 		arg.TargetID,
@@ -686,11 +769,14 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 }
 
 const listAdmins = `-- name: ListAdmins :many
-SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme FROM admins ORDER BY created_at
+SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by FROM admins
+WHERE $1::uuid IS NULL OR tenant_id = $1
+ORDER BY email
 `
 
-func (q *Queries) ListAdmins(ctx context.Context) ([]Admin, error) {
-	rows, err := q.db.Query(ctx, listAdmins)
+// Users visible in a scope: all (tenant_id NULL = platform_admin) or one tenant's users.
+func (q *Queries) ListAdmins(ctx context.Context, tenantID *string) ([]Admin, error) {
+	rows, err := q.db.Query(ctx, listAdmins, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -713,6 +799,10 @@ func (q *Queries) ListAdmins(ctx context.Context) ([]Admin, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Theme,
+			&i.Role,
+			&i.TenantID,
+			&i.Require2fa,
+			&i.InvitedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -725,17 +815,19 @@ func (q *Queries) ListAdmins(ctx context.Context) ([]Admin, error) {
 }
 
 const listAudit = `-- name: ListAudit :many
-SELECT id, admin_id, admin_email, action, target_type, target_id, details, success, ip, created_at FROM admin_audit_log
-WHERE ($1::text IS NULL OR admin_email = $1)
-  AND ($2::text IS NULL OR action = $2)
-  AND ($3::timestamptz IS NULL OR created_at >= $3)
-  AND ($4::timestamptz IS NULL OR created_at < $4)
-  AND ($5::bigint IS NULL OR id < $5)
+SELECT id, admin_id, admin_email, action, target_type, target_id, details, success, ip, created_at, tenant_id FROM admin_audit_log
+WHERE ($1::uuid IS NULL OR tenant_id = $1)
+  AND ($2::text IS NULL OR admin_email = $2)
+  AND ($3::text IS NULL OR action = $3)
+  AND ($4::timestamptz IS NULL OR created_at >= $4)
+  AND ($5::timestamptz IS NULL OR created_at < $5)
+  AND ($6::bigint IS NULL OR id < $6)
 ORDER BY id DESC
-LIMIT $6
+LIMIT $7
 `
 
 type ListAuditParams struct {
+	TenantID   *string
 	AdminEmail *string
 	Action     *string
 	Since      *time.Time
@@ -746,6 +838,7 @@ type ListAuditParams struct {
 
 func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]AdminAuditLog, error) {
 	rows, err := q.db.Query(ctx, listAudit,
+		arg.TenantID,
 		arg.AdminEmail,
 		arg.Action,
 		arg.Since,
@@ -771,6 +864,7 @@ func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]AdminAu
 			&i.Success,
 			&i.Ip,
 			&i.CreatedAt,
+			&i.TenantID,
 		); err != nil {
 			return nil, err
 		}
@@ -783,11 +877,13 @@ func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]AdminAu
 }
 
 const listAuditActions = `-- name: ListAuditActions :many
-SELECT DISTINCT action FROM admin_audit_log ORDER BY action
+SELECT DISTINCT action FROM admin_audit_log
+WHERE $1::uuid IS NULL OR tenant_id = $1
+ORDER BY action
 `
 
-func (q *Queries) ListAuditActions(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, listAuditActions)
+func (q *Queries) ListAuditActions(ctx context.Context, tenantID *string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listAuditActions, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -806,6 +902,112 @@ func (q *Queries) ListAuditActions(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listUsers = `-- name: ListUsers :many
+SELECT a.id, a.email, a.name, a.password_hash, a.totp_secret_enc, a.totp_enabled, a.totp_last_step, a.failed_logins, a.locked_until, a.last_login_at, a.disabled_at, a.created_at, a.updated_at, a.theme, a.role, a.tenant_id, a.require_2fa, a.invited_by, t.name AS tenant_name, inv.expires_at AS invite_expires_at
+FROM admins a
+LEFT JOIN tenants t ON t.id = a.tenant_id
+LEFT JOIN admin_invites inv ON inv.admin_id = a.id AND inv.used_at IS NULL
+WHERE $1::uuid IS NULL OR a.tenant_id = $1
+ORDER BY a.tenant_id IS NOT NULL, t.name, a.email
+`
+
+type ListUsersRow struct {
+	ID              string
+	Email           string
+	Name            string
+	PasswordHash    *string
+	TotpSecretEnc   []byte
+	TotpEnabled     bool
+	TotpLastStep    int64
+	FailedLogins    int32
+	LockedUntil     *time.Time
+	LastLoginAt     *time.Time
+	DisabledAt      *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Theme           string
+	Role            string
+	TenantID        *string
+	Require2fa      bool
+	InvitedBy       *string
+	TenantName      *string
+	InviteExpiresAt *time.Time
+}
+
+func (q *Queries) ListUsers(ctx context.Context, tenantID *string) ([]ListUsersRow, error) {
+	rows, err := q.db.Query(ctx, listUsers, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUsersRow
+	for rows.Next() {
+		var i ListUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Name,
+			&i.PasswordHash,
+			&i.TotpSecretEnc,
+			&i.TotpEnabled,
+			&i.TotpLastStep,
+			&i.FailedLogins,
+			&i.LockedUntil,
+			&i.LastLoginAt,
+			&i.DisabledAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Theme,
+			&i.Role,
+			&i.TenantID,
+			&i.Require2fa,
+			&i.InvitedBy,
+			&i.TenantName,
+			&i.InviteExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockActiveAdmins = `-- name: LockActiveAdmins :many
+SELECT id FROM admins
+WHERE role = $1 AND tenant_id IS NOT DISTINCT FROM $2
+  AND disabled_at IS NULL AND password_hash IS NOT NULL
+FOR UPDATE
+`
+
+type LockActiveAdminsParams struct {
+	Role     string
+	TenantID *string
+}
+
+// Active (accepted, not disabled) users with a role in one scope, locked for a last-admin check.
+func (q *Queries) LockActiveAdmins(ctx context.Context, arg LockActiveAdminsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, lockActiveAdmins, arg.Role, arg.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recordAdminLoginFailure = `-- name: RecordAdminLoginFailure :one
 UPDATE admins
 SET failed_logins = failed_logins + 1,
@@ -813,7 +1015,7 @@ SET failed_logins = failed_logins + 1,
                         THEN now() + make_interval(secs => $2::float8) ELSE locked_until END,
     updated_at = now()
 WHERE id = $3
-RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme
+RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by
 `
 
 type RecordAdminLoginFailureParams struct {
@@ -841,6 +1043,10 @@ func (q *Queries) RecordAdminLoginFailure(ctx context.Context, arg RecordAdminLo
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Theme,
+		&i.Role,
+		&i.TenantID,
+		&i.Require2fa,
+		&i.InvitedBy,
 	)
 	return i, err
 }
@@ -851,6 +1057,15 @@ UPDATE admins SET failed_logins = 0, locked_until = NULL, last_login_at = now(),
 
 func (q *Queries) RecordAdminLoginSuccess(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, recordAdminLoginSuccess, id)
+	return err
+}
+
+const resetAdminTOTP = `-- name: ResetAdminTOTP :exec
+UPDATE admins SET totp_secret_enc = NULL, totp_enabled = false, totp_last_step = 0, updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) ResetAdminTOTP(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, resetAdminTOTP, id)
 	return err
 }
 
@@ -866,17 +1081,55 @@ func (q *Queries) ResetAdminTOTPByEmail(ctx context.Context, email string) (int6
 	return result.RowsAffected(), nil
 }
 
+const revokeInvites = `-- name: RevokeInvites :exec
+DELETE FROM admin_invites WHERE admin_id = $1 AND used_at IS NULL
+`
+
+// Unused invites of a user stop working (a new link replaces the old one).
+func (q *Queries) RevokeInvites(ctx context.Context, adminID string) error {
+	_, err := q.db.Exec(ctx, revokeInvites, adminID)
+	return err
+}
+
+const setAdminDisabled = `-- name: SetAdminDisabled :exec
+UPDATE admins SET disabled_at = CASE WHEN $1::bool THEN now() ELSE NULL END, updated_at = now() WHERE id = $2
+`
+
+type SetAdminDisabledParams struct {
+	Disabled bool
+	ID       string
+}
+
+func (q *Queries) SetAdminDisabled(ctx context.Context, arg SetAdminDisabledParams) error {
+	_, err := q.db.Exec(ctx, setAdminDisabled, arg.Disabled, arg.ID)
+	return err
+}
+
 const setAdminPassword = `-- name: SetAdminPassword :exec
 UPDATE admins SET password_hash = $1, updated_at = now() WHERE id = $2
 `
 
 type SetAdminPasswordParams struct {
-	PasswordHash string
+	PasswordHash *string
 	ID           string
 }
 
 func (q *Queries) SetAdminPassword(ctx context.Context, arg SetAdminPasswordParams) error {
 	_, err := q.db.Exec(ctx, setAdminPassword, arg.PasswordHash, arg.ID)
+	return err
+}
+
+const setAdminRole = `-- name: SetAdminRole :exec
+UPDATE admins SET role = $1, updated_at = now() WHERE id = $2
+`
+
+type SetAdminRoleParams struct {
+	Role string
+	ID   string
+}
+
+func (q *Queries) SetAdminRole(ctx context.Context, arg SetAdminRoleParams) error {
+	_, err := q.db.Exec(ctx, setAdminRole, arg.Role, arg.ID)
 	return err
 }
 
@@ -961,4 +1214,23 @@ func (q *Queries) UseAdminTOTPStep(ctx context.Context, arg UseAdminTOTPStepPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const useInvite = `-- name: UseInvite :one
+UPDATE admin_invites SET used_at = $1::timestamptz
+WHERE token_hash = $2 AND used_at IS NULL AND expires_at > $1::timestamptz
+RETURNING admin_id
+`
+
+type UseInviteParams struct {
+	Now       time.Time
+	TokenHash string
+}
+
+// Consumes a valid invite exactly once (single use, not expired).
+func (q *Queries) UseInvite(ctx context.Context, arg UseInviteParams) (string, error) {
+	row := q.db.QueryRow(ctx, useInvite, arg.Now, arg.TokenHash)
+	var admin_id string
+	err := row.Scan(&admin_id)
+	return admin_id, err
 }

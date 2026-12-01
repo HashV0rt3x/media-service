@@ -7,7 +7,8 @@
 </div>
 <section class="card">
   <form id="upload-form" class="form grid2" data-msg-done="{{t "upload.done"}}" data-msg-error="{{t "upload.error"}}" data-msg-resuming="{{t "upload.resuming"}}" data-msg-uploading="{{t "upload.uploading"}}" data-msg-open="{{t "upload.open_video"}}">
-    <label>{{t "col.tenant"}}<select name="tenant_id" required>{{range .Data}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+    {{if $.Can.tenants}}<label>{{t "col.tenant"}}<select name="tenant_id" required>{{range .Data}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+    {{else}}{{range .Data}}<input type="hidden" name="tenant_id" value="{{.ID}}">{{end}}{{end}}
     <label>{{t "col.title"}}<input name="title" maxlength="500" placeholder="{{t "upload.title_ph"}}"></label>
   </form>
   <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-describedby="drop-help">

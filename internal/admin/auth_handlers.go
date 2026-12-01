@@ -82,9 +82,13 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusInternalServerError, "err.internal")
 		return
 	}
-	ok, verr := VerifyPassword(pw, a.PasswordHash)
+	ok, verr := VerifyPassword(pw, hashOf(a))
 	now := s.Now()
 	switch {
+	case a.PasswordHash == nil: // invite not accepted yet: same answer and work as a wrong password
+		s.audit(r, &a, "", "login.failure", "admin", a.ID, map[string]any{"reason": "invite_pending"}, false)
+		s.loginFailed(w, r, http.StatusUnauthorized, email, "login.err_invalid")
+		return
 	case a.DisabledAt != nil:
 		s.audit(r, &a, "", "login.failure", "admin", a.ID, map[string]any{"reason": "disabled"}, false)
 		s.loginFailed(w, r, http.StatusUnauthorized, email, "login.err_invalid")
@@ -217,6 +221,9 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 type accountView struct {
 	TOTPEnabled bool
+	Required    bool // 2FA mandatory (ADMIN_REQUIRE_2FA or invited user)
+	Role        string
+	TenantName  string
 	PendingURI  template.URL // otpauth:// link, built by us (html/template would neutralise the scheme)
 	PendingKey  string
 }
@@ -224,14 +231,14 @@ type accountView struct {
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request) {
 	sess, _ := sessionFrom(r.Context())
 	pd := s.base(r, "account", "account.title")
-	pd.Data = accountView{TOTPEnabled: sess.Admin.TotpEnabled}
+	pd.Data = s.accountData(r, accountView{TOTPEnabled: sess.Admin.TotpEnabled})
 	s.render(w, r, http.StatusOK, "account", pd)
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	sess, _ := sessionFrom(r.Context())
 	a := sess.Admin
-	ok, err := VerifyPassword(r.PostFormValue("current"), a.PasswordHash)
+	ok, err := VerifyPassword(r.PostFormValue("current"), hashOf(a))
 	newPw := r.PostFormValue("new")
 	if err != nil || !ok || CheckPolicy(newPw) != nil || newPw != r.PostFormValue("confirm") {
 		s.audit(r, &a, "", "password.change", "admin", a.ID, nil, false)
@@ -240,7 +247,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	h, err := HashPassword(newPw)
 	if err == nil {
-		err = s.q.SetAdminPassword(r.Context(), db.SetAdminPasswordParams{ID: a.ID, PasswordHash: h})
+		err = s.q.SetAdminPassword(r.Context(), db.SetAdminPasswordParams{ID: a.ID, PasswordHash: &h})
 	}
 	if err != nil {
 		s.errorPage(w, r, http.StatusInternalServerError, "err.internal")
@@ -278,7 +285,7 @@ func (s *Server) start2FA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pd := s.base(r, "account", "account.title")
-	pd.Data = accountView{PendingKey: groupKey(secret), PendingURI: template.URL(ProvisioningURI(s.Config.Issuer, a.Email, secret))} // #nosec G203 -- fixed scheme, escaped values
+	pd.Data = s.accountData(r, accountView{PendingKey: groupKey(secret), PendingURI: template.URL(ProvisioningURI(s.Config.Issuer, a.Email, secret))}) // #nosec G203 -- fixed scheme, escaped values
 	s.render(w, r, http.StatusOK, "account", pd)
 }
 
@@ -320,7 +327,12 @@ func (s *Server) confirm2FA(w http.ResponseWriter, r *http.Request) {
 func (s *Server) disable2FA(w http.ResponseWriter, r *http.Request) {
 	sess, _ := sessionFrom(r.Context())
 	a := sess.Admin
-	pwOK, _ := VerifyPassword(r.PostFormValue("password"), a.PasswordHash)
+	if s.Config.Require2FA || a.Require2fa {
+		s.audit(r, &a, "", "2fa.disable", "admin", a.ID, map[string]any{"reason": "required"}, false)
+		redirect(w, r, "/admin/account", "err.2fa_required")
+		return
+	}
+	pwOK, _ := VerifyPassword(r.PostFormValue("password"), hashOf(a))
 	secret, err := s.Sealer.Open(a.TotpSecretEnc, "admin-totp:"+a.ID)
 	_, codeOK := VerifyTOTP(secret, r.PostFormValue("code"), s.Now())
 	if !a.TotpEnabled || err != nil || !pwOK || !codeOK {
@@ -334,4 +346,17 @@ func (s *Server) disable2FA(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, &a, "", "2fa.disable", "admin", a.ID, nil, true)
 	redirect(w, r, "/admin/account", "ok.2fa_off")
+}
+
+// accountData adds the role, tenant and 2FA requirement of the signed-in user.
+func (s *Server) accountData(r *http.Request, v accountView) accountView {
+	sess, _ := sessionFrom(r.Context())
+	v.Role = sess.Admin.Role
+	v.Required = s.Config.Require2FA || sess.Admin.Require2fa
+	if sess.Admin.TenantID != nil {
+		if t, err := s.q.GetTenant(r.Context(), *sess.Admin.TenantID); err == nil {
+			v.TenantName = t.Name
+		}
+	}
+	return v
 }

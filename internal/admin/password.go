@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
+
+	"media-service/internal/db"
 )
 
 // Argon2id parameters (OWASP: m ≥ 19 MiB, t ≥ 2). 64 MiB / 2 passes / 2 lanes ≈ 100 ms on the
@@ -88,3 +90,12 @@ var dummyHash = func() string {
 	h, _ := HashPassword("not-a-real-password-for-timing")
 	return h
 }()
+
+// hashOf returns the account's password hash, or a dummy hash for an account whose invite is
+// not accepted yet (verification then costs the same and always fails).
+func hashOf(a db.Admin) string {
+	if a.PasswordHash == nil {
+		return dummyHash
+	}
+	return *a.PasswordHash
+}

@@ -78,7 +78,7 @@ func cmdDemoInit(ctx context.Context, _ []string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := q.CreateAdmin(ctx, db.CreateAdminParams{Email: email, Name: "Admin", PasswordHash: h}); err != nil {
+		if _, err := q.CreateAdmin(ctx, db.CreateAdminParams{Email: email, Name: "Admin", PasswordHash: &h, Role: admin.RolePlatformAdmin}); err != nil {
 			return fmt.Errorf("create admin: %w", err)
 		}
 		logf("admin %s created", email)

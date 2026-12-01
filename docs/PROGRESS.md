@@ -5,9 +5,9 @@
 
 ## Status
 
-- **Current phase:** 12 — Admin v2 (branch `feat/admin-v2`). Part 1 design **approved**
-  (2026-12-01, palette B "modern blue"). Now: Part 2 (users, roles, tenant isolation), then Part 3
-  (folder upload).
+- **Current phase:** 12 — Admin v2 (branch `feat/admin-v2`). Part 1 design approved; **Part 2
+  (users, roles, tenant isolation) done** (tests below). Now: Part 3 (folders + folder upload),
+  then screenshots of every page and the final Phase 12 evidence.
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -905,4 +905,38 @@ reload-safe), duplicate handling, role checks; Playwright in Chrome/Firefox/WebK
   12 sessions cascaded; audit rows keep the email) and its scratchpad password/TOTP files were
   deleted. The failing demo webhook (`https://lms.example.invalid/hooks/media`, Demo tenant) stays
   for now — **remove before the pilot** (listed under Needs Jaloliddin).
+
+### Evidence — Part 2: users, roles, tenant isolation (2026-12-01)
+- Migration `00006_users_roles.sql`: `admins.role/tenant_id/require_2fa/invited_by`, nullable
+  `password_hash` (pending invite), DB CHECK platform_admin ⇔ no tenant; `admin_invites`
+  (SHA-256 of token, expiry, used_at); `admin_audit_log.tenant_id`. Applied to the dev database:
+  the existing `admin@media.local` became `platform_admin`.
+- Code: `internal/admin/roles.go` (roles, permission table, scope, `require`), `users.go` (users,
+  invites, last-admin guard), every handler/query in `pages.go` scoped by the session tenant
+  (404 outside), routes grouped by permission in `server.go`, pages `users`, `user`, `invite`,
+  role-aware menus/buttons. Design: ADR 0011.
+- Tests (`internal/admin/roles_integration_test.go`, real Postgres), all passing:
+  - `TestRoleMatrix`: every non-public admin route (36, read from the router; a route missing from the
+    route→permission table fails; logout excluded as it ends the session) × platform_admin, tenant_admin, tenant_editor, tenant_viewer of
+    tenant A and a tenant_admin of tenant B: allowed → access, missing permission → 403, tenant B
+    admin on tenant A's objects → 404.
+  - `TestIDORCrossTenant`: A's admin/editor/viewer on B's video, API key, webhook endpoint,
+    delivery, user, tenant and on the platform admin (17 object routes, GET and POST): 404/403,
+    and afterwards nothing of B changed; lists with `?tenant=B` or B's search terms show nothing
+    of B; forged `tenant_id=B` on upload/API key/user creation lands in A; a tenant admin cannot
+    create or promote to platform_admin.
+  - `TestInvites`: no password field or hash on the users page; pending user cannot sign in;
+    invite CSRF; weak password keeps the link valid; accept → signed in but only the account
+    page until 2FA is enrolled; reuse rejected; expired after 48 h; disabled user's invite
+    rejected; a new link revokes the old one; garbage tokens rejected; acceptance audited with
+    tenant and IP; required 2FA cannot be disabled.
+  - `TestLastAdminAndSelfProtection`: last active tenant_admin cannot be demoted/disabled (a
+    pending admin does not count); no self role change/disable/2FA reset; **concurrent** mutual
+    disabling of two tenant admins and of two platform admins leaves exactly one active.
+  - `TestUserManagementAndAudit`: role change effective on the next request of the same session,
+    disable ends sessions and blocks sign-in, enable, 2FA reset; audit rows carry tenant + IP; a
+    platform admin's action on A's video is in A's log; A's audit page shows nothing of B;
+    `access.denied` audited.
+  - `TestNavigationFollowsRole`: menus show only usable entries (cosmetic).
+- `make test-integration`: all packages ok. `make lint`: 0 issues.
 

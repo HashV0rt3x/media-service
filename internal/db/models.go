@@ -13,7 +13,7 @@ type Admin struct {
 	ID            string
 	Email         string
 	Name          string
-	PasswordHash  string
+	PasswordHash  *string
 	TotpSecretEnc []byte
 	TotpEnabled   bool
 	TotpLastStep  int64
@@ -24,6 +24,10 @@ type Admin struct {
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	Theme         string
+	Role          string
+	TenantID      *string
+	Require2fa    bool
+	InvitedBy     *string
 }
 
 type AdminAuditLog struct {
@@ -37,6 +41,17 @@ type AdminAuditLog struct {
 	Success    bool
 	Ip         string
 	CreatedAt  time.Time
+	TenantID   *string
+}
+
+type AdminInvite struct {
+	ID        string
+	AdminID   string
+	TokenHash string
+	CreatedBy *string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time
 }
 
 type AdminSession struct {

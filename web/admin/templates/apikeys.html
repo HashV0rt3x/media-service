@@ -11,20 +11,20 @@
 </section>
 {{end}}
 <section class="card">
-  <form method="get" action="/admin/apikeys" class="filters narrow">
+  {{if $.Can.tenants}}<form method="get" action="/admin/apikeys" class="filters narrow">
     <label>{{t "col.tenant"}}<select name="tenant" data-autosubmit>
       <option value="">{{t "common.all"}}</option>
       {{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}
     </select></label>
     <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
-  </form>
+  </form>{{end}}
   {{if .Keys}}
   <div class="table-wrap"><table class="table stack">
-    <thead><tr><th>{{t "col.name"}}</th><th>{{t "col.tenant"}}</th><th>{{t "keys.prefix"}}</th><th>{{t "col.created"}}</th><th>{{t "keys.last_used"}}</th><th>{{t "col.status"}}</th><th><span class="hide-sm">{{t "common.actions"}}</span></th></tr></thead>
+    <thead><tr><th>{{t "col.name"}}</th>{{if $.Can.tenants}}<th>{{t "col.tenant"}}</th>{{end}}<th>{{t "keys.prefix"}}</th><th>{{t "col.created"}}</th><th>{{t "keys.last_used"}}</th><th>{{t "col.status"}}</th><th><span class="hide-sm">{{t "common.actions"}}</span></th></tr></thead>
     <tbody>
     {{range .Keys}}<tr>
       <td class="title-cell"><strong>{{or .Name "—"}}</strong></td>
-      <td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>
+      {{if $.Can.tenants}}<td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>{{end}}
       <td data-label="{{t "keys.prefix"}}"><code>msk_{{.Prefix}}_…</code></td>
       <td data-label="{{t "col.created"}}" class="nowrap">{{ts .CreatedAt}}</td>
       <td data-label="{{t "keys.last_used"}}" class="nowrap">{{tsp .LastUsedAt}}</td>
@@ -42,7 +42,7 @@
   <h2>{{t "keys.create"}}</h2>
   <form method="post" action="/admin/apikeys" class="form grid2">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-    <label>{{t "col.tenant"}}<select name="tenant_id" required>{{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+    {{if $.Can.tenants}}<label>{{t "col.tenant"}}<select name="tenant_id" required>{{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
     <label>{{t "col.name"}}<input name="name" maxlength="100" placeholder="backend-prod"></label>
     <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "common.create"}}</button></div>
   </form>

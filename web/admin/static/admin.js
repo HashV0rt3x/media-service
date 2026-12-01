@@ -19,6 +19,14 @@
     if (e.target.matches("select[data-autosubmit]")) e.target.form.requestSubmit();
   });
 
+  // ---- invite page: the token travels in the URL fragment (never sent to a server or logged);
+  // copy it into the form and drop it from the address bar / history.
+  var inviteToken = document.querySelector("input[data-invite-token]");
+  if (inviteToken && location.hash.length > 1) {
+    inviteToken.value = location.hash.slice(1);
+    history.replaceState(null, "", location.pathname);
+  }
+
   // ---- mobile drawer -------------------------------------------------------------------------
   var sidebar = document.getElementById("sidebar");
   var opener = document.querySelector("[data-drawer-open]");

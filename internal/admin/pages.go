@@ -64,7 +64,7 @@ type overviewView struct {
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
-	v, err := s.overviewData(r.Context())
+	v, err := s.overviewData(r.Context(), s.scope(r))
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -74,25 +74,30 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "overview", pd)
 }
 
-// overviewData collects the dashboard numbers.
-func (s *Server) overviewData(ctx context.Context) (overviewView, error) {
+// overviewData collects the dashboard numbers for a scope (nil = all tenants).
+func (s *Server) overviewData(ctx context.Context, scope *string) (overviewView, error) {
 	v := overviewView{GrafanaURL: strings.TrimRight(s.Config.GrafanaURL, "/")}
 	var err error
-	if v.Statuses, err = s.q.AdminVideoStatusCounts(ctx); err != nil {
+	if v.Statuses, err = s.q.AdminVideoStatusCounts(ctx, scope); err != nil {
 		return v, err
 	}
 	for _, st := range v.Statuses {
 		v.Total += st.N
 	}
 	since := s.Now().Add(-24 * time.Hour)
-	if v.Failures24h, err = s.q.AdminCountFailuresSince(ctx, since); err != nil {
+	if v.Failures24h, err = s.q.AdminCountFailuresSince(ctx, db.AdminCountFailuresSinceParams{Since: since, TenantID: scope}); err != nil {
 		return v, err
 	}
-	if v.Recent, err = s.q.AdminRecentFailures(ctx, since); err != nil {
+	if v.Recent, err = s.q.AdminRecentFailures(ctx, db.AdminRecentFailuresParams{Since: since, TenantID: scope}); err != nil {
 		return v, err
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT queue, state::text, count(*) FROM river_job
-		WHERE state IN ('available','scheduled','running','retryable') GROUP BY 1, 2 ORDER BY 1, 2`)
+	// Jobs belong to a tenant through their video or webhook delivery; tenant users see only theirs.
+	rows, err := s.Pool.Query(ctx, `SELECT j.queue, j.state::text, count(*) FROM river_job j
+		LEFT JOIN videos v ON v.id::text = j.args->>'video_id'
+		LEFT JOIN webhook_deliveries d ON d.id::text = j.args->>'delivery_id'
+		WHERE j.state IN ('available','scheduled','running','retryable')
+		  AND ($1::uuid IS NULL OR COALESCE(v.tenant_id, d.tenant_id) = $1::uuid)
+		GROUP BY 1, 2 ORDER BY 1, 2`, scope)
 	if err != nil {
 		return v, err
 	}
@@ -111,12 +116,12 @@ func (s *Server) overviewData(ctx context.Context) (overviewView, error) {
 	if err := rows.Err(); err != nil {
 		return v, err
 	}
-	st, err := s.q.AdminStorageTotals(ctx)
+	st, err := s.q.AdminStorageTotals(ctx, scope)
 	if err != nil {
 		return v, err
 	}
 	v.SourceBytes, v.HLSBytes = st.SourceBytes, st.HlsBytes
-	ts, err := s.q.AdminTenantStats(ctx)
+	ts, err := s.q.AdminTenantStats(ctx, scope)
 	if err != nil {
 		return v, err
 	}
@@ -130,7 +135,7 @@ func (s *Server) overviewData(ctx context.Context) (overviewView, error) {
 // ---- tenants --------------------------------------------------------------------------------
 
 func (s *Server) tenantsPage(w http.ResponseWriter, r *http.Request) {
-	ts, err := s.q.AdminTenantStats(r.Context())
+	ts, err := s.q.AdminTenantStats(r.Context(), nil) // platform_admin only (route permission)
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -193,7 +198,7 @@ func (s *Server) tenantPage(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
 		return
 	}
-	stats, err := s.q.AdminTenantStats(r.Context())
+	stats, err := s.q.AdminTenantStats(r.Context(), nil) // platform_admin only (route permission)
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -332,6 +337,10 @@ type apiKeysView struct {
 }
 
 func (s *Server) apiKeysData(r *http.Request, tenantID string) (apiKeysView, error) {
+	scope := s.scope(r)
+	if scope != nil {
+		tenantID = *scope // tenant users only ever see their own keys
+	}
 	v := apiKeysView{TenantID: tenantID}
 	var tid *string
 	if validID(tenantID) {
@@ -341,7 +350,7 @@ func (s *Server) apiKeysData(r *http.Request, tenantID string) (apiKeysView, err
 	if v.Keys, err = s.q.AdminListAPIKeys(r.Context(), tid); err != nil {
 		return v, err
 	}
-	v.Tenants, err = s.q.AdminTenantStats(r.Context())
+	v.Tenants, err = s.q.AdminTenantStats(r.Context(), scope)
 	return v, err
 }
 
@@ -357,9 +366,9 @@ func (s *Server) apiKeysPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createAPIKey(w http.ResponseWriter, r *http.Request) {
-	tid := r.PostFormValue("tenant_id")
+	tid, ok := tenantFor(s.scope(r), r.PostFormValue("tenant_id"))
 	name := strings.TrimSpace(r.PostFormValue("name"))
-	if _, err := s.q.GetTenant(r.Context(), tid); !validID(tid) || err != nil || len(name) > 100 {
+	if _, err := s.q.GetTenant(r.Context(), tid); !ok || err != nil || len(name) > 100 {
 		redirect(w, r, "/admin/apikeys", "err.invalid")
 		return
 	}
@@ -373,7 +382,7 @@ func (s *Server) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	s.audit(r, s.actor(r), "", "apikey.create", "api_key", row.ID, map[string]any{"tenant_id": tid, "name": name, "prefix": prefix}, true)
+	s.auditT(r, &tid, s.actor(r), "", "apikey.create", "api_key", row.ID, map[string]any{"tenant_id": tid, "name": name, "prefix": prefix}, true)
 	v, err := s.apiKeysData(r, tid)
 	if err != nil {
 		s.internal(w, r, err)
@@ -389,15 +398,15 @@ func (s *Server) createAPIKey(w http.ResponseWriter, r *http.Request) {
 func (s *Server) revokeAPIKey(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	k, err := s.q.AdminGetAPIKey(r.Context(), id)
-	if !validID(id) || err != nil {
-		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+	if !validID(id) || err != nil || !inScope(s.scope(r), k.TenantID) {
+		s.notFound(w, r)
 		return
 	}
 	if _, err := s.q.RevokeAPIKey(r.Context(), id); err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	s.audit(r, s.actor(r), "", "apikey.revoke", "api_key", id, map[string]any{"tenant_id": k.TenantID, "prefix": k.Prefix}, true)
+	s.auditT(r, &k.TenantID, s.actor(r), "", "apikey.revoke", "api_key", id, map[string]any{"tenant_id": k.TenantID, "prefix": k.Prefix}, true)
 	redirect(w, r, "/admin/apikeys?tenant="+k.TenantID, "ok.revoked")
 }
 
@@ -441,6 +450,10 @@ func (s *Server) videosPage(w http.ResponseWriter, r *http.Request) {
 	qv := r.URL.Query()
 	f := videoFilter{Tenant: qv.Get("tenant"), Status: qv.Get("status"), Q: strings.TrimSpace(qv.Get("q")),
 		From: qv.Get("from"), To: qv.Get("to"), Deleted: qv.Get("deleted") == "1"}
+	scope := s.scope(r)
+	if scope != nil {
+		f.Tenant = *scope // the tenant filter of a tenant user is always their own tenant
+	}
 	p := db.AdminSearchVideosParams{Lim: 51, IncludeDeleted: f.Deleted}
 	if validID(f.Tenant) {
 		p.TenantID = &f.Tenant
@@ -483,7 +496,7 @@ func (s *Server) videosPage(w http.ResponseWriter, r *http.Request) {
 	for _, st := range video.AllStatuses {
 		v.Statuses = append(v.Statuses, string(st))
 	}
-	if v.Tenants, err = s.q.AdminTenantStats(r.Context()); err != nil {
+	if v.Tenants, err = s.q.AdminTenantStats(r.Context(), scope); err != nil {
 		s.internal(w, r, err)
 		return
 	}
@@ -530,8 +543,8 @@ func (s *Server) videoPage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	vid, err := s.Videos.GetAny(ctx, id)
-	if err != nil {
-		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+	if err != nil || !inScope(s.scope(r), vid.TenantID) {
+		s.notFound(w, r)
 		return
 	}
 	v := videoView{Video: vid}
@@ -599,14 +612,19 @@ func (s *Server) retryVideo(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
 		return
 	}
+	vid, err := s.Videos.GetAny(r.Context(), id)
+	if err != nil || !inScope(s.scope(r), vid.TenantID) {
+		s.notFound(w, r)
+		return
+	}
 	exists, _ := s.Store.Exists(r.Context(), storage.UploadKey(id))
-	_, err := s.Videos.RetryTranscode(r.Context(), id, exists)
+	_, err = s.Videos.RetryTranscode(r.Context(), id, exists)
 	switch {
 	case err == nil:
-		s.audit(r, s.actor(r), "", "video.retry", "video", id, nil, true)
+		s.auditT(r, &vid.TenantID, s.actor(r), "", "video.retry", "video", id, nil, true)
 		redirect(w, r, "/admin/videos/"+id, "ok.retried")
 	case errors.Is(err, video.ErrSourceMissing):
-		s.audit(r, s.actor(r), "", "video.retry", "video", id, map[string]any{"error": "source missing"}, false)
+		s.auditT(r, &vid.TenantID, s.actor(r), "", "video.retry", "video", id, map[string]any{"error": "source missing"}, false)
 		redirect(w, r, "/admin/videos/"+id, "err.source_missing")
 	case errors.Is(err, video.ErrInvalidTransition), errors.Is(err, video.ErrDeleted):
 		redirect(w, r, "/admin/videos/"+id, "err.state")
@@ -620,22 +638,22 @@ func (s *Server) retryVideo(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteVideo(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	v, err := s.Videos.GetAny(r.Context(), id)
-	if !validID(id) || err != nil {
-		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+	if !validID(id) || err != nil || !inScope(s.scope(r), v.TenantID) {
+		s.notFound(w, r)
 		return
 	}
 	if err := s.Videos.Delete(r.Context(), v.TenantID, id); err != nil && !errors.Is(err, video.ErrNotFound) {
 		s.internal(w, r, err)
 		return
 	}
-	s.audit(r, s.actor(r), "", "video.delete", "video", id, map[string]any{"tenant_id": v.TenantID, "title": v.Title}, true)
+	s.auditT(r, &v.TenantID, s.actor(r), "", "video.delete", "video", id, map[string]any{"tenant_id": v.TenantID, "title": v.Title}, true)
 	redirect(w, r, "/admin/videos/"+id, "ok.deleted")
 }
 
 // ---- upload ---------------------------------------------------------------------------------
 
 func (s *Server) uploadPage(w http.ResponseWriter, r *http.Request) {
-	ts, err := s.q.AdminTenantStats(r.Context())
+	ts, err := s.q.AdminTenantStats(r.Context(), s.scope(r))
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -648,10 +666,10 @@ func (s *Server) uploadPage(w http.ResponseWriter, r *http.Request) {
 // uploadCreate creates a video for a tenant and returns a per-video upload token; the browser
 // then uploads with tus directly to /v1/uploads/ (resumable).
 func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
-	tid := r.PostFormValue("tenant_id")
+	tid, ok := tenantFor(s.scope(r), r.PostFormValue("tenant_id"))
 	title := strings.TrimSpace(r.PostFormValue("title"))
 	size, err := strconv.ParseInt(r.PostFormValue("size"), 10, 64)
-	if !validID(tid) || err != nil || size <= 0 || len(title) > 500 {
+	if !ok || err != nil || size <= 0 || len(title) > 500 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
 		return
 	}
@@ -670,7 +688,7 @@ func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	s.audit(r, s.actor(r), "", "video.upload.create", "video", v.ID, map[string]any{"tenant_id": tid, "title": title, "size": size}, true)
+	s.auditT(r, &tid, s.actor(r), "", "video.upload.create", "video", v.ID, map[string]any{"tenant_id": tid, "title": title, "size": size}, true)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"video_id": v.ID, "upload_url": "/v1/uploads/", "upload_token": tok, "expires_at": claims.ExpiresAt().UTC(),
 		"video_url": "/admin/videos/" + v.ID,
@@ -686,7 +704,11 @@ type webhooksView struct {
 }
 
 func (s *Server) webhooksPage(w http.ResponseWriter, r *http.Request) {
+	scope := s.scope(r)
 	v := webhooksView{TenantID: r.URL.Query().Get("tenant")}
+	if scope != nil {
+		v.TenantID = *scope
+	}
 	var tid *string
 	if validID(v.TenantID) {
 		tid = &v.TenantID
@@ -696,7 +718,7 @@ func (s *Server) webhooksPage(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	if v.Tenants, err = s.q.AdminTenantStats(r.Context()); err != nil {
+	if v.Tenants, err = s.q.AdminTenantStats(r.Context(), scope); err != nil {
 		s.internal(w, r, err)
 		return
 	}
@@ -714,8 +736,8 @@ type webhookView struct {
 func (s *Server) webhookPage(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	ep, err := s.q.GetWebhookEndpoint(r.Context(), id)
-	if !validID(id) || err != nil {
-		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+	if !validID(id) || err != nil || !inScope(s.scope(r), ep.TenantID) {
+		s.notFound(w, r)
 		return
 	}
 	v := webhookView{Endpoint: ep}
@@ -740,7 +762,8 @@ func (s *Server) resendDelivery(w http.ResponseWriter, r *http.Request) {
 	var nd db.WebhookDelivery
 	err := db.InTx(r.Context(), s.Pool, func(tx pgx.Tx) error {
 		var err error
-		if nd, err = s.q.WithTx(tx).CopyWebhookDelivery(r.Context(), id); err != nil {
+		// The copy only matches a delivery inside the user's tenant (ErrNoRows → 404 otherwise).
+		if nd, err = s.q.WithTx(tx).CopyWebhookDelivery(r.Context(), db.CopyWebhookDeliveryParams{SourceID: id, TenantID: s.scope(r)}); err != nil {
 			return err
 		}
 		return s.Queue.EnqueueWebhook(r.Context(), tx, nd.ID, s.WebhookMaxAttempts)
@@ -753,7 +776,7 @@ func (s *Server) resendDelivery(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	s.audit(r, s.actor(r), "", "webhook.resend", "webhook_delivery", id, map[string]any{"new_delivery_id": nd.ID, "event_id": nd.EventID}, true)
+	s.auditT(r, &nd.TenantID, s.actor(r), "", "webhook.resend", "webhook_delivery", id, map[string]any{"new_delivery_id": nd.ID, "event_id": nd.EventID}, true)
 	redirect(w, r, "/admin/webhooks/"+nd.EndpointID, "ok.resent")
 }
 
@@ -773,7 +796,8 @@ type auditView struct {
 func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
 	qv := r.URL.Query()
 	v := auditView{Email: qv.Get("admin"), Action: qv.Get("action"), From: qv.Get("from"), To: qv.Get("to")}
-	p := db.ListAuditParams{Lim: 101}
+	scope := s.scope(r)
+	p := db.ListAuditParams{Lim: 101, TenantID: scope}
 	if v.Email != "" {
 		p.AdminEmail = &v.Email
 	}
@@ -804,11 +828,11 @@ func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
 		nv.Set("before", strconv.FormatInt(v.Entries[len(v.Entries)-1].ID, 10))
 		v.NextQuery = nv.Encode()
 	}
-	if v.Actions, err = s.q.ListAuditActions(r.Context()); err != nil {
+	if v.Actions, err = s.q.ListAuditActions(r.Context(), scope); err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	if v.Admins, err = s.q.ListAdmins(r.Context()); err != nil {
+	if v.Admins, err = s.q.ListAdmins(r.Context(), scope); err != nil {
 		s.internal(w, r, err)
 		return
 	}

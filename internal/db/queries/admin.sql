@@ -1,5 +1,7 @@
 -- name: CreateAdmin :one
-INSERT INTO admins (email, name, password_hash) VALUES (@email, @name, @password_hash) RETURNING *;
+INSERT INTO admins (email, name, password_hash, role, tenant_id, require_2fa, invited_by)
+VALUES (@email, @name, sqlc.narg(password_hash), @role, sqlc.narg(tenant_id), @require_2fa, sqlc.narg(invited_by))
+RETURNING *;
 
 -- name: GetAdminByEmail :one
 SELECT * FROM admins WHERE email = @email;
@@ -8,7 +10,48 @@ SELECT * FROM admins WHERE email = @email;
 SELECT * FROM admins WHERE id = @id;
 
 -- name: ListAdmins :many
-SELECT * FROM admins ORDER BY created_at;
+-- Users visible in a scope: all (tenant_id NULL = platform_admin) or one tenant's users.
+SELECT * FROM admins
+WHERE sqlc.narg(tenant_id)::uuid IS NULL OR tenant_id = sqlc.narg(tenant_id)
+ORDER BY email;
+
+-- name: ListUsers :many
+SELECT a.*, t.name AS tenant_name, inv.expires_at AS invite_expires_at
+FROM admins a
+LEFT JOIN tenants t ON t.id = a.tenant_id
+LEFT JOIN admin_invites inv ON inv.admin_id = a.id AND inv.used_at IS NULL
+WHERE sqlc.narg(tenant_id)::uuid IS NULL OR a.tenant_id = sqlc.narg(tenant_id)
+ORDER BY a.tenant_id IS NOT NULL, t.name, a.email;
+
+-- name: SetAdminRole :exec
+UPDATE admins SET role = @role, updated_at = now() WHERE id = @id;
+
+-- name: SetAdminDisabled :exec
+UPDATE admins SET disabled_at = CASE WHEN @disabled::bool THEN now() ELSE NULL END, updated_at = now() WHERE id = @id;
+
+-- name: ResetAdminTOTP :exec
+UPDATE admins SET totp_secret_enc = NULL, totp_enabled = false, totp_last_step = 0, updated_at = now() WHERE id = @id;
+
+-- name: LockActiveAdmins :many
+-- Active (accepted, not disabled) users with a role in one scope, locked for a last-admin check.
+SELECT id FROM admins
+WHERE role = @role AND tenant_id IS NOT DISTINCT FROM sqlc.narg(tenant_id)
+  AND disabled_at IS NULL AND password_hash IS NOT NULL
+FOR UPDATE;
+
+-- name: CreateInvite :one
+INSERT INTO admin_invites (admin_id, token_hash, created_by, expires_at)
+VALUES (@admin_id, @token_hash, sqlc.narg(created_by), @expires_at) RETURNING *;
+
+-- name: RevokeInvites :exec
+-- Unused invites of a user stop working (a new link replaces the old one).
+DELETE FROM admin_invites WHERE admin_id = @admin_id AND used_at IS NULL;
+
+-- name: UseInvite :one
+-- Consumes a valid invite exactly once (single use, not expired).
+UPDATE admin_invites SET used_at = @now::timestamptz
+WHERE token_hash = @token_hash AND used_at IS NULL AND expires_at > @now::timestamptz
+RETURNING admin_id;
 
 -- name: RecordAdminLoginFailure :one
 -- Increments the failure counter; locks the account for @lock_for once @max_failures is reached.
@@ -64,12 +107,13 @@ DELETE FROM admin_sessions WHERE admin_id = @admin_id;
 DELETE FROM admin_sessions WHERE expires_at < now() OR last_seen_at < @idle_before;
 
 -- name: InsertAudit :exec
-INSERT INTO admin_audit_log (admin_id, admin_email, action, target_type, target_id, details, success, ip)
-VALUES (sqlc.narg(admin_id), @admin_email, @action, @target_type, @target_id, @details, @success, @ip);
+INSERT INTO admin_audit_log (admin_id, admin_email, tenant_id, action, target_type, target_id, details, success, ip)
+VALUES (sqlc.narg(admin_id), @admin_email, sqlc.narg(tenant_id), @action, @target_type, @target_id, @details, @success, @ip);
 
 -- name: ListAudit :many
 SELECT * FROM admin_audit_log
-WHERE (sqlc.narg(admin_email)::text IS NULL OR admin_email = sqlc.narg(admin_email))
+WHERE (sqlc.narg(tenant_id)::uuid IS NULL OR tenant_id = sqlc.narg(tenant_id))
+  AND (sqlc.narg(admin_email)::text IS NULL OR admin_email = sqlc.narg(admin_email))
   AND (sqlc.narg(action)::text IS NULL OR action = sqlc.narg(action))
   AND (sqlc.narg(since)::timestamptz IS NULL OR created_at >= sqlc.narg(since))
   AND (sqlc.narg(until)::timestamptz IS NULL OR created_at < sqlc.narg(until))
@@ -78,26 +122,34 @@ ORDER BY id DESC
 LIMIT @lim;
 
 -- name: ListAuditActions :many
-SELECT DISTINCT action FROM admin_audit_log ORDER BY action;
+SELECT DISTINCT action FROM admin_audit_log
+WHERE sqlc.narg(tenant_id)::uuid IS NULL OR tenant_id = sqlc.narg(tenant_id)
+ORDER BY action;
 
 -- name: AdminVideoStatusCounts :many
-SELECT status, partial, count(*)::bigint AS n FROM videos WHERE deleted_at IS NULL GROUP BY 1, 2 ORDER BY 1, 2;
+SELECT status, partial, count(*)::bigint AS n FROM videos
+WHERE deleted_at IS NULL AND (sqlc.narg(tenant_id)::uuid IS NULL OR tenant_id = sqlc.narg(tenant_id))
+GROUP BY 1, 2 ORDER BY 1, 2;
 
 -- name: AdminRecentFailures :many
 SELECT v.id, v.title, v.failure_reason, v.updated_at, t.name AS tenant_name
 FROM videos v JOIN tenants t ON t.id = v.tenant_id
 WHERE v.status = 'failed' AND v.updated_at >= @since
+  AND (sqlc.narg(tenant_id)::uuid IS NULL OR v.tenant_id = sqlc.narg(tenant_id))
 ORDER BY v.updated_at DESC
 LIMIT 20;
 
 -- name: AdminCountFailuresSince :one
-SELECT count(*)::bigint FROM videos WHERE status = 'failed' AND updated_at >= @since;
+SELECT count(*)::bigint FROM videos WHERE status = 'failed' AND updated_at >= @since
+  AND (sqlc.narg(tenant_id)::uuid IS NULL OR tenant_id = sqlc.narg(tenant_id));
 
 -- name: AdminStorageTotals :one
 SELECT
-  (SELECT COALESCE(sum(source_size_bytes), 0) FROM videos WHERE deleted_at IS NULL AND source_purged_at IS NULL)::bigint AS source_bytes,
+  (SELECT COALESCE(sum(source_size_bytes), 0) FROM videos WHERE deleted_at IS NULL AND source_purged_at IS NULL
+     AND (sqlc.narg(tenant_id)::uuid IS NULL OR tenant_id = sqlc.narg(tenant_id)))::bigint AS source_bytes,
   (SELECT COALESCE(sum(r.size_bytes), 0) FROM renditions r JOIN videos v ON v.id = r.video_id
-     WHERE v.deleted_at IS NULL AND r.status = 'ready')::bigint AS hls_bytes;
+     WHERE v.deleted_at IS NULL AND r.status = 'ready'
+     AND (sqlc.narg(tenant_id)::uuid IS NULL OR v.tenant_id = sqlc.narg(tenant_id)))::bigint AS hls_bytes;
 
 -- name: AdminTenantStats :many
 SELECT t.*,
@@ -106,6 +158,7 @@ SELECT t.*,
      WHERE v.tenant_id = t.id AND v.deleted_at IS NULL AND v.status <> 'failed')::bigint AS used_bytes,
   (SELECT count(*) FROM api_keys k WHERE k.tenant_id = t.id AND k.revoked_at IS NULL)::bigint AS active_keys
 FROM tenants t
+WHERE sqlc.narg(tenant_id)::uuid IS NULL OR t.id = sqlc.narg(tenant_id)
 ORDER BY t.name;
 
 -- name: AdminSearchVideos :many
@@ -144,7 +197,8 @@ SELECT * FROM webhook_deliveries WHERE endpoint_id = @endpoint_id ORDER BY creat
 -- Resend: a new delivery row with the same event (same event id, so receivers can dedupe).
 INSERT INTO webhook_deliveries (endpoint_id, tenant_id, event_id, event_type, payload)
 SELECT src.endpoint_id, src.tenant_id, src.event_id, src.event_type, src.payload
-FROM webhook_deliveries AS src WHERE src.id = @source_id
+FROM webhook_deliveries AS src
+WHERE src.id = @source_id AND (sqlc.narg(tenant_id)::uuid IS NULL OR src.tenant_id = sqlc.narg(tenant_id))
 RETURNING *;
 
 -- name: UpdateTenantName :exec

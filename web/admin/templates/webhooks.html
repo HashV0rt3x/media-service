@@ -4,16 +4,16 @@
   <div><h1>{{t "nav.webhooks"}}</h1><p class="subtitle">{{t "webhooks.help"}}</p></div>
 </div>
 <section class="card">
-  <form method="get" action="/admin/webhooks" class="filters narrow">
+  {{if $.Can.tenants}}<form method="get" action="/admin/webhooks" class="filters narrow">
     <label>{{t "col.tenant"}}<select name="tenant" data-autosubmit><option value="">{{t "common.all"}}</option>{{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
     <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
-  </form>
+  </form>{{end}}
   {{if .Endpoints}}
   <div class="table-wrap"><table class="table stack">
-    <thead><tr><th>URL</th><th>{{t "col.tenant"}}</th><th>{{t "webhooks.events"}}</th><th class="num">{{t "webhooks.pending"}}</th><th class="num">{{t "webhooks.failed"}}</th><th>{{t "col.created"}}</th></tr></thead>
+    <thead><tr><th>URL</th>{{if $.Can.tenants}}<th>{{t "col.tenant"}}</th>{{end}}<th>{{t "webhooks.events"}}</th><th class="num">{{t "webhooks.pending"}}</th><th class="num">{{t "webhooks.failed"}}</th><th>{{t "col.created"}}</th></tr></thead>
     <tbody>{{range .Endpoints}}<tr>
       <td class="title-cell"><a class="row-link" href="/admin/webhooks/{{.ID}}">{{icon "chevron-right"}}<span class="mono break">{{.Url}}</span></a>{{if not .Enabled}} <span class="badge">{{t "webhooks.disabled"}}</span>{{end}}</td>
-      <td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>
+      {{if $.Can.tenants}}<td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>{{end}}
       <td data-label="{{t "webhooks.events"}}" class="small">{{join .Events ", "}}</td>
       <td data-label="{{t "webhooks.pending"}}" class="num">{{.PendingCount}}</td>
       <td data-label="{{t "webhooks.failed"}}" class="num">{{if gt .FailedCount 0}}<span class="badge badge-failed">{{.FailedCount}}</span>{{else}}0{{end}}</td>

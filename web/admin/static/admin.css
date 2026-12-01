@@ -249,6 +249,13 @@ progress.bar-processing, progress.bar-uploading { color: var(--warn); } progress
 .badge-processing, .badge-uploading, .badge-pending, .badge-retrying, .badge-running { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
 .badge-uploaded, .badge-created, .badge-available, .badge-scheduled { color: var(--info); border-color: color-mix(in srgb, var(--info) 50%, var(--border)); }
 
+.role-platform_admin { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 50%, var(--border)); }
+.role-tenant_admin { color: var(--info); border-color: color-mix(in srgb, var(--info) 50%, var(--border)); }
+.ustatus-active { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, var(--border)); }
+.ustatus-invited { color: var(--info); } .ustatus-invite_expired { color: var(--warn); } .ustatus-disabled { color: var(--danger); }
+.inline-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-top: var(--sp-4); }
+.inline-form .form-actions { min-height: 0; }
+.kv.roles dt { padding-top: 2px; }
 .empty { display: grid; justify-items: center; text-align: center; gap: var(--sp-1); padding: var(--sp-6) var(--sp-4); color: var(--muted); }
 .empty .i3d { margin-bottom: var(--sp-2); }
 .empty p { margin: 0; } .empty strong { color: var(--text); }

@@ -39,6 +39,8 @@ type Config struct {
 	GrafanaURL      string        // link target for dashboards
 	Issuer          string        // shown in authenticator apps
 	TokenSecret     string        // key material for login CSRF (derived, not used directly)
+	PublicURL       string        // external base URL for invite links (PUBLIC_BASE_URL)
+	InviteTTL       time.Duration // invite link lifetime (default 48 h)
 }
 
 // Deps are the admin UI's dependencies.
@@ -83,6 +85,10 @@ func New(d Deps) (*Server, error) {
 	if c.Issuer == "" {
 		c.Issuer = "media-service"
 	}
+	if c.InviteTTL <= 0 {
+		c.InviteTTL = 48 * time.Hour
+	}
+	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
 	if len(c.TokenSecret) < 32 {
 		return nil, fmt.Errorf("admin: token secret too short")
 	}
@@ -120,6 +126,9 @@ func (s *Server) Handler() http.Handler {
 	r.Post("/login", s.loginSubmit)
 	r.Get("/login/totp", s.totpPage)
 	r.Post("/login/totp", s.totpSubmit)
+	// Invite acceptance (anonymous; the token is in the URL fragment and posted with the form).
+	r.Get("/invite", s.invitePage)
+	r.Post("/invite", s.inviteSubmit)
 
 	// Everything else requires a fully authenticated admin and a CSRF token on writes.
 	r.Group(func(r chi.Router) {
@@ -132,29 +141,53 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/account/2fa/disable", s.disable2FA)
 		r.Post("/account/theme", s.setTheme)
 
+		// Everything below: 2FA enrolled when required, then one permission per group. Object
+		// handlers additionally check the object's tenant against the session (404 outside it).
 		r.Group(func(r chi.Router) {
 			r.Use(s.require2FAIfConfigured)
-			r.Get("/", s.overview)
-			r.Get("/tenants", s.tenantsPage)
-			r.Post("/tenants", s.createTenant)
-			r.Get("/tenants/{id}", s.tenantPage)
-			r.Post("/tenants/{id}", s.updateTenant)
-			r.Post("/tenants/{id}/logo", s.setLogo)
-			r.Post("/tenants/{id}/logo/clear", s.clearLogo)
-			r.Get("/tenants/{id}/logo.png", s.tenantLogo)
-			r.Get("/apikeys", s.apiKeysPage)
-			r.Post("/apikeys", s.createAPIKey)
-			r.Post("/apikeys/{id}/revoke", s.revokeAPIKey)
-			r.Get("/videos", s.videosPage)
-			r.Get("/videos/{id}", s.videoPage)
-			r.Post("/videos/{id}/retry", s.retryVideo)
-			r.Post("/videos/{id}/delete", s.deleteVideo)
-			r.Get("/upload", s.uploadPage)
-			r.Post("/upload/create", s.uploadCreate)
-			r.Get("/webhooks", s.webhooksPage)
-			r.Get("/webhooks/{id}", s.webhookPage)
-			r.Post("/webhooks/deliveries/{id}/resend", s.resendDelivery)
-			r.Get("/audit", s.auditPage)
+			r.With(s.require(permViewContent)).Group(func(r chi.Router) {
+				r.Get("/", s.overview)
+				r.Get("/videos", s.videosPage)
+				r.Get("/videos/{id}", s.videoPage)
+			})
+			r.With(s.require(permUpload)).Group(func(r chi.Router) {
+				r.Get("/upload", s.uploadPage)
+				r.Post("/upload/create", s.uploadCreate)
+			})
+			r.With(s.require(permEditContent)).Group(func(r chi.Router) {
+				r.Post("/videos/{id}/retry", s.retryVideo)
+				r.Post("/videos/{id}/delete", s.deleteVideo)
+			})
+			r.With(s.require(permManageKeys)).Group(func(r chi.Router) {
+				r.Get("/apikeys", s.apiKeysPage)
+				r.Post("/apikeys", s.createAPIKey)
+				r.Post("/apikeys/{id}/revoke", s.revokeAPIKey)
+			})
+			r.With(s.require(permManageWebhooks)).Group(func(r chi.Router) {
+				r.Get("/webhooks", s.webhooksPage)
+				r.Get("/webhooks/{id}", s.webhookPage)
+				r.Post("/webhooks/deliveries/{id}/resend", s.resendDelivery)
+			})
+			r.With(s.require(permManageUsers)).Group(func(r chi.Router) {
+				r.Get("/users", s.usersPage)
+				r.Post("/users", s.createUser)
+				r.Get("/users/{id}", s.userPage)
+				r.Post("/users/{id}/role", s.changeRole)
+				r.Post("/users/{id}/disable", s.disableUser)
+				r.Post("/users/{id}/enable", s.enableUser)
+				r.Post("/users/{id}/reset-2fa", s.resetUser2FA)
+				r.Post("/users/{id}/invite", s.reinviteUser)
+			})
+			r.With(s.require(permViewAudit)).Get("/audit", s.auditPage)
+			r.With(s.require(permManageTenants)).Group(func(r chi.Router) {
+				r.Get("/tenants", s.tenantsPage)
+				r.Post("/tenants", s.createTenant)
+				r.Get("/tenants/{id}", s.tenantPage)
+				r.Post("/tenants/{id}", s.updateTenant)
+				r.Post("/tenants/{id}/logo", s.setLogo)
+				r.Post("/tenants/{id}/logo/clear", s.clearLogo)
+				r.Get("/tenants/{id}/logo.png", s.tenantLogo)
+			})
 		})
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) { s.errorPage(w, r, http.StatusNotFound, "err.not_found") })
@@ -223,6 +256,7 @@ type pageData struct {
 	Theme            string // system | light | dark (per user)
 	SidebarCollapsed bool
 	NavItems         []navItem
+	Can              map[string]bool // permissions of the current user (hiding only)
 }
 
 func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
@@ -232,7 +266,12 @@ func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
 		if !sess.MFAPending { // a password-only session must not see navigation or account data
 			pd.Admin = &sess.Admin
 			pd.Theme = themeOf(pd.Admin)
-			pd.NavItems = navItems
+			for _, n := range navItems {
+				if can(pd.Admin, n.Perm) {
+					pd.NavItems = append(pd.NavItems, n)
+				}
+			}
+			pd.Can = permNames(pd.Admin)
 		}
 	}
 	if c, err := r.Cookie(sidebarCookie); err == nil && c.Value == "1" {
@@ -250,6 +289,7 @@ var flashKeys = map[string]bool{
 	"ok.saved": true, "ok.created": true, "ok.revoked": true, "ok.deleted": true, "ok.retried": true,
 	"ok.resent": true, "ok.logo_set": true, "ok.logo_cleared": true, "ok.password": true,
 	"ok.2fa_on": true, "ok.2fa_off": true, "ok.logged_out": true,
+	"ok.invite_accepted": true, "err.email_taken": true, "err.last_admin": true, "err.self": true,
 	"err.invalid": true, "err.source_missing": true, "err.state": true, "err.session_expired": true,
 	"err.2fa_required": true, "err.logo": true, "err.password": true, "err.totp": true,
 }
@@ -315,7 +355,17 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // ClientIP is provided by the API's request middleware.
 var ClientIP = func(ctx context.Context) string { return "" }
 
+// audit records an action; its tenant is the actor's tenant (nil for platform admins and
+// anonymous events). auditT names the tenant explicitly (an action on another tenant's object).
 func (s *Server) audit(r *http.Request, a *db.Admin, email, action, targetType, targetID string, details map[string]any, success bool) {
+	var tenantID *string
+	if a != nil {
+		tenantID = a.TenantID
+	}
+	s.auditT(r, tenantID, a, email, action, targetType, targetID, details, success)
+}
+
+func (s *Server) auditT(r *http.Request, tenantID *string, a *db.Admin, email, action, targetType, targetID string, details map[string]any, success bool) {
 	var id *string
 	if a != nil {
 		id = &a.ID
@@ -326,7 +376,7 @@ func (s *Server) audit(r *http.Request, a *db.Admin, email, action, targetType, 
 	}
 	b, _ := json.Marshal(details)
 	err := s.q.InsertAudit(context.WithoutCancel(r.Context()), db.InsertAuditParams{
-		AdminID: id, AdminEmail: email, Action: action, TargetType: targetType, TargetID: targetID,
+		AdminID: id, AdminEmail: email, TenantID: tenantID, Action: action, TargetType: targetType, TargetID: targetID,
 		Details: b, Success: success, Ip: ClientIP(r.Context()),
 	})
 	if err != nil {
