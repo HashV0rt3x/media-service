@@ -5,9 +5,8 @@
 
 ## Status
 
-- **Current phase:** 14 — Kinescope-compatible API (VOD core) + importer (branch
-  `feat/kinescope-compat`, from `main`, which already holds Phase 13; the `feat/multilang` branch
-  no longer exists). Plan approved 2026-12-01; **done** (all "Done when" criteria verified — table at the end of Phase 14). Not merged to `main`. Next: owner item 21 (Kinescope test account).
+- **Current phase:** 15 — Customer documentation page (branch `feat/docs-site`, from
+  `feat/kinescope-compat`). Plan approved 2026-12-02; in progress (see "Phase 15" at the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -30,6 +29,7 @@
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
 | 14 | Kinescope-compatible API (VOD core) + importer | done (2026-12-02) |
+| 15 | Customer documentation page | in progress |
 
 ## Environment (Phase 0)
 
@@ -1566,4 +1566,27 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
 | Importer tested against a mock Kinescope server (real account later) | `internal/kinescopeimport` tests (dry run, apply/resume/idempotence, 4 collision cases, client); real account = owner item 21 |
 | Role/tenant/IDOR tests extended to compat routes | admin role matrix + IDOR (compat tokens, switches), `TestTenantIsolation` (29 routes), uploader cross-tenant cases, scopes |
 | ADR written | `docs/adr/0013-kinescope-compatible-api.md` |
+
+---
+
+## Phase 15 — Customer documentation page
+
+### Plan (approved 2026-12-02)
+1. `docs/api/openapi.yaml` for every public native endpoint + contract tests with the existing
+   harness (generalised to load either spec).
+2. `tools/gendocs` (`make docs-html`): reads both specs (kin-openapi — D3 widened to "test and
+   build tools only"; no `cmd/` binary may link it) and Markdown guide sections
+   (`docs-site/guides/{uz,en}/`), converted by a built-in converter for a documented subset with
+   escape-by-default (only http/https/mailto/#anchor links; malicious-input tests); writes one
+   self-contained `docs-site/integration.html` (Uzbek default, English switch, palette B, search,
+   light/dark, copy buttons, "Try it" variables in sessionStorage with a DEV-ONLY warning,
+   endpoint anchors, responsive, accessible). CI fails when the committed file differs.
+3. `/docs` on the main and the Kinescope-compatible API host: the same file with a CSP that
+   allows only the SHA-256 of its one `<style>` and one `<script>` (no `unsafe-inline`).
+4. Safety: placeholders only; a test rejects internal hosts/ports/paths/deploy details; CI
+   gitleaks scans `docs-site/`.
+5. Verification: CI job starts the dev stack, extracts every curl example from the page (run
+   order, captured values and expected status are data attributes written by the generator), runs
+   them with test values and checks each status. Screenshots (desktop/mobile × light/dark) in
+   `docs/admin-screenshots/docs-html/`. ADR 0014.
 
