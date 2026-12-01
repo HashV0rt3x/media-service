@@ -52,6 +52,7 @@ type Deps struct {
 	Sealer  *webhook.Sealer
 	Jobs    Jobs
 	Tokens  *auth.CompatTokenAuthenticator
+	Signer  *auth.Signer      // player host: verifies signed embed tokens
 	Fetch   *fetch.Fetcher    // URL validation for X-Video-URL / X-Poster-URL
 	Uploads UploadDirProvider // uploader host only
 

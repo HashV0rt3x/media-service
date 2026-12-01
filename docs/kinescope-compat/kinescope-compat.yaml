@@ -532,7 +532,7 @@ paths:
       operationId: getPoster
       tags: [posters]
       x-source: https://docs.kinescope.com/api/video/enrichment/#v1-videos-posters-get-poster
-      x-contract: "§9"
+      x-contract: "§9, §12.4 (redirect; we produce one JPEG size)"
       responses:
         "200": {$ref: "#/components/responses/Poster"}
         "400": {$ref: "#/components/responses/Error"}
@@ -887,7 +887,10 @@ paths:
       description: Query parameters are listed in contract §12.2 (all optional).
       responses:
         "200": {description: Embed page, content: {text/html: {schema: {type: string}}}}
+        "403": {description: "Refused by the token / privacy rules (contract §12.4)", content: {text/html: {schema: {type: string}}}}
         "404": {description: Unknown video, content: {text/html: {schema: {type: string}}}}
+        "409": {description: Still processing, content: {text/html: {schema: {type: string}}}}
+        "429": {description: Rate limited, content: {text/plain: {schema: {type: string}}}}
   /{video_id}:
     servers: [{url: "https://{player_host}", variables: {player_host: {default: player.example.com}}}]
     parameters: [{$ref: "#/components/parameters/video_id"}]
@@ -899,7 +902,10 @@ paths:
       x-contract: "§12.1 (play_link; also the `url` option of create())"
       responses:
         "200": {description: Player page, content: {text/html: {schema: {type: string}}}}
+        "403": {description: "Refused by the token / privacy rules (contract §12.4)", content: {text/html: {schema: {type: string}}}}
         "404": {description: Unknown video, content: {text/html: {schema: {type: string}}}}
+        "409": {description: Still processing, content: {text/html: {schema: {type: string}}}}
+        "429": {description: Rate limited, content: {text/plain: {schema: {type: string}}}}
   /{video_id}/master.m3u8:
     servers: [{url: "https://{player_host}", variables: {player_host: {default: player.example.com}}}]
     parameters: [{$ref: "#/components/parameters/video_id"}]
@@ -916,9 +922,9 @@ paths:
           headers:
             Location: {required: true, schema: {type: string}}
             Cache-Control: {required: true, schema: {type: string, enum: [no-store]}}
-        "403": {description: Origin/Referer not allowed or privacy `nowhere`}
-        "404": {description: "Unknown video, not playable, or the setting is off"}
-        "429": {description: "Rate limited (Retry-After set)"}
+        "403": {description: Origin/Referer not allowed or privacy `nowhere`, content: {text/plain: {schema: {type: string}}}}
+        "404": {description: "Unknown video, not playable, or the setting is off", content: {text/plain: {schema: {type: string}}}}
+        "429": {description: "Rate limited (Retry-After set)", content: {text/plain: {schema: {type: string}}}}
   /{video_id}/poster.jpg:
     servers: [{url: "https://{player_host}", variables: {player_host: {default: player.example.com}}}]
     parameters: [{$ref: "#/components/parameters/video_id"}]
@@ -927,10 +933,16 @@ paths:
       tags: [player]
       security: []
       x-source: https://docs.kinescope.com/developer-guides/file-upload-via-api/
-      x-contract: "§9"
+      x-contract: "§9, §12.4 (redirect; we produce one JPEG size)"
       responses:
-        "200": {description: Active poster, content: {image/jpeg: {schema: {type: string, format: binary}}}}
-        "404": {description: No poster}
+        "302":
+          description: Redirect to the active poster (one size, JPEG), signed and short-lived
+          headers:
+            Location: {required: true, schema: {type: string}}
+            Cache-Control: {required: true, schema: {type: string, enum: [no-store]}}
+        "403": {description: Privacy rules refuse the request, content: {text/plain: {schema: {type: string}}}}
+        "404": {description: "No poster, unknown video, or token-less pages are off", content: {text/plain: {schema: {type: string}}}}
+        "429": {description: Rate limited, content: {text/plain: {schema: {type: string}}}}
   /{video_id}/poster.webp:
     servers: [{url: "https://{player_host}", variables: {player_host: {default: player.example.com}}}]
     parameters: [{$ref: "#/components/parameters/video_id"}]
@@ -939,10 +951,16 @@ paths:
       tags: [player]
       security: []
       x-source: https://docs.kinescope.com/developer-guides/file-upload-via-api/
-      x-contract: "§9"
+      x-contract: "§9, §12.4 (redirect; we produce one JPEG size)"
       responses:
-        "200": {description: Active poster, content: {image/webp: {schema: {type: string, format: binary}}}}
-        "404": {description: No poster}
+        "302":
+          description: Redirect to the active poster (one size, JPEG), signed and short-lived
+          headers:
+            Location: {required: true, schema: {type: string}}
+            Cache-Control: {required: true, schema: {type: string, enum: [no-store]}}
+        "403": {description: Privacy rules refuse the request, content: {text/plain: {schema: {type: string}}}}
+        "404": {description: "No poster, unknown video, or token-less pages are off", content: {text/plain: {schema: {type: string}}}}
+        "429": {description: Rate limited, content: {text/plain: {schema: {type: string}}}}
   /{video_id}/poster/{size_file}:
     servers: [{url: "https://{player_host}", variables: {player_host: {default: player.example.com}}}]
     parameters:
@@ -953,14 +971,16 @@ paths:
       tags: [player]
       security: []
       x-source: https://docs.kinescope.com/developer-guides/file-upload-via-api/
-      x-contract: "§9"
+      x-contract: "§9, §12.4 (redirect; we produce one JPEG size)"
       responses:
-        "200":
-          description: Active poster, resized
-          content:
-            image/jpeg: {schema: {type: string, format: binary}}
-            image/webp: {schema: {type: string, format: binary}}
-        "404": {description: No poster}
+        "302":
+          description: Redirect to the active poster (one size, JPEG), signed and short-lived
+          headers:
+            Location: {required: true, schema: {type: string}}
+            Cache-Control: {required: true, schema: {type: string, enum: [no-store]}}
+        "403": {description: Privacy rules refuse the request, content: {text/plain: {schema: {type: string}}}}
+        "404": {description: "No poster, unknown video, or token-less pages are off", content: {text/plain: {schema: {type: string}}}}
+        "429": {description: Rate limited, content: {text/plain: {schema: {type: string}}}}
   /latest/iframe.player.js:
     servers: [{url: "https://{player_host}", variables: {player_host: {default: player.example.com}}}]
     get:
