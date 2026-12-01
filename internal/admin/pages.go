@@ -2,6 +2,7 @@ package admin
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -63,37 +64,43 @@ type overviewView struct {
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	v, err := s.overviewData(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	pd := s.base(r, "overview", "nav.overview")
+	pd.Data = v
+	s.render(w, r, http.StatusOK, "overview", pd)
+}
+
+// overviewData collects the dashboard numbers (also used by the design comparison page).
+func (s *Server) overviewData(ctx context.Context) (overviewView, error) {
 	v := overviewView{GrafanaURL: strings.TrimRight(s.Config.GrafanaURL, "/")}
 	var err error
 	if v.Statuses, err = s.q.AdminVideoStatusCounts(ctx); err != nil {
-		s.internal(w, r, err)
-		return
+		return v, err
 	}
 	for _, st := range v.Statuses {
 		v.Total += st.N
 	}
 	since := s.Now().Add(-24 * time.Hour)
 	if v.Failures24h, err = s.q.AdminCountFailuresSince(ctx, since); err != nil {
-		s.internal(w, r, err)
-		return
+		return v, err
 	}
 	if v.Recent, err = s.q.AdminRecentFailures(ctx, since); err != nil {
-		s.internal(w, r, err)
-		return
+		return v, err
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT queue, state::text, count(*) FROM river_job
 		WHERE state IN ('available','scheduled','running','retryable') GROUP BY 1, 2 ORDER BY 1, 2`)
 	if err != nil {
-		s.internal(w, r, err)
-		return
+		return v, err
 	}
 	for rows.Next() {
 		var q queueRow
 		if err := rows.Scan(&q.Queue, &q.State, &q.N); err != nil {
 			rows.Close()
-			s.internal(w, r, err)
-			return
+			return v, err
 		}
 		if q.State == "available" {
 			v.QueueWaiting += q.N
@@ -101,24 +108,23 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		v.Queue = append(v.Queue, q)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return v, err
+	}
 	st, err := s.q.AdminStorageTotals(ctx)
 	if err != nil {
-		s.internal(w, r, err)
-		return
+		return v, err
 	}
 	v.SourceBytes, v.HLSBytes = st.SourceBytes, st.HlsBytes
 	ts, err := s.q.AdminTenantStats(ctx)
 	if err != nil {
-		s.internal(w, r, err)
-		return
+		return v, err
 	}
 	v.Tenants = len(ts)
 	for _, t := range ts {
 		v.ActiveAPIKeys += t.ActiveKeys
 	}
-	pd := s.base(r, "overview", "nav.overview")
-	pd.Data = v
-	s.render(w, r, http.StatusOK, "overview", pd)
+	return v, nil
 }
 
 // ---- tenants --------------------------------------------------------------------------------

@@ -1,12 +1,12 @@
 {{define "content"}}
 {{with .Data}}
-<p class="crumbs"><a href="/admin/tenants">{{t "nav.tenants"}}</a> / {{.Tenant.Name}}</p>
-<h1>{{.Tenant.Name}}</h1>
+<p class="crumbs"><a href="/admin/tenants">{{t "nav.tenants"}}</a>{{icon "chevron-right"}}<span>{{.Tenant.Name}}</span></p>
+<div class="page-head"><div><h1>{{.Tenant.Name}}</h1><p class="subtitle mono small">{{.Tenant.ID}}</p></div></div>
 <div class="stats">
-  <div class="stat card"><div class="stat-label">{{t "col.videos"}}</div><div class="stat-value">{{.VideoCount}}</div></div>
-  <div class="stat card"><div class="stat-label">{{t "col.storage"}}</div><div class="stat-value">{{bytes .UsedBytes}}</div><div class="stat-sub">{{pct .UsedBytes .Tenant.StorageQuotaBytes}} {{t "tenant.of_quota"}}</div></div>
-  <div class="stat card"><div class="stat-label">{{t "col.keys"}}</div><div class="stat-value"><a href="/admin/apikeys?tenant={{.Tenant.ID}}">{{.APIKeyCount}}</a></div></div>
-  <div class="stat card"><div class="stat-label">{{t "nav.webhooks"}}</div><div class="stat-value"><a href="/admin/webhooks?tenant={{.Tenant.ID}}">{{.WebhookCount}}</a></div></div>
+  <a class="stat card" href="/admin/videos?tenant={{.Tenant.ID}}"><div class="stat-head">{{i3d "videos" 40}}<span class="stat-label">{{t "col.videos"}}</span></div><div class="stat-value">{{.VideoCount}}</div></a>
+  <div class="stat card"><div class="stat-head">{{i3d "storage" 40}}<span class="stat-label">{{t "col.storage"}}</span></div><div class="stat-value">{{bytes .UsedBytes}}</div><div class="stat-sub">{{pct .UsedBytes .Tenant.StorageQuotaBytes}} {{t "tenant.of_quota"}}</div></div>
+  <a class="stat card" href="/admin/apikeys?tenant={{.Tenant.ID}}"><div class="stat-head">{{i3d "apikeys" 40}}<span class="stat-label">{{t "col.keys"}}</span></div><div class="stat-value">{{.APIKeyCount}}</div></a>
+  <a class="stat card" href="/admin/webhooks?tenant={{.Tenant.ID}}"><div class="stat-head">{{i3d "webhooks" 40}}<span class="stat-label">{{t "nav.webhooks"}}</span></div><div class="stat-value">{{.WebhookCount}}</div></a>
 </div>
 <section class="card">
   <h2>{{t "tenant.settings"}}</h2>
@@ -22,8 +22,8 @@
 </section>
 <section class="card">
   <h2>{{t "tenant.logo"}}</h2>
-  <p class="muted small">{{t "tenant.logo_help"}}</p>
-  {{if .LogoURL}}<p><img class="logo-preview" src="{{.LogoURL}}" alt="{{t "tenant.logo"}}"> <span class="small">{{.Tenant.BurninPosition}} · {{.Tenant.BurninOpacity}} · {{.Tenant.BurninScale}}</span></p>{{end}}
+  <p class="muted">{{t "tenant.logo_help"}}</p>
+  {{if .LogoURL}}<div class="logo-row"><img class="logo-preview" src="{{.LogoURL}}" alt="{{t "tenant.logo"}}" height="48"> <span class="small muted">{{.Tenant.BurninPosition}} · {{.Tenant.BurninOpacity}} · {{.Tenant.BurninScale}}</span></div>{{end}}
   <form method="post" action="/admin/tenants/{{.Tenant.ID}}/logo" enctype="multipart/form-data" class="form grid2">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
     <label>{{t "tenant.logo_file"}}<input type="file" name="logo" accept="image/png" required></label>
@@ -33,9 +33,9 @@
     <div class="form-actions"><button class="btn btn-primary" type="submit">{{if .LogoURL}}{{t "tenant.logo_replace"}}{{else}}{{t "tenant.logo_upload"}}{{end}}</button></div>
   </form>
   {{if .LogoURL}}
-  <form method="post" action="/admin/tenants/{{.Tenant.ID}}/logo/clear" hx-post="/admin/tenants/{{.Tenant.ID}}/logo/clear" hx-confirm="{{t "tenant.logo_clear_confirm"}}" class="inline">
+  <form method="post" action="/admin/tenants/{{.Tenant.ID}}/logo/clear" hx-post="/admin/tenants/{{.Tenant.ID}}/logo/clear" hx-confirm="{{t "tenant.logo_clear_confirm"}}" class="actions">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-    <button class="btn btn-danger" type="submit">{{t "tenant.logo_clear"}}</button>
+    <button class="btn btn-danger" type="submit">{{icon "trash-2"}}<span>{{t "tenant.logo_clear"}}</span></button>
   </form>
   {{end}}
 </section>

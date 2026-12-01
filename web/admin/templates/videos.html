@@ -10,7 +10,7 @@
   </div>
 </div>
 <section class="card">
-  <form method="get" action="/admin/videos" class="filters" hx-get="/admin/videos" hx-target="#results" hx-push-url="true"
+  <form method="get" action="/admin/videos" class="filters wide" hx-get="/admin/videos" hx-target="#results" hx-push-url="true"
         hx-trigger="change, input changed delay:400ms from:input[name=q], submit">
     <label class="search-field">{{t "common.search"}}<span class="input-icon">{{icon "search"}}<input type="search" name="q" value="{{.F.Q}}" placeholder="{{t "videos.search_ph"}}" maxlength="100"></span></label>
     <label>{{t "col.tenant"}}<select name="tenant"><option value="">{{t "common.all"}}</option>{{$f := .F}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $f.Tenant}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
@@ -43,7 +43,7 @@
 </table></div>
 {{if .NextCursor}}<p class="pager"><a class="btn" href="/admin/videos?{{.NextCursor}}" hx-get="/admin/videos?{{.NextCursor}}" hx-target="#results" hx-push-url="true">{{t "common.older"}}{{icon "chevron-right"}}</a></p>{{end}}
 {{else}}
-<div class="empty">{{i3dl "empty-search" 72}}<p><strong>{{t "videos.none"}}</strong></p><p class="muted">{{t "videos.none_help"}}</p></div>
+<div class="empty">{{i3dl "empty-search" 48}}<p><strong>{{t "videos.none"}}</strong></p><p class="muted">{{t "videos.none_help"}}</p></div>
 {{end}}
 {{end}}
 {{end}}

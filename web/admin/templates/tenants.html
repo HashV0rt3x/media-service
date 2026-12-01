@@ -1,19 +1,25 @@
 {{define "content"}}
-<h1>{{t "nav.tenants"}}</h1>
+<div class="page-head">
+  <div><h1>{{t "nav.tenants"}}</h1><p class="subtitle">{{t "tenants.subtitle"}}</p></div>
+</div>
 <section class="card">
-  <div class="table-wrap"><table class="table">
+  {{if .Data}}
+  <div class="table-wrap"><table class="table stack">
     <thead><tr><th>{{t "col.name"}}</th><th>{{t "col.domains"}}</th><th class="num">{{t "col.videos"}}</th><th>{{t "col.storage"}}</th><th class="num">{{t "col.keys"}}</th></tr></thead>
     <tbody>
     {{range .Data}}<tr>
-      <td><a href="/admin/tenants/{{.ID}}">{{.Name}}</a></td>
-      <td class="small">{{join .AllowedDomains ", "}}</td>
-      <td class="num">{{.VideoCount}}</td>
-      <td><div class="meter" title="{{pct .UsedBytes .StorageQuotaBytes}}"><progress max="100" value="{{pctv .UsedBytes .StorageQuotaBytes}}">{{pct .UsedBytes .StorageQuotaBytes}}</progress></div>
-          <span class="small">{{bytes .UsedBytes}} / {{bytes .StorageQuotaBytes}}</span></td>
-      <td class="num">{{.ActiveKeys}}</td>
-    </tr>{{else}}<tr><td colspan="5" class="muted">{{t "common.none"}}</td></tr>{{end}}
+      <td class="title-cell"><a class="row-link" href="/admin/tenants/{{.ID}}">{{icon "chevron-right"}}<span>{{.Name}}</span></a></td>
+      <td data-label="{{t "col.domains"}}" class="small">{{join .AllowedDomains ", "}}</td>
+      <td data-label="{{t "col.videos"}}" class="num">{{.VideoCount}}</td>
+      <td data-label="{{t "col.storage"}}"><div class="usage"><progress class="bar" max="100" value="{{pctv .UsedBytes .StorageQuotaBytes}}" aria-label="{{pct .UsedBytes .StorageQuotaBytes}}">{{pct .UsedBytes .StorageQuotaBytes}}</progress>
+          <span class="small muted">{{bytes .UsedBytes}} / {{bytes .StorageQuotaBytes}}</span></div></td>
+      <td data-label="{{t "col.keys"}}" class="num">{{.ActiveKeys}}</td>
+    </tr>{{end}}
     </tbody>
   </table></div>
+  {{else}}
+  <div class="empty">{{i3dl "tenants" 48}}<p><strong>{{t "common.none"}}</strong></p></div>
+  {{end}}
 </section>
 <section class="card">
   <h2>{{t "tenant.create"}}</h2>

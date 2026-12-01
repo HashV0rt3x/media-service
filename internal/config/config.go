@@ -65,6 +65,7 @@ type Config struct {
 	AdminRequire2FA      bool
 	AdminLockoutFailures int
 	AdminLockoutDuration time.Duration
+	AdminDesignPreview   bool // dev only: /admin/_design palette comparison
 	GrafanaURL           string
 
 	// Worker
@@ -136,6 +137,7 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 		AdminRequire2FA:      e.boolean("ADMIN_REQUIRE_2FA", false),
 		AdminLockoutFailures: e.integer("ADMIN_LOCKOUT_FAILURES", 5),
 		AdminLockoutDuration: e.duration("ADMIN_LOCKOUT_DURATION", 15*time.Minute),
+		AdminDesignPreview:   e.boolean("ADMIN_DESIGN_PREVIEW", false),
 		GrafanaURL:           e.str("GRAFANA_URL", ""),
 
 		MetricsAddr:            e.str("METRICS_ADDR", ":9090"),

@@ -56,25 +56,28 @@ var lineIcons = func() map[string]bool {
 	return m
 }()
 
+// maxIcon3D is the largest CSS size of a 3D icon: the biggest source is 96 px, so anything
+// larger would be upscaled on 2x screens.
+const maxIcon3D = 48
+
 // icon3d renders a decorative 3D icon at px CSS pixels with explicit width/height (no layout
-// shift). Up to 48 px it uses the 48 px file with a 96 px 2x source; larger sizes use 96 px.
-// lazy defers loading for icons below the fold. Unknown slugs render nothing.
+// shift). srcset with width descriptors lets the browser pick the smallest source that is at
+// least px × devicePixelRatio (24 px → 48 px file on 2x screens, 40–48 px → 96 px), so icons are
+// only ever downscaled. lazy defers loading for icons below the fold. Unknown slugs and sizes
+// above maxIcon3D render nothing.
 func icon3d(slug string, px int, lazy bool) template.HTML {
-	if !icons3d[slug] || px <= 0 || px > 192 {
+	if !icons3d[slug] || px <= 0 || px > maxIcon3D {
 		return ""
 	}
 	base := "/admin/static/icons3d/" + slug
 	v := "?v=" + adminassets.Version
-	src := fmt.Sprintf(`src="%s-48.webp%s" srcset="%s-96.webp%s 2x"`, base, v, base, v)
-	if px > 48 {
-		src = fmt.Sprintf(`src="%s-96.webp%s"`, base, v)
-	}
 	loading := ""
 	if lazy {
 		loading = ` loading="lazy"`
 	}
-	// #nosec G203 -- slug is checked against the vendored file set, px is an int.
-	return template.HTML(fmt.Sprintf(`<img class="i3d" %s width="%d" height="%d" alt="" decoding="async"%s>`, src, px, px, loading))
+	// #nosec G203 -- slug is checked against the vendored file set, px is a bounded int.
+	return template.HTML(fmt.Sprintf(`<img class="i3d" src="%[1]s-48.webp%[2]s" srcset="%[1]s-48.webp%[2]s 48w, %[1]s-96.webp%[2]s 96w" sizes="%[3]dpx" width="%[3]d" height="%[3]d" alt="" decoding="async"%[4]s>`,
+		base, v, px, loading))
 }
 
 // icon renders a decorative line icon from the inline sprite. Icon-only buttons must carry
@@ -93,6 +96,67 @@ var themes = map[string]bool{"system": true, "light": true, "dark": true}
 
 // sidebarCookie remembers a collapsed desktop sidebar (a UI preference, not security data).
 const sidebarCookie = "admin_sb"
+
+// ---- design preview (dev only) -------------------------------------------------------------
+
+// palettes are the colour options compared on /admin/_design. The page and the palette cookie
+// exist only when Config.DesignPreview is on (ADMIN_DESIGN_PREVIEW, local dev).
+var palettes = []string{"a", "b", "c"}
+
+const paletteCookie = "admin_palette"
+
+func validPalette(p string) bool {
+	for _, v := range palettes {
+		if v == p {
+			return true
+		}
+	}
+	return false
+}
+
+var designNav = navItem{Key: "design", Href: "/admin/_design", Icon: "design", Section: "nav.sec_manage"}
+
+type designView struct {
+	Ov       overviewView
+	Videos   []db.AdminSearchVideosRow
+	Palettes []string
+	Themes   []string
+	Current  string
+}
+
+// designPage shows the same Overview + Videos content in every palette, light and dark.
+// Only registered when DesignPreview is on; in Part 2 it is restricted to platform_admin.
+func (s *Server) designPage(w http.ResponseWriter, r *http.Request) {
+	ov, err := s.overviewData(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	vs, err := s.q.AdminSearchVideos(r.Context(), db.AdminSearchVideosParams{Lim: 5})
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	pd := s.base(r, "design", "design.title")
+	pd.Data = designView{Ov: ov, Videos: vs, Palettes: palettes, Themes: []string{"light", "dark"}, Current: pd.Palette}
+	s.render(w, r, http.StatusOK, "design", pd)
+}
+
+// setPalette applies a palette (or "" = the current placeholder) to the whole panel for this
+// browser, so each option can be judged on every page.
+func (s *Server) setPalette(w http.ResponseWriter, r *http.Request) {
+	p := r.PostFormValue("palette")
+	if p != "" && !validPalette(p) {
+		http.Error(w, "invalid palette", http.StatusBadRequest)
+		return
+	}
+	c := &http.Cookie{Name: paletteCookie, Value: p, Path: "/admin", MaxAge: 30 * 24 * 3600, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
+	if p == "" {
+		c.MaxAge = -1
+	}
+	http.SetCookie(w, c)
+	http.Redirect(w, r, "/admin/_design", http.StatusSeeOther)
+}
 
 func themeOf(a *db.Admin) string {
 	if a != nil && themes[a.Theme] {
