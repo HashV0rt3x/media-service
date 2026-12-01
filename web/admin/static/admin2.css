@@ -4,23 +4,23 @@
 /* ---- design tokens -------------------------------------------------------------------------- */
 :root {
   color-scheme: light dark;
-  --bg:        light-dark(#f3f5fa, #0b0f17);
-  --bg-grad:   light-dark(#e9edfb, #111a33);
-  --surface:   light-dark(#ffffff, #121826);
-  --surface-2: light-dark(#f7f8fc, #182033);
-  --sidebar:   light-dark(#fbfcff, #0f1522);
+  --bg:        light-dark(#f3f5fa, #1c1f26);
+  --bg-grad:   light-dark(#e8eefc, #262b3a);
+  --surface:   light-dark(#ffffff, #252a33);
+  --surface-2: light-dark(#f7f8fc, #2c323d);
+  --sidebar:   light-dark(#fbfcff, #21252d);
   --text:      light-dark(#111827, #e6e9f0);
-  --muted:     light-dark(#566074, #9aa5b8);
-  --border:    light-dark(#e3e7ef, #243049);
-  --primary:   light-dark(#4f46e5, #8f97ff);
-  --primary-2: light-dark(#7c3aed, #b48cff);
+  --muted:     light-dark(#566074, #a7afbc);
+  --border:    light-dark(#e3e7ef, #3a414e);
+  --primary:   light-dark(#2563eb, #82a8ff);
+  --primary-2: light-dark(#7c3aed, #b59cff);
   --on-primary: #ffffff;
   --ok:        light-dark(#15803d, #4ade80);
   --warn:      light-dark(#a16207, #fbbf24);
   --danger:    light-dark(#b91c1c, #f87171);
   --info:      light-dark(#0369a1, #7dd3fc);
-  --focus:     light-dark(#4f46e5, #a5adff);
-  --shadow-c:  light-dark(rgba(17, 24, 39, .07), rgba(0, 0, 0, .45));
+  --focus:     light-dark(#2563eb, #9dbbff);
+  --shadow-c:  light-dark(rgba(17, 24, 39, .07), rgba(0, 0, 0, .32));
 
   --radius-sm: 8px; --radius: 14px; --radius-lg: 20px; --pill: 999px;
   --sp-1: .25rem; --sp-2: .5rem; --sp-3: .75rem; --sp-4: 1rem; --sp-5: 1.5rem; --sp-6: 2rem;
@@ -123,7 +123,7 @@ code, .mono { font-family: var(--mono); font-size: .88em; }
 .seg { display: inline-flex; padding: 3px; border-radius: var(--pill); background: var(--surface); border: 1px solid var(--border); }
 .seg a { padding: .22rem .65rem; border-radius: var(--pill); font-size: .78rem; font-weight: 700; color: var(--muted); }
 .seg a:hover { color: var(--text); text-decoration: none; }
-.seg a[aria-current="true"] { background: linear-gradient(135deg, var(--primary), var(--primary-2)); color: var(--on-primary); }
+.seg a[aria-current="true"] { background: linear-gradient(135deg, #2563eb, #7c3aed); color: var(--on-primary); }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 40px; padding: .45rem 1rem; border-radius: 12px;
   border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-weight: 650; cursor: pointer;
@@ -131,7 +131,7 @@ code, .mono { font-family: var(--mono); font-size: .88em; }
 .btn:hover { text-decoration: none; border-color: color-mix(in srgb, var(--primary) 40%, var(--border)); }
 .btn:active { transform: translateY(1px); }
 .btn-primary { border-color: transparent; color: var(--on-primary);
-  background: linear-gradient(135deg, light-dark(#4f46e5, #5b55f0), light-dark(#7c3aed, #8b5cf6));
+  background: linear-gradient(135deg, #2563eb, #7c3aed);
   box-shadow: 0 4px 14px color-mix(in srgb, var(--primary) 35%, transparent); }
 .btn-primary:hover { filter: brightness(1.07); border-color: transparent; }
 .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); }

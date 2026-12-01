@@ -854,4 +854,9 @@ reload-safe), duplicate handling, role checks; Playwright in Chrome/Firefox/WebK
   tenant "Akademiya" and six videos (one is `testdata/corrupt.mp4`, so a failure shows).
 - Also fixed: `make up` & co. start the rootless podman API socket (`make engine`), which is not
   running after a reboot.
+- Review round 1 (Jaloliddin, 2026-12-01): primary changed to blue → violet (`#2563eb` /
+  `#7c3aed`; dark theme `#82a8ff`), sidebar 3D icons reduced to 24 px, dark theme moved from
+  near-black to soft dark gray (`--bg #1c1f26`, `--surface #252a33`). The active language pill now
+  uses the fixed button gradient (white text on the light dark-theme primary was weak). Screenshots
+  regenerated; browser run 78/78 ok again (incl. ≥ 4.5:1 contrast). Waiting for approval again.
 
