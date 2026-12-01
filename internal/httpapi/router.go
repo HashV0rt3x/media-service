@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	docssite "media-service/docs-site"
 	"media-service/internal/auth"
 	"media-service/internal/config"
 	"media-service/internal/db"
@@ -129,6 +130,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 	}
 	r.With(limitByIP(publicLimit)).Mount("/v1/uploads", uploads)
 	r.Handle("/embed/assets/{file}", embedAssets()) // static, cacheable: not limited
+	r.Method(http.MethodGet, "/docs", docssite.Handler())
+	r.Method(http.MethodHead, "/docs", docssite.Handler())
 	if d.Admin != nil {
 		r.Mount("/admin", d.Admin)
 	}

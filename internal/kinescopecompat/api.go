@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	docssite "media-service/docs-site"
 	"media-service/internal/auth"
 	"media-service/internal/db"
 	"media-service/internal/fetch"
@@ -127,6 +128,8 @@ func NewAPI(d Deps) http.Handler {
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, &apiError{Status: http.StatusMethodNotAllowed, Code: codeMethod, Message: "method not allowed"})
 	})
+	r.Method(http.MethodGet, "/docs", docssite.Handler()) // customer documentation (also on the main host)
+	r.Method(http.MethodHead, "/docs", docssite.Handler())
 	r.Group(func(r chi.Router) {
 		r.Use(a.authenticate)
 		r.Get("/v1/projects", a.listProjects)
