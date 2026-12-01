@@ -1,17 +1,17 @@
 {{define "content"}}
 {{with .Data}}
-<p class="crumbs"><a href="/admin/videos">{{t "nav.videos"}}</a>{{icon "chevron-right"}}<span>{{.TenantName}}</span></p>
+<p class="crumbs"><a href="/admin/videos">{{t "nav.videos"}}</a>{{if $.Can.tenants}}{{icon "chevron-right"}}<span>{{.TenantName}}</span>{{end}}</p>
 <div class="page-head">
   <div>
     <h1>{{or .Video.Title "—"}} <span class="badge badge-{{.Video.Status}}">{{t (print "status." .Video.Status)}}</span>{{if .Video.Partial}} <span class="badge">{{t "status.partial"}}</span>{{end}}{{if .Video.DeletedAt}} <span class="badge badge-failed">{{t "status.deleted"}}</span>{{end}}</h1>
     <p class="subtitle mono small">{{.Video.ID}}</p>
   </div>
-  <div class="page-actions">
+  {{if $.Can.edit}}<div class="page-actions">
     {{if .CanRetry}}<form method="post" action="/admin/videos/{{.Video.ID}}/retry" hx-post="/admin/videos/{{.Video.ID}}/retry" hx-confirm="{{t "video.retry_confirm"}}" class="inline">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn" type="submit">{{icon "rotate-ccw"}}<span>{{t "video.retry"}}</span></button></form>{{end}}
     {{if not .Video.DeletedAt}}<form method="post" action="/admin/videos/{{.Video.ID}}/delete" hx-post="/admin/videos/{{.Video.ID}}/delete" hx-confirm="{{t "video.delete_confirm"}}" class="inline">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-danger" type="submit">{{icon "trash-2"}}<span>{{t "common.delete"}}</span></button></form>{{end}}
-  </div>
+  </div>{{end}}
 </div>
 
 {{if .Video.FailureReason}}<div class="flash flash-err">{{icon "triangle-alert"}}<span><strong>{{t "video.failure"}}:</strong> {{derefs .Video.FailureReason}}</span></div>{{end}}
@@ -33,7 +33,7 @@
     <h2>{{t "video.details"}}</h2>
     <dl class="kv">
       <dt>ID</dt><dd class="mono">{{.Video.ID}}</dd>
-      <dt>{{t "col.tenant"}}</dt><dd><a href="/admin/tenants/{{.Video.TenantID}}">{{.TenantName}}</a></dd>
+      <dt>{{t "col.tenant"}}</dt><dd>{{if $.Can.tenants}}<a href="/admin/tenants/{{.Video.TenantID}}">{{.TenantName}}</a>{{else}}{{.TenantName}}{{end}}</dd>
       <dt>{{t "col.duration"}}</dt><dd>{{dur .Video.DurationSeconds}}</dd>
       <dt>{{t "video.resolution"}}</dt><dd>{{if .Video.Width}}{{derefi .Video.Width}}×{{derefi .Video.Height}}{{else}}—{{end}}</dd>
       <dt>{{t "video.source"}}</dt><dd>{{bytesp .Video.SourceSizeBytes}} {{if not .SourceOK}}<span class="badge">{{t "video.source_gone"}}</span>{{end}}</dd>

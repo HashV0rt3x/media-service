@@ -57,7 +57,8 @@ func cmdAdmin(ctx context.Context, args []string) error {
 			return err
 		}
 		if args[0] == "create" {
-			a, err := q.CreateAdmin(ctx, db.CreateAdminParams{Email: e, Name: *name, PasswordHash: h})
+			// The CLI bootstraps platform admins; tenant users are invited from the admin UI.
+			a, err := q.CreateAdmin(ctx, db.CreateAdminParams{Email: e, Name: *name, PasswordHash: &h, Role: admin.RolePlatformAdmin})
 			if err != nil {
 				return fmt.Errorf("create admin: %w", err)
 			}
@@ -68,7 +69,7 @@ func cmdAdmin(ctx context.Context, args []string) error {
 		if err != nil {
 			return fmt.Errorf("no admin %s", e)
 		}
-		if err := q.SetAdminPassword(ctx, db.SetAdminPasswordParams{ID: a.ID, PasswordHash: h}); err != nil {
+		if err := q.SetAdminPassword(ctx, db.SetAdminPasswordParams{ID: a.ID, PasswordHash: &h}); err != nil {
 			return err
 		}
 		if err := q.DeleteAdminSessionsForAdmin(ctx, a.ID); err != nil {
@@ -77,7 +78,7 @@ func cmdAdmin(ctx context.Context, args []string) error {
 		fmt.Println("password changed; existing sessions signed out")
 		return nil
 	case "list":
-		as, err := q.ListAdmins(ctx)
+		as, err := q.ListAdmins(ctx, nil)
 		if err != nil {
 			return err
 		}
@@ -86,7 +87,11 @@ func cmdAdmin(ctx context.Context, args []string) error {
 			if a.LockedUntil != nil {
 				locked = " locked-until=" + a.LockedUntil.Format("2006-01-02T15:04:05Z07:00")
 			}
-			fmt.Printf("%s  %-30s 2fa=%v failures=%d%s\n", a.ID, a.Email, a.TotpEnabled, a.FailedLogins, locked)
+			tenant := "-"
+			if a.TenantID != nil {
+				tenant = *a.TenantID
+			}
+			fmt.Printf("%s  %-30s role=%s tenant=%s 2fa=%v failures=%d%s\n", a.ID, a.Email, a.Role, tenant, a.TotpEnabled, a.FailedLogins, locked)
 		}
 		return nil
 	case "unlock":

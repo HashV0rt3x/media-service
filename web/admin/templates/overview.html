@@ -5,9 +5,9 @@
     <h1>{{t "nav.overview"}}</h1>
     <p class="subtitle">{{t "ov.subtitle"}}</p>
   </div>
-  <div class="page-actions">
+  {{if $.Can.upload}}<div class="page-actions">
     <a class="btn btn-primary" href="/admin/upload">{{icon "upload"}}<span>{{t "nav.upload"}}</span></a>
-  </div>
+  </div>{{end}}
 </div>
 
 <div class="stats">
@@ -28,11 +28,11 @@
     <div><div class="stat-value">{{bytes (add64 .SourceBytes .HLSBytes)}}</div>
     <div class="stat-sub">{{t "ov.hls"}} {{bytes .HLSBytes}} · {{t "ov.sources"}} {{bytes .SourceBytes}}</div></div>
   </div>
-  <a class="stat card" href="/admin/tenants">
+  {{if $.Can.tenants}}<a class="stat card" href="/admin/tenants">
     <div class="stat-head">{{i3d "tenants" 40}}<span class="stat-label">{{t "ov.tenants"}}</span></div>
     <div><div class="stat-value">{{.Tenants}}</div>
     <div class="stat-sub">{{.ActiveAPIKeys}} {{t "ov.active_keys"}}</div></div>
-  </a>
+  </a>{{end}}
 </div>
 
 <div class="cols">

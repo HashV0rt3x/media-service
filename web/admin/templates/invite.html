@@ -1,0 +1,19 @@
+{{define "content"}}
+<section class="auth-card card">
+  {{i3d "login" 48}}
+  <h1>{{t "invite.title"}}</h1>
+  <p class="muted">{{t "invite.help"}}</p>
+  {{with .Data}}
+  {{if .Error}}<div class="flash flash-err" role="alert">{{icon "triangle-alert"}}<span>{{t .Error}}</span></div>{{end}}
+  <noscript><div class="flash flash-err">{{t "invite.nojs"}}</div></noscript>
+  <form method="post" action="/admin/invite" class="form" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <input type="hidden" name="token" value="" data-invite-token>
+    <label>{{t "invite.password"}}<input type="password" name="password" required minlength="12" maxlength="256" autocomplete="new-password" autofocus></label>
+    <label>{{t "invite.confirm"}}<input type="password" name="confirm" required minlength="12" maxlength="256" autocomplete="new-password"></label>
+    <p class="hint">{{t "account.password_policy"}}</p>
+    <button class="btn btn-primary" type="submit">{{t "invite.submit"}}</button>
+  </form>
+  {{end}}
+</section>
+{{end}}

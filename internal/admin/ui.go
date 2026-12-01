@@ -20,16 +20,18 @@ import (
 type navItem struct {
 	Key, Href, Icon string
 	Section         string // i18n key of the group heading
+	Perm            perm   // shown only with this permission
 }
 
 var navItems = []navItem{
-	{Key: "overview", Href: "/admin/", Icon: "overview", Section: "nav.sec_content"},
-	{Key: "videos", Href: "/admin/videos", Icon: "videos", Section: "nav.sec_content"},
-	{Key: "upload", Href: "/admin/upload", Icon: "upload", Section: "nav.sec_content"},
-	{Key: "tenants", Href: "/admin/tenants", Icon: "tenants", Section: "nav.sec_manage"},
-	{Key: "apikeys", Href: "/admin/apikeys", Icon: "apikeys", Section: "nav.sec_manage"},
-	{Key: "webhooks", Href: "/admin/webhooks", Icon: "webhooks", Section: "nav.sec_manage"},
-	{Key: "audit", Href: "/admin/audit", Icon: "audit", Section: "nav.sec_manage"},
+	{Key: "overview", Href: "/admin/", Icon: "overview", Section: "nav.sec_content", Perm: permViewContent},
+	{Key: "videos", Href: "/admin/videos", Icon: "videos", Section: "nav.sec_content", Perm: permViewContent},
+	{Key: "upload", Href: "/admin/upload", Icon: "upload", Section: "nav.sec_content", Perm: permUpload},
+	{Key: "tenants", Href: "/admin/tenants", Icon: "tenants", Section: "nav.sec_manage", Perm: permManageTenants},
+	{Key: "users", Href: "/admin/users", Icon: "users", Section: "nav.sec_manage", Perm: permManageUsers},
+	{Key: "apikeys", Href: "/admin/apikeys", Icon: "apikeys", Section: "nav.sec_manage", Perm: permManageKeys},
+	{Key: "webhooks", Href: "/admin/webhooks", Icon: "webhooks", Section: "nav.sec_manage", Perm: permManageWebhooks},
+	{Key: "audit", Href: "/admin/audit", Icon: "audit", Section: "nav.sec_manage", Perm: permViewAudit},
 }
 
 // ---- icons --------------------------------------------------------------------------------

@@ -121,12 +121,25 @@ type ipKey struct{}
 
 func ctxIP(ctx context.Context) string { s, _ := ctx.Value(ipKey{}).(string); return s }
 
+// createAdmin creates an active platform admin.
 func (e *env) createAdmin(email string) db.Admin {
-	h, err := admin.HashPassword(testPassword)
-	if err != nil {
-		e.t.Fatal(err)
+	return e.createUser(email, admin.RolePlatformAdmin, nil)
+}
+
+var testHash string
+
+// createUser creates an active user (password = testPassword, no 2FA requirement).
+func (e *env) createUser(email, role string, tenantID *string) db.Admin {
+	e.t.Helper()
+	if testHash == "" {
+		h, err := admin.HashPassword(testPassword)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		testHash = h
 	}
-	a, err := e.q.CreateAdmin(context.Background(), db.CreateAdminParams{Email: email, Name: "Test", PasswordHash: h})
+	h := testHash
+	a, err := e.q.CreateAdmin(context.Background(), db.CreateAdminParams{Email: email, Name: "Test", PasswordHash: &h, Role: role, TenantID: tenantID})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -503,7 +516,7 @@ func (e *env) adminRoutes() [][2]string {
 
 var publicRoutes = map[string]bool{
 	"GET /admin/login": true, "POST /admin/login": true, "GET /admin/login/totp": true, "POST /admin/login/totp": true,
-	"GET /admin/lang": true, "GET /admin/static": true,
+	"GET /admin/lang": true, "GET /admin/static": true, "GET /admin/invite": true, "POST /admin/invite": true,
 }
 
 func TestAuthorizationOnEveryRoute(t *testing.T) {

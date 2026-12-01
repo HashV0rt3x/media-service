@@ -1,0 +1,58 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div><h1>{{t "nav.users"}}</h1><p class="subtitle">{{t "users.subtitle"}}</p></div>
+</div>
+{{with .NewInvite}}
+<section class="card secret-box" role="alert">
+  <h2>{{t "users.invite_title"}} · {{.Email}}</h2>
+  <p>{{t "users.invite_help"}}</p>
+  <div class="copy-row"><code id="invite-link" class="secret">{{.Link}}</code><button class="btn" type="button" data-copy="#invite-link">{{icon "copy"}}<span>{{t "common.copy"}}</span></button></div>
+  <p class="hint">{{t "users.invite_expires"}}: {{ts .Expires}}</p>
+</section>
+{{end}}
+<section class="card">
+  {{if .Users}}
+  <div class="table-wrap"><table class="table stack">
+    <thead><tr><th>{{t "col.user"}}</th><th>{{t "col.role"}}</th>{{if .Platform}}<th>{{t "col.tenant"}}</th>{{end}}<th>{{t "col.status"}}</th><th>{{t "col.2fa"}}</th><th>{{t "col.last_login"}}</th></tr></thead>
+    <tbody>
+    {{$plat := .Platform}}
+    {{range .Users}}<tr>
+      <td class="title-cell"><a class="row-link" href="/admin/users/{{.ID}}">{{icon "user"}}<span>{{or .Name .Email}}</span></a><span class="mono">{{.Email}}</span></td>
+      <td data-label="{{t "col.role"}}"><span class="badge role-{{.Role}}">{{t (print "role." .Role)}}</span></td>
+      {{if $plat}}<td data-label="{{t "col.tenant"}}">{{if .TenantName}}{{derefs .TenantName}}{{else}}—{{end}}</td>{{end}}
+      <td data-label="{{t "col.status"}}">{{$st := ustatus .DisabledAt .PasswordHash .InviteExpiresAt}}<span class="badge ustatus-{{$st}}">{{t (print "ustatus." $st)}}</span></td>
+      <td data-label="{{t "col.2fa"}}">{{if .TotpEnabled}}<span class="badge badge-ready">{{t "common.yes"}}</span>{{else}}<span class="badge">{{t "common.no"}}</span>{{end}}</td>
+      <td data-label="{{t "col.last_login"}}" class="nowrap">{{if .LastLoginAt}}{{tsp .LastLoginAt}}{{else}}<span class="muted">{{t "common.never"}}</span>{{end}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table></div>
+  {{else}}
+  <div class="empty">{{i3dl "users" 48}}<p><strong>{{t "common.none"}}</strong></p></div>
+  {{end}}
+</section>
+<div class="cols">
+<section class="card">
+  <h2>{{t "users.create"}}</h2>
+  <p class="muted">{{t "users.create_help"}}</p>
+  <form method="post" action="/admin/users" class="form">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <label>{{t "col.email"}}<input type="email" name="email" required maxlength="254" autocomplete="off" value="{{.Form.Email}}"></label>
+    <label>{{t "col.name"}}<input name="name" maxlength="200" autocomplete="off" value="{{.Form.Name}}"></label>
+    {{$role := .Form.Role}}
+    <label>{{t "col.role"}}<select name="role" required>{{range .Roles}}<option value="{{.}}"{{if eq . $role}} selected{{else if and (eq $role "") (eq . "tenant_editor")}} selected{{end}}>{{t (print "role." .)}}</option>{{end}}</select></label>
+    {{if .Platform}}{{$tid := .Form.TenantID}}
+    <label>{{t "col.tenant"}}<select name="tenant_id">{{range .Tenants}}<option value="{{.ID}}"{{if eq .ID $tid}} selected{{end}}>{{.Name}}</option>{{end}}</select><span class="hint">{{t "users.tenant_hint"}}</span></label>
+    {{end}}
+    <div><button class="btn btn-primary" type="submit">{{icon "user"}}<span>{{t "users.create"}}</span></button></div>
+  </form>
+</section>
+<section class="card">
+  <h2>{{t "users.roles"}}</h2>
+  <dl class="kv roles">
+    {{range .Roles}}<dt><span class="badge role-{{.}}">{{t (print "role." .)}}</span></dt><dd>{{t (print "role." . "_help")}}</dd>{{end}}
+  </dl>
+</section>
+</div>
+{{end}}
+{{end}}

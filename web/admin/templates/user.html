@@ -1,0 +1,62 @@
+{{define "content"}}
+{{with .Data}}
+<p class="crumbs"><a href="/admin/users">{{t "nav.users"}}</a>{{icon "chevron-right"}}<span>{{.User.Email}}</span></p>
+<div class="page-head">
+  <div>
+    <h1>{{or .User.Name .User.Email}} <span class="badge role-{{.User.Role}}">{{t (print "role." .User.Role)}}</span> <span class="badge ustatus-{{.Status}}">{{t (print "ustatus." .Status)}}</span></h1>
+    <p class="subtitle">{{.User.Email}}{{if .TenantName}} · {{.TenantName}}{{end}}</p>
+  </div>
+</div>
+{{with .NewInvite}}
+<section class="card secret-box" role="alert">
+  <h2>{{t "users.invite_title"}} · {{.Email}}</h2>
+  <p>{{t "users.invite_help"}}</p>
+  <div class="copy-row"><code id="invite-link" class="secret">{{.Link}}</code><button class="btn" type="button" data-copy="#invite-link">{{icon "copy"}}<span>{{t "common.copy"}}</span></button></div>
+  <p class="hint">{{t "users.invite_expires"}}: {{ts .Expires}}</p>
+</section>
+{{end}}
+{{if .Self}}<div class="flash">{{icon "user"}}<span>{{t "user.self_note"}}</span></div>{{end}}
+<div class="cols">
+  <section class="card">
+    <h2>{{t "user.access"}}</h2>
+    <dl class="kv">
+      <dt>{{t "col.role"}}</dt><dd>{{t (print "role." .User.Role)}}</dd>
+      <dt>{{t "col.tenant"}}</dt><dd>{{or .TenantName "—"}}</dd>
+      <dt>{{t "col.status"}}</dt><dd>{{t (print "ustatus." .Status)}}{{if eq .Status "invited"}} · {{t "users.invite_expires"}} {{tsp .InviteExp}}{{end}}</dd>
+      <dt>{{t "col.last_login"}}</dt><dd>{{if .User.LastLoginAt}}{{tsp .User.LastLoginAt}}{{else}}{{t "common.never"}}{{end}}</dd>
+      <dt>{{t "col.created"}}</dt><dd>{{ts .User.CreatedAt}}</dd>
+    </dl>
+    {{if not .Self}}
+      {{if .Roles}}
+      <form method="post" action="/admin/users/{{.User.ID}}/role" class="form inline-form">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+        {{$cur := .User.Role}}
+        <label>{{t "user.role_change"}}<select name="role">{{range .Roles}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{t (print "role." .)}}</option>{{end}}</select></label>
+        <div class="form-actions"><button class="btn" type="submit">{{t "common.save"}}</button></div>
+      </form>
+      {{else}}<p class="hint">{{t "user.platform_note"}}</p>{{end}}
+      <div class="actions">
+        {{if .User.DisabledAt}}
+        <form method="post" action="/admin/users/{{.User.ID}}/enable" class="inline"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn" type="submit">{{icon "check"}}<span>{{t "user.enable"}}</span></button></form>
+        {{else}}
+        <form method="post" action="/admin/users/{{.User.ID}}/disable" hx-post="/admin/users/{{.User.ID}}/disable" hx-confirm="{{t "user.disable_confirm"}}" class="inline"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-danger" type="submit">{{icon "x"}}<span>{{t "user.disable"}}</span></button></form>
+        {{end}}
+        {{if and (not .User.PasswordHash) (not .User.DisabledAt)}}
+        <form method="post" action="/admin/users/{{.User.ID}}/invite" class="inline"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn" type="submit">{{icon "refresh-cw"}}<span>{{t "user.reinvite"}}</span></button></form>
+        {{end}}
+      </div>
+    {{end}}
+  </section>
+  <section class="card">
+    <h2>{{t "user.security"}}</h2>
+    <dl class="kv">
+      <dt>{{t "col.2fa"}}</dt><dd>{{if .User.TotpEnabled}}<span class="badge badge-ready">{{t "account.2fa_on"}}</span>{{else}}<span class="badge">{{t "account.2fa_off"}}</span>{{end}}</dd>
+    </dl>
+    {{if and (not .Self) .User.TotpEnabled}}
+    <p class="hint">{{t "user.reset_2fa_help"}}</p>
+    <form method="post" action="/admin/users/{{.User.ID}}/reset-2fa" hx-post="/admin/users/{{.User.ID}}/reset-2fa" hx-confirm="{{t "user.reset_2fa_confirm"}}" class="actions"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-danger" type="submit">{{icon "rotate-ccw"}}<span>{{t "user.reset_2fa"}}</span></button></form>
+    {{end}}
+  </section>
+</div>
+{{end}}
+{{end}}

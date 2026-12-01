@@ -120,7 +120,7 @@ func (s *Server) loadSession(next http.Handler) http.Handler {
 			return
 		}
 		a, err := s.q.GetAdmin(r.Context(), row.AdminID)
-		if err != nil || a.DisabledAt != nil {
+		if err != nil || a.DisabledAt != nil || a.PasswordHash == nil || !validAccount(&a) {
 			_ = s.q.DeleteAdminSession(r.Context(), id)
 			clearCookie(w, sessionCookie)
 			next.ServeHTTP(w, r)
@@ -160,10 +160,11 @@ func (s *Server) requireAdmin(next http.Handler) http.Handler {
 	})
 }
 
-// require2FAIfConfigured sends admins without TOTP to the account page when 2FA is mandatory.
+// require2FAIfConfigured sends users without TOTP to the account page when 2FA is mandatory
+// (globally via ADMIN_REQUIRE_2FA, or for the account: every invited user).
 func (s *Server) require2FAIfConfigured(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if sess, ok := sessionFrom(r.Context()); ok && s.Config.Require2FA && !sess.Admin.TotpEnabled {
+		if sess, ok := sessionFrom(r.Context()); ok && (s.Config.Require2FA || sess.Admin.Require2fa) && !sess.Admin.TotpEnabled {
 			redirect(w, r, "/admin/account", "err.2fa_required")
 			return
 		}
