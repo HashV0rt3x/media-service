@@ -7,9 +7,16 @@
   404, login, invite, 2FA step. Role views: `desktop-*-tenant-admin-*.png`,
   `desktop-*-viewer-*.png`. Also the mobile drawer, collapsed sidebar, English UI, the
   duplicate-name dialog and the video page with a generated test link
-  (`*-video-test-link.png`). Made by `e2e/admin_shots.py`.
+  (`*-video-test-link.png`). Phase 13: the "Til va subtitrlar" tab (`*-video-tracks.png`, an old
+  muxed video `*-video-tracks-legacy.png`, a subtitle parse error `*-video-tracks-error.png`, the
+  viewer's read-only view `desktop-*-viewer-video-tracks.png`), a 2-language video with its
+  player (`*-video-multilang.png`) and the preview's audio menu (`*-video-audio-menu.png`).
+  Made by `e2e/admin_shots.py` (`MULTILANG_VIDEO` = a video with several languages).
 - `v2/e2e/` — folder upload in Chrome, Firefox and WebKit (`e2e/folder_upload_e2e.py`): queue with
   the interrupted upload, the queue after a reload waiting for the files, the duplicate prompt and
   the resulting folder. `test-links-{chrome,firefox,webkit}.png`: the "Test links" box after
-  copying an embed URL (`e2e/test_links_e2e.py`).
+  copying an embed URL (`e2e/test_links_e2e.py`). Phase 13: `player-audio-menu-*.png`,
+  `player-subtitles-uz-*.png` (cue above the watermark), `player-iphone-fullscreen-subtitles-webkit.png`
+  (`e2e/multilang_e2e.py`); `sidecar-queue-*.png`, `sidecar-queue-done-*.png`,
+  `sidecar-tracks-tab-*.png` (`e2e/sidecar_upload_e2e.py`).
 - `*.png` in this folder — the Phase 10 design (superseded), kept as Phase 10 evidence.

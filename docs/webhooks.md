@@ -10,7 +10,18 @@ media-service notifies your backend when a video changes state.
 | `video.ready` | all renditions are done |
 | `video.failed` | the upload was invalid or transcoding failed (`failure_reason` explains) |
 | `video.deleted` | the video was deleted |
+| `video.tracks_updated` | an audio language or subtitle track was added, changed, replaced, removed, finished encoding or failed (`data.tracks` holds the current lists; see `docs/tracks.md`) |
 | `webhook.test` | sent by `POST /v1/webhooks/{id}/test` |
+
+`video.tracks_updated` carries the track lists next to the video:
+
+```json
+{"type":"video.tracks_updated","data":{"video":{"id":"…","status":"ready"},
+ "tracks":{"audio":[{"id":"…","language":"uz","language_name":"Oʻzbekcha","label":"Oʻzbekcha","source":"stream",
+                     "status":"ready","default":true}],
+           "subtitles":[{"id":"…","language":"ru","language_name":"Русский","label":"Русский","source":"upload",
+                         "default":false,"forced":false,"offset_ms":0,"cues":412,"published":true}]}}}
+```
 
 ## Register an endpoint
 

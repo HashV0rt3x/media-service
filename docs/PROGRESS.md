@@ -6,7 +6,8 @@
 ## Status
 
 - **Current phase:** 13 — Multi-language audio and subtitles (branch `feat/multilang`, from
-  `feat/admin-v2`) — **in progress**. Phase 12 is done (branch `feat/admin-v2`, not merged).
+  `feat/admin-v2`) — **done**: all "Done when" criteria verified (table at the end of Phase 13).
+  Neither branch is merged to `main`. Next: owner items 18–20 under "Needs Jaloliddin".
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -27,7 +28,7 @@
 | 10 | Admin dashboard | done |
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
-| 13 | Multi-language audio and subtitles | in progress |
+| 13 | Multi-language audio and subtitles | done (2026-12-01) |
 
 ## Environment (Phase 0)
 
@@ -102,10 +103,22 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
     destination — my attempt to delete it was blocked by the tool permissions, please delete it
     in Videos → 01-Kirish → Papka amallari → Papkani o'chirish (or keep it). The folder
     "Telegram Desktop" is yours (uploaded by `admin@media.local` at 10:44) and was not touched.
-    Your `admin@media.local` has 2FA enabled (done in the browser at 09:39 on 2026-12-01, not by
-    me); all browser runs used temporary accounts, which are deleted.
+    Your `admin@media.local` had 2FA enabled at 09:39; the audit log shows the account itself
+    turned it **off** at 11:27 (Tashkent) on 2026-12-01 — not one of my runs. Turn it on again under
+    Account if that was not intended. All browser runs used temporary accounts, which are deleted.
 17. **`PUBLIC_BASE_URL` in production** must be the address people open: invite links are built
     from it.
+18. **Phase 13 on a real iPhone/Safari** — the player's audio and subtitle menus and the subtitles
+    in the iPhone fullscreen are verified in WebKit with iPhone emulation (hls.js path). Safari's
+    native HLS path (`video.audioTracks`/`textTracks`) is implemented but can only be checked on a
+    real device: please open one multi-language lesson on an iPhone and an iPad once.
+19. **Old videos and extra audio languages** — videos transcoded before Phase 13 keep audio inside
+    each rendition; they take subtitles, but adding an audio language needs one "Qayta
+    transkodlash" first (the panel and API say so). Decide whether to re-transcode the existing
+    library in bulk before the pilot (all current videos are dev/test data).
+20. **Dev data from Phase 13 tests**: the Demo video "Ko'p tilli dars (e2e)" (2 audio languages,
+    4 subtitle tracks — handy to try the player), the folders `tillar-<browser>-…` (sidecar e2e)
+    and `e2e-<browser>-…` (folder e2e re-runs). The temporary API key `e2e-multilang` is revoked.
 
 ## Decisions log
 
@@ -1110,4 +1123,62 @@ emulation), screenshots, ADR 0012.
 
 ### Done when
 - See docs/ROADMAP.md, 13-bosqich.
+
+### Evidence (2026-12-01)
+- **Packaging** (`internal/transcode`, `internal/tracks`): new videos get video-only renditions and
+  one AAC rendition per source audio stream (`audio/<dir>/`), master with
+  `EXT-X-MEDIA TYPE=AUDIO,GROUP-ID="aud"` and `TYPE=SUBTITLES,GROUP-ID="subs"`; text subtitle
+  streams (subrip, mov_text, webvtt, ass) extracted and sanitised, image-based ones recorded with a
+  reason. On the dev stack `sample_multilang.mp4` produced `uz` (default) + `ru` audio and an
+  English subtitle; nginx serves `audio/…` and `subs/…` (`text/vtt`) and nothing else new.
+- **Subtitle input** (`internal/subtitle`): UTF-8, UTF-8 BOM, UTF-16 LE/BE (± BOM), Windows-1251;
+  Uzbek oʻ/gʻ/ʼ (U+02BB/U+02BC) and Cyrillic ў/қ/ғ kept; parse errors with line numbers; only
+  balanced `b/i/u`, script/style content dropped, entities re-escaped (`TestSanitizeMaliciousSRT`,
+  `TestEncodings`, `TestUzbekCharactersPreserved`, `TestParseErrorsHaveLineNumbers`).
+- **No re-transcode**: `TestTracksAPI` (river_job has 0 `transcode` jobs after subtitle adds,
+  patches, replace and an audio upload), `TestTracksTab` (job recorder has no transcode for the
+  video), `TestMultiLanguageSource` (an uploaded `kk` audio adds a rendition and changes the
+  master; the transcode job count is unchanged; a 12 s file on an 8 s video fails with "may differ
+  by at most 1 second").
+- **API / webhooks**: `GET /v1/videos/{id}/tracks`, subtitles POST/PATCH/PUT file/DELETE, audio
+  POST (track-scoped tus token)/PATCH/DELETE; `video.tracks_updated` deliveries with the track
+  lists; other tenants' IDs → 404 (`TestTracksAPI`). Guide: `docs/tracks.md`.
+- **Admin**: "Til va subtitrlar" tab; routes need `edit`; added to `TestRoleMatrix` (49 routes,
+  a fresh track per role) and `TestIDORCrossTenant` (B's video, and A's video with B's track);
+  `TestTracksTab` covers every form per role, Windows-1251, the malicious file, parse error with
+  the line, audit entries with the tenant.
+- **Folder upload auto-matching** — `e2e/sidecar_upload_e2e.py` (fixture
+  `e2e/make_sidecar_fixture.py`): **9/9 in Chrome, Firefox and WebKit** — `1-dars.uz.srt`,
+  `1-dars.ru.srt` (Windows-1251), `1-dars.ru.m4a`, `2-dars.uz.vtt` matched and shown with their
+  videos before they upload; `3-dars.uz.srt` (no video), `izoh.srt` (no language),
+  `1-dars.xx.srt` (unknown language), `readme.txt` skipped with reasons; the tracks tab shows uz/ru
+  subtitles and the ru audio becomes ready.
+- **Player** — `e2e/multilang_e2e.py`: **Chrome 19/19, Firefox 18/18, WebKit 21/21**: menus by
+  keyboard (arrows, Enter, Escape returns focus); after switching to `ru` the audio buffer is fed
+  from the ru rendition and playback continues; the played tone changes 441 Hz → 662 Hz (Web
+  Audio) in Chrome and WebKit — Firefox has no audio device in the headless container
+  (AudioContext stays suspended), so there the switch is verified at the buffer level; Uzbek
+  (UTF-8), Russian (Windows-1251) and the sanitised Kazakh file render as cues above the
+  watermark (z-index 3 vs 2), no native double rendering, no script/img/iframe, `window.__xss`
+  untouched; the choice survives a reload; a `ru-RU` browser gets Russian audio; WebKit iPhone 13
+  emulation: pseudo fullscreen, subtitle on screen above the watermark.
+- **Regression**: `folder_upload_e2e.py` 16/16 and `test_links_e2e.py` 19/18/18 in Chrome/Firefox/
+  WebKit; `admin_shots.py` 145/145 checks, 125 screenshots in `docs/admin-screenshots/v2/` (new:
+  `*-video-tracks*`, `*-video-multilang`, `*-video-audio-menu`, `desktop-*-viewer-video-tracks`)
+  and `v2/e2e/` (player menus/subtitles/iPhone, sidecar queue and tracks tab per browser).
+- `make test-integration`: all 15 packages ok; lint 0 issues; govulncheck: no vulnerabilities.
+- CSP: `media-src` gained `data:` (hls.js 1.7's empty `<track src="data:,WEBVTT">`); scripts and
+  styles unchanged. Decisions: `docs/adr/0012-multilang-audio-subtitles.md`.
+
+### Done when (verified 2026-12-01)
+| Criterion | Evidence |
+|---|---|
+| 2-language source plays with a working audio switch in Chrome, Firefox, WebKit | `multilang_e2e.py` ×3 (tone 441→662 Hz in Chrome/WebKit; buffer + playback in all three) |
+| UTF-8 and Windows-1251 (Russian) SRT and an Uzbek file with oʻ/gʻ display correctly | unit tests + player e2e ×3 (cue text compared) |
+| Malicious SRT with `<script>` is sanitized (test) | `TestSanitizeMaliciousSRT`, `TestTracksAPI`, player e2e |
+| Folder upload auto-attaches uz/ru subtitles | `sidecar_upload_e2e.py` ×3 |
+| Adding a subtitle does not re-transcode (no transcode job) | `TestTracksAPI`, `TestTracksTab`, `TestMultiLanguageSource` |
+| Subtitles visible in iOS (WebKit) fullscreen emulation | `multilang_e2e.py` WebKit iPhone 13 check + screenshot |
+| Screenshots updated | `docs/admin-screenshots/v2/` and `v2/e2e/` |
+| ADR written | `docs/adr/0012-multilang-audio-subtitles.md` |
 
