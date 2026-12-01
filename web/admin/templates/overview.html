@@ -78,7 +78,7 @@
   {{end}}
 </section>
 
-{{if .GrafanaURL}}
+{{if and .GrafanaURL $.Can.tenants}}
 <section class="card">
   <h2>{{t "ov.dashboards"}}</h2>
   <div class="link-tiles">

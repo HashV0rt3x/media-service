@@ -347,6 +347,13 @@ func TestIDORCrossTenant(t *testing.T) {
 	if _, page := a.get("/admin/users"); strings.Contains(page, "platform@example.uz") {
 		t.Error("tenant admin sees platform admins")
 	}
+	// Grafana shows every tenant's metrics: platform admins only
+	if _, page := a.get("/admin/"); strings.Contains(page, "grafana.local") {
+		t.Error("tenant admin sees Grafana links")
+	}
+	if _, page := f.browsers["platform"].get("/admin/"); !strings.Contains(page, "grafana.local") {
+		t.Error("platform admin lost the Grafana links")
+	}
 
 	// Writes take the tenant from the session, not from the form.
 	r, body := a.do(http.MethodPost, "/admin/upload/create", url.Values{"tenant_id": {f.tB.ID}, "title": {"sneaky"}, "size": {"10"}},

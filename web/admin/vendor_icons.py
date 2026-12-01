@@ -28,7 +28,7 @@ FLUENT = {  # slug -> Fluent Emoji name
     "folders": "File folder",
     "folder-open": "Open file folder",
     "tenants": "Office building",
-    "users": "Busts in silhouette",
+    "users": "Identification card",
     "apikeys": "Key",
     "webhooks": "Satellite antenna",
     "audit": "Scroll",
