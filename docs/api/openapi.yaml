@@ -1,0 +1,656 @@
+openapi: 3.0.3
+info:
+  title: media-service API
+  version: "1.0.0"
+  description: |
+    The native media-service API (/v1). Every public endpoint is listed; response schemas are
+    strict (`additionalProperties: false`) and checked against the running code by contract tests
+    (internal/httpapi/contract_integration_test.go). The player's QoE beacon and health checks
+    are internal and not part of this contract.
+
+servers:
+  - url: https://{host}
+    variables: {host: {default: media.example.com}}
+
+security:
+  - apiKey: []
+
+tags:
+  - {name: videos}
+  - {name: uploads}
+  - {name: playback}
+  - {name: tracks}
+  - {name: webhooks}
+
+paths:
+  /v1/videos:
+    post:
+      operationId: createVideo
+      tags: [videos]
+      summary: Create a video and get a tus upload
+      x-contract: "videos.go createVideo"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: {type: string, maxLength: 500}
+                size_bytes: {type: integer, minimum: 1, description: "Declared file size (checked against limits and quota)"}
+      responses:
+        "201":
+          description: Video created; upload the file with tus to `upload.url`
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [video, upload]
+                properties:
+                  video: {$ref: "#/components/schemas/Video"}
+                  upload: {$ref: "#/components/schemas/UploadInfo"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "413": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+    get:
+      operationId: listVideos
+      tags: [videos]
+      summary: List videos, newest first
+      x-contract: "videos.go listVideos"
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {name: cursor, in: query, schema: {type: string}, description: "`next_cursor` of the previous page"}
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: "#/components/schemas/Video"}}
+                  next_cursor: {type: string}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /v1/videos/{id}:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      operationId: getVideo
+      tags: [videos]
+      summary: Get a video with its renditions
+      x-contract: "videos.go getVideo"
+      responses:
+        "200":
+          description: The video
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Video"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+    delete:
+      operationId: deleteVideo
+      tags: [videos]
+      summary: Delete a video and its media
+      x-contract: "videos.go deleteVideo"
+      responses:
+        "204": {description: Deleted}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /v1/videos/{id}/playback-token:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      operationId: createPlaybackToken
+      tags: [playback]
+      summary: Signed, short-lived embed and HLS URLs for one viewer
+      x-contract: "playback.go createPlaybackToken"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                viewer_id: {type: string, maxLength: 64, description: "Shown in the moving watermark (letters, digits, space, ._@:+#-)"}
+                ttl_seconds: {type: integer, minimum: 60, description: "Default 4 h, at most 24 h"}
+      responses:
+        "201":
+          description: Playback URLs
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [video_id, embed_url, hls_url, expires_at]
+                properties:
+                  video_id: {type: string, format: uuid}
+                  embed_url: {type: string}
+                  hls_url: {type: string}
+                  poster_url: {type: string}
+                  expires_at: {type: string, format: date-time}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /embed/{id}:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      operationId: embedPage
+      tags: [playback]
+      summary: The player page (put `embed_url` into an iframe)
+      security: []
+      x-contract: "playback.go embed"
+      parameters:
+        - {name: token, in: query, required: true, schema: {type: string}, description: "From the playback token response"}
+      responses:
+        "200": {description: Player page, content: {text/html: {schema: {type: string}}}}
+        "403": {description: Invalid or expired token, content: {text/html: {schema: {type: string}}}}
+        "404": {description: Unknown video, content: {text/html: {schema: {type: string}}}}
+        "409": {description: Still processing, content: {text/html: {schema: {type: string}}}}
+  /v1/uploads/:
+    post:
+      operationId: tusCreate
+      tags: [uploads]
+      summary: Start a resumable (tus 1.0.0) upload
+      description: "Authorization: the `upload.token` of the video (or an API key). Upload-Metadata must contain `video_id` (or `track_id` for an audio track), base64."
+      x-contract: "uploads.go (tusd)"
+      parameters:
+        - {name: Tus-Resumable, in: header, required: true, schema: {type: string, enum: ["1.0.0"]}}
+        - {name: Upload-Length, in: header, required: true, schema: {type: integer, minimum: 1}}
+        - {name: Upload-Metadata, in: header, required: true, schema: {type: string}}
+      responses:
+        "201":
+          description: Upload created; send the file to `Location`
+          headers:
+            Location: {required: true, schema: {type: string}}
+        "400": {description: Missing metadata or length, content: {text/plain: {schema: {type: string}}}}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {description: Token for another video, content: {text/plain: {schema: {type: string}}}}
+        "409": {description: Upload already started, content: {text/plain: {schema: {type: string}}}}
+        "413": {description: Larger than allowed, content: {text/plain: {schema: {type: string}}}}
+  /v1/uploads/{upload_id}:
+    parameters: [{name: upload_id, in: path, required: true, schema: {type: string}}]
+    head:
+      operationId: tusHead
+      tags: [uploads]
+      summary: Current offset of an upload (resume)
+      x-contract: "uploads.go (tusd)"
+      parameters:
+        - {name: Tus-Resumable, in: header, required: true, schema: {type: string, enum: ["1.0.0"]}}
+      responses:
+        "200":
+          description: Offset
+          headers:
+            Upload-Offset: {required: true, schema: {type: integer}}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {description: Unknown upload}
+    patch:
+      operationId: tusPatch
+      tags: [uploads]
+      summary: Send (the rest of) the file
+      x-contract: "uploads.go (tusd)"
+      parameters:
+        - {name: Tus-Resumable, in: header, required: true, schema: {type: string, enum: ["1.0.0"]}}
+        - {name: Upload-Offset, in: header, required: true, schema: {type: integer, minimum: 0}}
+      requestBody:
+        required: true
+        content:
+          application/offset+octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "204":
+          description: Stored; the last chunk starts processing
+          headers:
+            Upload-Offset: {required: true, schema: {type: integer}}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {description: Unknown upload, content: {text/plain: {schema: {type: string}}}}
+        "409": {description: Offset mismatch, content: {text/plain: {schema: {type: string}}}}
+  /v1/videos/{id}/tracks:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      operationId: listTracks
+      tags: [tracks]
+      summary: Audio languages and subtitles of a video
+      x-contract: "tracks.go listTracks"
+      responses:
+        "200":
+          description: Tracks
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [video_id, audio_layout, audio, subtitles, ignored_streams]
+                properties:
+                  video_id: {type: string, format: uuid}
+                  audio_layout: {type: string, enum: [muxed, demuxed]}
+                  audio: {type: array, items: {$ref: "#/components/schemas/AudioTrack"}}
+                  subtitles: {type: array, items: {$ref: "#/components/schemas/Subtitle"}}
+                  ignored_streams:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [kind, index, codec, reason]
+                      properties:
+                        kind: {type: string, enum: [audio, subtitle]}
+                        index: {type: integer}
+                        codec: {type: string}
+                        language: {type: string}
+                        reason: {type: string}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /v1/videos/{id}/subtitles:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      operationId: addSubtitle
+      tags: [tracks]
+      summary: Add a subtitle (SRT or WebVTT, any common encoding)
+      description: "Send multipart/form-data (`file`, `language`, `label`, `default`, `forced`, `offset_ms`) or the raw file with the same fields as query parameters."
+      x-contract: "tracks.go addSubtitle"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, language]
+              properties:
+                file: {type: string, format: binary}
+                language: {type: string, description: "ISO 639-1, e.g. uz, ru, en"}
+                label: {type: string}
+                default: {type: string, enum: ["true", "false"]}
+                forced: {type: string, enum: ["true", "false"]}
+                offset_ms: {type: integer}
+      responses:
+        "201":
+          description: Subtitle added
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Subtitle"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "413": {$ref: "#/components/responses/Error"}
+  /v1/videos/{id}/subtitles/{sid}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+      - {name: sid, in: path, required: true, schema: {type: string, format: uuid}}
+    patch:
+      operationId: updateSubtitle
+      tags: [tracks]
+      summary: Change language, label, offset, default or forced
+      x-contract: "tracks.go patchSubtitle"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                language: {type: string}
+                label: {type: string}
+                offset_ms: {type: integer, minimum: -600000, maximum: 600000}
+                default: {type: boolean}
+                forced: {type: boolean}
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Subtitle"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+    delete:
+      operationId: deleteSubtitle
+      tags: [tracks]
+      summary: Delete a subtitle
+      x-contract: "tracks.go deleteSubtitle"
+      responses:
+        "204": {description: Deleted}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /v1/videos/{id}/subtitles/{sid}/file:
+    parameters:
+      - $ref: "#/components/parameters/id"
+      - {name: sid, in: path, required: true, schema: {type: string, format: uuid}}
+    put:
+      operationId: replaceSubtitle
+      tags: [tracks]
+      summary: Replace the file of a subtitle
+      x-contract: "tracks.go replaceSubtitle"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        "200":
+          description: Replaced
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Subtitle"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "413": {$ref: "#/components/responses/Error"}
+  /v1/videos/{id}/audio-tracks:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      operationId: createAudioTrack
+      tags: [tracks]
+      summary: Add an audio language (upload the file with tus)
+      x-contract: "tracks.go createAudioTrack"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [language, size_bytes]
+              properties:
+                language: {type: string}
+                label: {type: string}
+                size_bytes: {type: integer, minimum: 1}
+                default: {type: boolean}
+      responses:
+        "201":
+          description: Track created; upload the audio (or a video whose audio is used) with tus
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [audio_track, upload]
+                properties:
+                  audio_track: {$ref: "#/components/schemas/AudioTrack"}
+                  upload: {$ref: "#/components/schemas/UploadInfo"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /v1/videos/{id}/audio-tracks/{aid}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+      - {name: aid, in: path, required: true, schema: {type: string, format: uuid}}
+    patch:
+      operationId: updateAudioTrack
+      tags: [tracks]
+      summary: Change language, label or the default
+      x-contract: "tracks.go patchAudioTrack"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                language: {type: string}
+                label: {type: string}
+                default: {type: boolean}
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AudioTrack"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+    delete:
+      operationId: deleteAudioTrack
+      tags: [tracks]
+      summary: Delete an audio language
+      x-contract: "tracks.go deleteAudioTrack"
+      responses:
+        "204": {description: Deleted}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /v1/webhooks:
+    post:
+      operationId: createWebhook
+      tags: [webhooks]
+      summary: Subscribe an HTTPS endpoint (at most 10)
+      x-contract: "webhooks.go createWebhook"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: {type: string}
+                events: {type: array, items: {$ref: "#/components/schemas/EventType"}, description: "Default: all events"}
+      responses:
+        "201":
+          description: Created; `secret` is shown only here
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WebhookCreated"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+    get:
+      operationId: listWebhooks
+      tags: [webhooks]
+      summary: List webhook endpoints
+      x-contract: "webhooks.go listWebhooks"
+      responses:
+        "200":
+          description: Endpoints
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: "#/components/schemas/Webhook"}}
+        "401": {$ref: "#/components/responses/Error"}
+  /v1/webhooks/{id}:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    delete:
+      operationId: deleteWebhook
+      tags: [webhooks]
+      summary: Delete a webhook endpoint
+      x-contract: "webhooks.go deleteWebhook"
+      responses:
+        "204": {description: Deleted}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /v1/webhooks/{id}/deliveries:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      operationId: listDeliveries
+      tags: [webhooks]
+      summary: Recent deliveries (newest first)
+      x-contract: "webhooks.go listDeliveries"
+      responses:
+        "200":
+          description: Deliveries
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: "#/components/schemas/Delivery"}}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /v1/webhooks/{id}/test:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      operationId: testWebhook
+      tags: [webhooks]
+      summary: Send a webhook.test event
+      x-contract: "webhooks.go testWebhook"
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [delivery_id]
+                properties:
+                  delivery_id: {type: string, format: uuid}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: "API key: msk_<12 hex>_<43 base64url>"
+  parameters:
+    id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+  schemas:
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: {type: string, enum: [invalid_argument, invalid_body, invalid_event, invalid_state, invalid_subtitle, invalid_url,
+                                        legacy_audio, limit_reached, method_not_allowed, not_found, not_ready, quota_exceeded,
+                                        rate_limited, too_large, unauthorized, upload_started, internal]}
+            message: {type: string}
+            request_id: {type: string}
+    Status: {type: string, enum: [created, uploading, uploaded, processing, ready, failed]}
+    Rendition:
+      type: object
+      additionalProperties: false
+      required: [name, width, height, bitrate_bps, status]
+      properties:
+        name: {type: string}
+        width: {type: integer}
+        height: {type: integer}
+        bitrate_bps: {type: integer}
+        status: {type: string, enum: [pending, processing, ready, failed]}
+    Video:
+      type: object
+      additionalProperties: false
+      required: [id, title, status, partial, has_poster, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        status: {$ref: "#/components/schemas/Status"}
+        partial: {type: boolean, description: "true while more qualities are still being added (already playable)"}
+        failure_reason: {type: string}
+        duration_seconds: {type: number}
+        width: {type: integer}
+        height: {type: integer}
+        source_size_bytes: {type: integer}
+        upload_size_bytes: {type: integer}
+        has_poster: {type: boolean}
+        renditions: {type: array, items: {$ref: "#/components/schemas/Rendition"}}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        ready_at: {type: string, format: date-time}
+    UploadInfo:
+      type: object
+      additionalProperties: false
+      required: [protocol, url, token, expires_at, metadata]
+      properties:
+        protocol: {type: string, enum: [tus]}
+        url: {type: string}
+        token: {type: string, description: "Bearer token for this one upload"}
+        expires_at: {type: string, format: date-time}
+        metadata: {type: object, additionalProperties: {type: string}}
+    AudioTrack:
+      type: object
+      additionalProperties: false
+      required: [id, language, language_name, label, source, status, default, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        language: {type: string}
+        language_name: {type: string}
+        label: {type: string}
+        source: {type: string, enum: [stream, upload]}
+        status: {type: string}
+        error: {type: string}
+        default: {type: boolean}
+        duration_seconds: {type: number}
+        created_at: {type: string, format: date-time}
+    Subtitle:
+      type: object
+      additionalProperties: false
+      required: [id, language, language_name, label, source, default, forced, offset_ms, cues, published, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        language: {type: string}
+        language_name: {type: string}
+        label: {type: string}
+        source: {type: string, enum: [upload, stream]}
+        default: {type: boolean}
+        forced: {type: boolean}
+        offset_ms: {type: integer}
+        cues: {type: integer}
+        published: {type: boolean}
+        created_at: {type: string, format: date-time}
+    EventType:
+      type: string
+      enum: [video.partial_ready, video.ready, video.failed, video.deleted, video.tracks_updated]
+    Webhook:
+      type: object
+      additionalProperties: false
+      required: [id, url, events, enabled, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        url: {type: string}
+        events: {type: array, items: {$ref: "#/components/schemas/EventType"}}
+        enabled: {type: boolean}
+        created_at: {type: string, format: date-time}
+    WebhookCreated:
+      type: object
+      additionalProperties: false
+      required: [id, url, events, enabled, created_at, secret]
+      properties:
+        id: {type: string, format: uuid}
+        url: {type: string}
+        events: {type: array, items: {$ref: "#/components/schemas/EventType"}}
+        enabled: {type: boolean}
+        created_at: {type: string, format: date-time}
+        secret: {type: string, description: "HMAC-SHA256 key for X-Signature (whsec_…); shown once"}
+    Delivery:
+      type: object
+      additionalProperties: false
+      required: [id, event_id, event_type, status, attempts, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        event_id: {type: string, format: uuid}
+        event_type: {type: string}
+        status: {type: string, enum: [pending, succeeded, failed]}
+        attempts: {type: integer}
+        last_status_code: {type: integer}
+        last_error: {type: string}
+        last_attempt_at: {type: string, format: date-time}
+        delivered_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}

@@ -27,8 +27,11 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 )
 
-// SpecPath is the contract file, relative to the repository root.
-const SpecPath = "docs/kinescope-compat/kinescope-compat.yaml"
+// Contract files, relative to the repository root.
+const (
+	SpecPath       = "docs/kinescope-compat/kinescope-compat.yaml" // Kinescope-compatible API
+	NativeSpecPath = "docs/api/openapi.yaml"                       // native /v1 API
+)
 
 // Spec is a loaded, validated contract.
 type Spec struct {
@@ -53,35 +56,54 @@ type OutOfScope struct {
 }
 
 var (
-	loadOnce sync.Once
-	loaded   *Spec
-	loadErr  error
+	cacheMu sync.Mutex
+	cache   = map[string]*Spec{}
 )
 
-// Load returns the contract, loading and validating it once per test binary.
-func Load() (*Spec, error) {
-	loadOnce.Do(func() { loaded, loadErr = loadFile(specFile()) })
-	return loaded, loadErr
+// LoadSpec returns the contract at rel (relative to the repository root), loading and
+// validating it once per test binary.
+func LoadSpec(rel string) (*Spec, error) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	if s, ok := cache[rel]; ok {
+		return s, nil
+	}
+	s, err := loadFile(filepath.Join(RepoRoot(), filepath.FromSlash(rel)))
+	if err != nil {
+		return nil, err
+	}
+	cache[rel] = s
+	return s, nil
+}
+
+// Load returns the Kinescope-compatible contract.
+func Load() (*Spec, error) { return LoadSpec(SpecPath) }
+
+type fataler interface {
+	Helper()
+	Fatalf(string, ...any)
 }
 
 // MustLoad is Load for tests.
-func MustLoad(t interface {
-	Helper()
-	Fatalf(string, ...any)
-}) *Spec {
+func MustLoad(t fataler) *Spec { return mustLoad(t, SpecPath) }
+
+// MustLoadNative loads the native API contract for tests.
+func MustLoadNative(t fataler) *Spec { return mustLoad(t, NativeSpecPath) }
+
+func mustLoad(t fataler, rel string) *Spec {
 	t.Helper()
-	s, err := Load()
+	s, err := LoadSpec(rel)
 	if err != nil {
-		t.Fatalf("load contract: %v", err)
+		t.Fatalf("load contract %s: %v", rel, err)
 	}
 	return s
 }
 
-func specFile() string {
+// RepoRoot is the repository root (from this file's location).
+func RepoRoot() string {
 	_, self, _, _ := runtime.Caller(0)
 	// internal/kinescopecompat/contracttest/contracttest.go → repository root
-	root := filepath.Join(filepath.Dir(self), "..", "..", "..")
-	return filepath.Join(root, filepath.FromSlash(SpecPath))
+	return filepath.Join(filepath.Dir(self), "..", "..", "..")
 }
 
 func loadFile(path string) (*Spec, error) {

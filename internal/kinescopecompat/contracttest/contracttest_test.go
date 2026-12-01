@@ -264,3 +264,16 @@ func TestNotLinkedIntoCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeContractLoads(t *testing.T) {
+	s := MustLoadNative(t)
+	if n := len(s.OperationIDs()); n < 20 {
+		t.Fatalf("native contract has %d operations", n)
+	}
+	for _, id := range s.OperationIDs() {
+		_, _, op, _ := s.Operation(id)
+		if _, ok := op.Extensions["x-contract"].(string); !ok || op.Summary == "" {
+			t.Errorf("%s: missing x-contract or summary", id)
+		}
+	}
+}
