@@ -6,6 +6,8 @@ import (
 	"image/jpeg"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +23,7 @@ import (
 
 	"media-service/internal/db"
 	"media-service/internal/dbtest"
+	"media-service/internal/fetch"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
 	"media-service/internal/tracks"
@@ -29,12 +32,18 @@ import (
 )
 
 type events struct {
-	mu  sync.Mutex
-	got map[string][]string
+	mu     sync.Mutex
+	got    map[string][]string
+	compat []string // "<video>:<status>" of forced compat statuses (replacements)
 }
 
 func (e *events) Publish(_ context.Context, _ pgx.Tx, _ string, ev video.Event) error {
 	if ev.Type == video.EventStatusChanged { // internal (compat webhooks); native subscribers never see it
+		if st, ok := ev.Data[video.DataCompatStatus].(string); ok {
+			e.mu.Lock()
+			e.compat = append(e.compat, ev.Video.ID+":"+st)
+			e.mu.Unlock()
+		}
 		return nil
 	}
 	e.mu.Lock()
@@ -478,5 +487,127 @@ func TestFramePoster(t *testing.T) {
 	bad := run(*v.DurationSeconds + 5)
 	if bad.Status != "error" || bad.FailureReason == nil || !strings.Contains(*bad.FailureReason, "beyond the video duration") {
 		t.Fatalf("poster past the end: %+v", bad)
+	}
+}
+
+// TestURLImport: X-Video-URL downloads the file and continues like a finished upload.
+func TestURLImport(t *testing.T) {
+	h := newHarness(t, 0)
+	ctx := context.Background()
+	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "sample_small_noaudio.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/lesson.mp4" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(data)
+	}))
+	defer srv.Close()
+	q := db.New(h.pool)
+	w := &transcode.ImportWorker{Pool: h.pool, Videos: h.videos, Tracks: h.tracks, Store: h.store, Fetch: fetch.New(true),
+		Jobs: h.q, MaxBytes: 1 << 30, Log: h.log}
+	run := func(url string) db.Video {
+		v, _ := h.videos.Create(ctx, h.tenant.ID, "imported", nil)
+		up, err := q.CreateCompatUpload(ctx, db.CreateCompatUploadParams{TenantID: h.tenant.ID, VideoID: v.ID, SourceUrl: &url, ExpiresAt: time.Now().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = w.Work(ctx, &river.Job[queue.URLImportArgs]{JobRow: &rivertype.JobRow{ID: 3, Kind: "url_import", Attempt: 1, MaxAttempts: 3},
+			Args: queue.URLImportArgs{UploadID: up.ID}})
+		v, _ = h.videos.GetAny(ctx, v.ID)
+		return v
+	}
+	ok := run(srv.URL + "/lesson.mp4")
+	if ok.Status != "uploaded" || ok.SourceSizeBytes == nil || *ok.SourceSizeBytes != int64(len(data)) {
+		t.Fatalf("imported video: %+v", ok)
+	}
+	h.start(t)
+	if v := h.waitFinal(t, []string{ok.ID}, time.Minute)[ok.ID]; v.Status != "ready" {
+		t.Fatalf("imported video did not play: %s", v.Status)
+	}
+	missing := run(srv.URL + "/missing.mp4")
+	if missing.Status != "failed" || missing.FailureReason == nil || !strings.Contains(*missing.FailureReason, "HTTP 404") {
+		t.Fatalf("404 source: %+v", missing)
+	}
+}
+
+// TestReplace: a replacement is encoded into v1/ while version 0 keeps playing, then the video
+// switches in one step (contract §11.3); a broken replacement leaves the video as it was.
+func TestReplace(t *testing.T) {
+	h := newHarness(t, 0)
+	ctx := context.Background()
+	id := h.upload(t, "sample_720p.mp4")
+	h.start(t)
+	before := h.waitFinal(t, []string{id}, 2*time.Minute)[id]
+	q := db.New(h.pool)
+	w := &transcode.ReplaceWorker{Pool: h.pool, Tracks: h.tracks, Store: h.store, Tools: h.tools, WorkDir: t.TempDir(),
+		Timeouts: transcode.TimeoutPolicy{Min: time.Minute, Max: 2 * time.Minute, Factor: 3}, Log: h.log}
+	replace := func(file string, version int32) error {
+		b, err := os.ReadFile(filepath.Join("..", "..", "testdata", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.StartReplacement(ctx, db.StartReplacementParams{VideoID: id, TenantID: h.tenant.ID, Version: version}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.store.Put(ctx, storage.UploadKey(id), strings.NewReader(string(b))); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.SetReplacementStatus(ctx, db.SetReplacementStatusParams{VideoID: id, Status: "processing"}); err != nil {
+			t.Fatal(err)
+		}
+		return w.Work(ctx, &river.Job[queue.ReplaceArgs]{JobRow: &rivertype.JobRow{ID: 4, Kind: "replace", Attempt: 1, MaxAttempts: 3},
+			Args: queue.ReplaceArgs{VideoID: id, Version: version}})
+	}
+	// broken file: rejected, nothing changes
+	if err := replace("corrupt.mp4", 1); err == nil {
+		t.Fatal("corrupt replacement accepted")
+	}
+	if v, _ := h.videos.GetAny(ctx, id); v.Version != 0 || v.Status != "ready" {
+		t.Fatalf("after failed replace: %+v", v)
+	}
+	if _, err := q.GetReplacement(ctx, id); err == nil {
+		t.Fatal("failed replacement still pending")
+	}
+	// good file
+	if err := replace("sample_small_noaudio.mp4", 1); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := h.videos.GetAny(ctx, id)
+	if v.Version != 1 || v.Status != "ready" || v.Partial || v.AudioLayout != "muxed" || *v.DurationSeconds == *before.DurationSeconds {
+		t.Fatalf("after replace: %+v", v)
+	}
+	master, err := h.store.Open(ctx, storage.MasterPlaylistKey(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mb, _ := io.ReadAll(master)
+	_ = master.Close()
+	if !strings.Contains(string(mb), "v1/") {
+		t.Fatalf("master does not point at v1:\n%s", mb)
+	}
+	rs, _ := h.videos.Renditions(ctx, id)
+	for _, r := range rs {
+		if ok, _ := h.store.Exists(ctx, storage.VersionedRenditionKey(id, 1, r.Name, "index.m3u8")); !ok || r.Status != "ready" {
+			t.Fatalf("rendition %s of v1: %+v", r.Name, r)
+		}
+	}
+	// the old directories stay until the grace period (players holding the old master)
+	if ok, _ := h.store.Exists(ctx, storage.RenditionKey(id, "360p", "index.m3u8")); !ok {
+		t.Fatal("old rendition removed immediately")
+	}
+	var garbage int
+	_ = h.pool.QueryRow(ctx, `SELECT count(*) FROM track_garbage WHERE prefix LIKE $1`, "videos/"+id+"/%").Scan(&garbage)
+	if garbage == 0 {
+		t.Fatal("old renditions not scheduled for removal")
+	}
+	h.ev.mu.Lock()
+	compat := strings.Join(h.ev.compat, " ")
+	h.ev.mu.Unlock()
+	if compat != id+":error "+id+":done" {
+		t.Fatalf("compat statuses %q", compat)
 	}
 }

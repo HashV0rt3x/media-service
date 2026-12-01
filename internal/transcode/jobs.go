@@ -277,11 +277,15 @@ func (w *TranscodeWorker) process(ctx context.Context, id string) error {
 
 // overlay returns the tenant's burned-in logo, if configured and present.
 func (w *TranscodeWorker) overlay(ctx context.Context, t db.Tenant) *Overlay {
+	return overlayFor(ctx, w.Store, t)
+}
+
+func overlayFor(ctx context.Context, store storage.Storage, t db.Tenant) *Overlay {
 	if t.BurninLogoKey == nil {
 		return nil
 	}
-	ok, err := w.Store.Exists(ctx, *t.BurninLogoKey)
-	path, perr := w.Store.PathFor(*t.BurninLogoKey)
+	ok, err := store.Exists(ctx, *t.BurninLogoKey)
+	path, perr := store.PathFor(*t.BurninLogoKey)
 	if err != nil || perr != nil || !ok {
 		logx.From(ctx).Warn("tenant watermark logo missing; transcoding without it", "key", *t.BurninLogoKey)
 		return nil

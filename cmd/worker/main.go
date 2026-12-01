@@ -16,6 +16,7 @@ import (
 
 	"media-service/internal/config"
 	"media-service/internal/db"
+	"media-service/internal/fetch"
 	"media-service/internal/httpapi"
 	"media-service/internal/logx"
 	"media-service/internal/metrics"
@@ -87,6 +88,7 @@ func run() error {
 			Min: cfg.TranscodeTimeoutMin, Max: cfg.TranscodeTimeoutMax, Factor: cfg.TranscodeTimeoutFactor,
 		},
 		IncompleteTTL: cfg.UploadCompleteTTL, Log: log, Observer: observer,
+		Fetch: fetch.New(cfg.WebhookAllowPrivate), Jobs: q, MaxBytes: cfg.MaxUploadBytes,
 	})
 	rc, err := queue.NewWorker(pool, log, workers, queue.WorkerConfig{
 		TranscodeWorkers:     cfg.TranscodeWorkers,

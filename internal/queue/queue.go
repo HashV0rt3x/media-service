@@ -88,6 +88,29 @@ func (PosterArgs) InsertOpts() river.InsertOpts {
 	}
 }
 
+// URLImportArgs downloads the file of a compat upload from its source URL (X-Video-URL).
+type URLImportArgs struct {
+	UploadID string `json:"upload_id"`
+}
+
+func (URLImportArgs) Kind() string { return "url_import" }
+
+func (URLImportArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueTranscode, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: liveStates}}
+}
+
+// ReplaceArgs encodes the replacement file of a video as version Version (X-Replace-Video-ID).
+type ReplaceArgs struct {
+	VideoID string `json:"video_id"`
+	Version int32  `json:"version"`
+}
+
+func (ReplaceArgs) Kind() string { return "replace" }
+
+func (ReplaceArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueTranscode, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: liveStates}}
+}
+
 // WebhookArgs delivers one webhook delivery row.
 type WebhookArgs struct {
 	DeliveryID string `json:"delivery_id"`
@@ -192,6 +215,22 @@ func (r *River) EnqueueAudioTrack(ctx context.Context, tx pgx.Tx, trackID string
 func (r *River) EnqueuePoster(ctx context.Context, tx pgx.Tx, posterID string) error {
 	if _, err := r.Client.InsertTx(ctx, tx, PosterArgs{PosterID: posterID}, nil); err != nil {
 		return fmt.Errorf("insert poster job: %w", err)
+	}
+	return nil
+}
+
+// EnqueueURLImport schedules the download of a compat upload's source URL.
+func (r *River) EnqueueURLImport(ctx context.Context, tx pgx.Tx, uploadID string) error {
+	if _, err := r.Client.InsertTx(ctx, tx, URLImportArgs{UploadID: uploadID}, nil); err != nil {
+		return fmt.Errorf("insert url import job: %w", err)
+	}
+	return nil
+}
+
+// EnqueueReplace schedules the encode of a replacement file.
+func (r *River) EnqueueReplace(ctx context.Context, tx pgx.Tx, videoID string, version int32) error {
+	if _, err := r.Client.InsertTx(ctx, tx, ReplaceArgs{VideoID: videoID, Version: version}, nil); err != nil {
+		return fmt.Errorf("insert replace job: %w", err)
 	}
 	return nil
 }
