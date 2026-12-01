@@ -162,8 +162,12 @@ WHERE sqlc.narg(tenant_id)::uuid IS NULL OR t.id = sqlc.narg(tenant_id)
 ORDER BY t.name;
 
 -- name: AdminSearchVideos :many
-SELECT v.*, t.name AS tenant_name FROM videos v JOIN tenants t ON t.id = v.tenant_id
+-- in_folder limits the list to one folder (folder_id NULL = the root) when browsing.
+SELECT v.*, t.name AS tenant_name, f.name AS folder_name FROM videos v
+JOIN tenants t ON t.id = v.tenant_id
+LEFT JOIN folders f ON f.id = v.folder_id
 WHERE (sqlc.narg(tenant_id)::uuid IS NULL OR v.tenant_id = sqlc.narg(tenant_id))
+  AND (NOT @in_folder::bool OR v.folder_id IS NOT DISTINCT FROM sqlc.narg(folder_id))
   AND (sqlc.narg(status)::text IS NULL OR v.status = sqlc.narg(status))
   AND (sqlc.narg(since)::timestamptz IS NULL OR v.created_at >= sqlc.narg(since))
   AND (sqlc.narg(until)::timestamptz IS NULL OR v.created_at < sqlc.narg(until))

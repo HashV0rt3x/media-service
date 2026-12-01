@@ -1,26 +1,71 @@
 {{define "content"}}
+{{with .Data}}
 <div class="page-head">
   <div>
     <h1>{{t "nav.upload"}}</h1>
     <p class="subtitle">{{t "upload.subtitle"}}</p>
   </div>
 </div>
+<div id="upload-app"
+  data-tenant="{{.TenantID}}"
+  data-msg-not-video="{{t "upload.not_video"}}" data-msg-error="{{t "upload.error"}}"
+  data-msg-st-queued="{{t "upload.st_queued"}}" data-msg-st-creating="{{t "upload.st_creating"}}" data-msg-st-uploading="{{t "upload.st_uploading"}}"
+  data-msg-st-paused="{{t "upload.st_paused"}}" data-msg-st-done="{{t "upload.st_done"}}" data-msg-st-failed="{{t "upload.st_failed"}}"
+  data-msg-st-skipped="{{t "upload.st_skipped"}}" data-msg-st-waiting="{{t "upload.st_waiting"}}" data-msg-st-duplicate="{{t "upload.st_duplicate"}}"
+  data-msg-summary="{{t "upload.summary"}}" data-msg-waiting-note="{{t "upload.waiting_note"}}" data-msg-dup-text="{{t "upload.dup_text"}}"
+  data-msg-dup-skipped="{{t "upload.dup_skipped"}}" data-msg-already="{{t "upload.already"}}" data-msg-open="{{t "upload.open_video"}}"
+  data-msg-retry="{{t "upload.retry"}}" data-msg-root="{{t "folders.root_option"}}">
 <section class="card">
-  <form id="upload-form" class="form grid2" data-msg-done="{{t "upload.done"}}" data-msg-error="{{t "upload.error"}}" data-msg-resuming="{{t "upload.resuming"}}" data-msg-uploading="{{t "upload.uploading"}}" data-msg-open="{{t "upload.open_video"}}">
-    {{if $.Can.tenants}}<label>{{t "col.tenant"}}<select name="tenant_id" required>{{range .Data}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
-    {{else}}{{range .Data}}<input type="hidden" name="tenant_id" value="{{.ID}}">{{end}}{{end}}
-    <label>{{t "col.title"}}<input name="title" maxlength="500" placeholder="{{t "upload.title_ph"}}"></label>
+  <h2>{{t "upload.destination"}}</h2>
+  <form method="get" action="/admin/upload" class="form grid2" id="upload-target">
+    {{$tid := .TenantID}}
+    {{if $.Can.tenants}}<label>{{t "col.tenant"}}<select name="tenant" data-autosubmit>{{range .Tenants}}<option value="{{.ID}}"{{if eq .ID $tid}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
+    {{$fid := .FolderID}}
+    <label>{{t "col.folder"}}<select name="folder" id="target-folder"><option value="">{{t "folders.root_option"}}</option>{{range .Folders}}<option value="{{.ID}}"{{if eq .ID $fid}} selected{{end}}>{{.Path}}</option>{{end}}</select><span class="hint">{{t "upload.folder_hint"}}</span></label>
+    <noscript><div><button class="btn" type="submit">{{t "common.filter"}}</button></div></noscript>
   </form>
   <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-describedby="drop-help">
     {{i3d "dropzone" 48}}
     <p class="drop-main">{{t "upload.drop"}}</p>
     <p id="drop-help" class="small muted">{{t "upload.drop_help"}}</p>
-    <span class="btn btn-primary drop-btn" aria-hidden="true">{{icon "upload"}}<span>{{t "upload.choose"}}</span></span>
+    <div class="drop-actions">
+      <button class="btn btn-primary" type="button" id="pick-files">{{icon "upload"}}<span>{{t "upload.choose"}}</span></button>
+      <button class="btn" type="button" id="pick-folder">{{icon "folder-plus"}}<span>{{t "upload.choose_folder"}}</span></button>
+    </div>
     <p class="small muted formats">{{t "upload.formats"}}</p>
-    <input id="file-input" type="file" accept="video/*,.mp4,.mov,.mkv,.webm,.avi" hidden>
+    <input id="file-input" type="file" multiple accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.mpg,.mpeg,.ts,.mts,.m2ts,.3gp,.wmv,.flv,.ogv" hidden>
+    <input id="dir-input" type="file" webkitdirectory multiple hidden>
   </div>
-  <ul id="uploads" class="uploads" aria-live="polite"></ul>
 </section>
-<script src="/admin/static/tus.min.js?v={{.Version}}" defer></script>
-<script src="/admin/static/upload.js?v={{.Version}}" defer></script>
+<section class="card" id="queue" hidden>
+  <div class="card-head">
+    <h2>{{t "upload.queue"}}</h2>
+    <div class="queue-actions">
+      <button class="btn btn-sm" type="button" data-q="pause">{{icon "pause"}}<span>{{t "upload.pause_all"}}</span></button>
+      <button class="btn btn-sm" type="button" data-q="resume">{{icon "play"}}<span>{{t "upload.resume_all"}}</span></button>
+      <button class="btn btn-sm" type="button" data-q="retry">{{icon "rotate-ccw"}}<span>{{t "upload.retry_failed"}}</span></button>
+      <button class="btn btn-sm btn-ghost" type="button" data-q="clear">{{icon "check"}}<span>{{t "upload.clear_done"}}</span></button>
+    </div>
+  </div>
+  <p class="queue-summary" id="queue-summary" aria-live="polite"></p>
+  <progress class="bar" id="queue-overall" max="100" value="0" aria-label="{{t "upload.overall"}}"></progress>
+  <div class="flash" id="waiting-note" hidden>{{icon "triangle-alert"}}<span></span></div>
+  <ul id="queue-list" class="uploads"></ul>
+</section>
+<dialog id="dup-dialog" aria-labelledby="dup-title">
+  <form method="dialog" class="form">
+    <h2 id="dup-title">{{t "upload.dup_title"}}</h2>
+    <p id="dup-text"></p>
+    <label class="check"><input type="checkbox" id="dup-all"> {{t "upload.dup_all"}}</label>
+    <div class="actions">
+      <button class="btn" value="skip">{{t "upload.dup_skip"}}</button>
+      <button class="btn btn-danger" value="replace">{{t "upload.dup_replace"}}</button>
+      <button class="btn btn-primary" value="keep">{{t "upload.dup_keep"}}</button>
+    </div>
+  </form>
+</dialog>
+</div>
+<script src="/admin/static/tus.min.js?v={{$.Version}}" defer></script>
+<script src="/admin/static/upload.js?v={{$.Version}}" defer></script>
+{{end}}
 {{end}}

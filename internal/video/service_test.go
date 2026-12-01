@@ -282,3 +282,67 @@ func TestRetryTranscode(t *testing.T) {
 		t.Fatalf("retry of a ready video: %v", err)
 	}
 }
+
+func TestCreateInFolderAndDuplicates(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	q := db.New(pool)
+	rec := &recorder{}
+	svc := video.NewService(pool, rec, rec, 1<<40)
+	a, b := newTenant(t, q, 1<<30, 1<<40), newTenant(t, q, 1<<30, 1<<40)
+	fa, err := q.CreateFolder(ctx, db.CreateFolderParams{TenantID: a.ID, Name: "A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fb, _ := q.CreateFolder(ctx, db.CreateFolderParams{TenantID: b.ID, Name: "B"})
+	size := ptr[int64](10)
+
+	v1, _, err := svc.CreateIn(ctx, video.CreateParams{TenantID: a.ID, FolderID: &fa.ID, Title: "intro", SizeBytes: size, OnDuplicate: video.DuplicateReject})
+	if err != nil || v1.FolderID == nil || *v1.FolderID != fa.ID {
+		t.Fatalf("create in folder: %+v %v", v1, err)
+	}
+	tests := []struct {
+		name      string
+		p         video.CreateParams
+		wantErr   error
+		wantTitle string
+	}{
+		{"reject duplicate", video.CreateParams{TenantID: a.ID, FolderID: &fa.ID, Title: "intro", OnDuplicate: video.DuplicateReject}, video.ErrDuplicate, ""},
+		{"same title in the root is fine", video.CreateParams{TenantID: a.ID, Title: "intro", OnDuplicate: video.DuplicateReject}, nil, "intro"},
+		{"keep both", video.CreateParams{TenantID: a.ID, FolderID: &fa.ID, Title: "intro", OnDuplicate: video.DuplicateKeep}, nil, "intro (2)"},
+		{"keep both again", video.CreateParams{TenantID: a.ID, FolderID: &fa.ID, Title: "intro", OnDuplicate: video.DuplicateKeep}, nil, "intro (3)"},
+		{"allow (public API)", video.CreateParams{TenantID: a.ID, FolderID: &fa.ID, Title: "intro"}, nil, "intro"},
+		{"unknown mode", video.CreateParams{TenantID: a.ID, FolderID: &fa.ID, Title: "intro", OnDuplicate: "merge"}, video.ErrInvalidArgument, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.p.SizeBytes = size
+			v, _, err := svc.CreateIn(ctx, tc.p)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			if err == nil && v.Title != tc.wantTitle {
+				t.Fatalf("title = %q, want %q", v.Title, tc.wantTitle)
+			}
+		})
+	}
+	// replace soft-deletes every live "intro" in the folder (here two) and emits delete events/purges
+	v, replaced, err := svc.CreateIn(ctx, video.CreateParams{TenantID: a.ID, FolderID: &fa.ID, Title: "intro", SizeBytes: size, OnDuplicate: video.DuplicateReplace})
+	if err != nil || len(replaced) != 2 {
+		t.Fatalf("replace: %v %v", replaced, err)
+	}
+	if old, _ := svc.GetAny(ctx, v1.ID); old.DeletedAt == nil {
+		t.Fatal("old video not deleted")
+	}
+	if ids, _ := q.FindVideosByTitle(ctx, db.FindVideosByTitleParams{TenantID: a.ID, FolderID: &fa.ID, Title: "intro"}); len(ids) != 1 || ids[0] != v.ID {
+		t.Fatalf("after replace: %v", ids)
+	}
+	// the database refuses a folder of another tenant
+	if _, _, err := svc.CreateIn(ctx, video.CreateParams{TenantID: a.ID, FolderID: &fb.ID, Title: "x", SizeBytes: size}); err == nil {
+		t.Fatal("video created in another tenant's folder")
+	}
+	// and a parent folder of another tenant
+	if _, err := q.CreateFolder(ctx, db.CreateFolderParams{TenantID: a.ID, ParentID: &fb.ID, Name: "x"}); err == nil {
+		t.Fatal("folder created under another tenant's folder")
+	}
+}

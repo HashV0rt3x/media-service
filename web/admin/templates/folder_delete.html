@@ -1,0 +1,16 @@
+{{define "content"}}
+{{with .Data}}
+<p class="crumbs"><a href="/admin/videos?tenant={{.Folder.TenantID}}">{{t "folders.root"}}</a>{{range .Crumbs}}{{icon "chevron-right"}}<a href="/admin/videos?tenant={{$.Data.Folder.TenantID}}&amp;folder={{.ID}}">{{.Name}}</a>{{end}}</p>
+<section class="card auth-card">
+  {{i3d "failures" 48}}
+  <h1>{{t "folders.delete_title"}}: {{.Folder.Name}}</h1>
+  {{if or .Folders .Videos}}<p>{{t "folders.delete_warn" .Folders .Videos}}</p>{{else}}<p>{{t "folders.delete_empty"}}</p>{{end}}
+  <form method="post" action="/admin/folders/{{.Folder.ID}}/delete" class="actions">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="confirm" value="1">
+    <button class="btn btn-danger" type="submit">{{icon "trash-2"}}<span>{{if or .Folders .Videos}}{{t "folders.delete_confirm"}}{{else}}{{t "common.delete"}}{{end}}</span></button>
+    <a class="btn" href="/admin/videos?tenant={{.Folder.TenantID}}&amp;folder={{.Folder.ID}}">{{t "folders.cancel"}}</a>
+  </form>
+</section>
+{{end}}
+{{end}}

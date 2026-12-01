@@ -1,13 +1,50 @@
 {{define "content"}}
 {{with .Data}}
+{{if .Browsing}}
+<p class="crumbs">
+  <a href="/admin/videos?tenant={{.F.Tenant}}">{{t "folders.root"}}{{if $.Can.tenants}} · {{.TenantName}}{{end}}</a>
+  {{range .Crumbs}}{{icon "chevron-right"}}<a href="/admin/videos?tenant={{$.Data.F.Tenant}}&amp;folder={{.ID}}">{{.Name}}</a>{{end}}
+</p>
+{{end}}
 <div class="page-head">
   <div>
-    <h1>{{t "nav.videos"}}</h1>
-    <p class="subtitle">{{t "videos.subtitle"}}</p>
+    <h1>{{if .Folder}}{{i3d "folder-open" 32}}{{.Folder.Name}}{{else}}{{t "nav.videos"}}{{end}}</h1>
+    <p class="subtitle">{{if .Browsing}}{{.TenantName}}{{else}}{{t "videos.subtitle"}}{{end}}</p>
   </div>
-  {{if $.Can.upload}}<div class="page-actions">
-    <a class="btn btn-primary" href="/admin/upload">{{icon "upload"}}<span>{{t "nav.upload"}}</span></a>
-  </div>{{end}}
+  <div class="page-actions">
+    {{if and .Browsing $.Can.edit}}
+    <details class="pop">
+      <summary class="btn">{{icon "folder-plus"}}<span>{{t "folders.new"}}</span></summary>
+      <form method="post" action="/admin/folders" class="pop-body form">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="tenant_id" value="{{.F.Tenant}}">
+        {{if .Folder}}<input type="hidden" name="parent_id" value="{{.Folder.ID}}">{{end}}
+        <label>{{t "folders.name"}}<input name="name" required maxlength="255" autocomplete="off"></label>
+        <div><button class="btn btn-primary" type="submit">{{t "common.create"}}</button></div>
+      </form>
+    </details>
+    {{end}}
+    {{if and .Folder $.Can.edit}}
+    <details class="pop">
+      <summary class="btn">{{t "folders.manage"}}</summary>
+      <div class="pop-body">
+        <form method="post" action="/admin/folders/{{.Folder.ID}}/rename" class="form">
+          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+          <label>{{t "folders.rename"}}<input name="name" required maxlength="255" value="{{.Folder.Name}}"></label>
+          <div><button class="btn" type="submit">{{t "common.save"}}</button></div>
+        </form>
+        <form method="post" action="/admin/folders/{{.Folder.ID}}/move" class="form">
+          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+          {{$cur := .Folder}}
+          <label>{{t "folders.move_to"}}<select name="parent_id"><option value="">{{t "folders.root_option"}}</option>{{range .MoveTo}}{{if ne .ID $cur.ID}}<option value="{{.ID}}"{{if and $cur.ParentID (eq .ID (derefs $cur.ParentID))}} selected{{end}}>{{.Path}}</option>{{end}}{{end}}</select></label>
+          <div><button class="btn" type="submit">{{t "folders.move"}}</button></div>
+        </form>
+        <a class="btn btn-danger" href="/admin/folders/{{.Folder.ID}}/delete">{{icon "trash-2"}}<span>{{t "folders.delete"}}</span></a>
+      </div>
+    </details>
+    {{end}}
+    {{if $.Can.upload}}<a class="btn btn-primary" href="/admin/upload?tenant={{.F.Tenant}}{{if .Folder}}&amp;folder={{.Folder.ID}}{{end}}">{{icon "upload"}}<span>{{if .Folder}}{{t "folders.upload_here"}}{{else}}{{t "nav.upload"}}{{end}}</span></a>{{end}}
+  </div>
 </div>
 <section class="card">
   <form method="get" action="/admin/videos" class="filters wide" hx-get="/admin/videos" hx-target="#results" hx-push-url="true"
@@ -27,13 +64,21 @@
 
 {{define "results"}}
 {{with .Data}}
+{{if and (not .Browsing) $.Can.tenants (not .F.Tenant)}}<p class="hint folder-hint">{{t "folders.pick_tenant"}}</p>{{end}}
+{{if .Subfolders}}
+<ul class="folder-grid">
+  {{range .Subfolders}}<li><a href="/admin/videos?tenant={{.TenantID}}&amp;folder={{.ID}}">{{i3d "folders" 32}}<span class="folder-name">{{.Name}}</span><span class="folder-meta">{{t "folders.items" .VideoCount .FolderCount}}</span></a></li>{{end}}
+</ul>
+{{end}}
 {{if .Videos}}
 <div class="table-wrap"><table class="table stack">
-  <thead><tr><th>{{t "col.title"}}</th>{{if $.Can.tenants}}<th>{{t "col.tenant"}}</th>{{end}}<th>{{t "col.status"}}</th><th class="num">{{t "col.duration"}}</th><th class="num">{{t "col.size"}}</th><th>{{t "col.created"}}</th></tr></thead>
+  <thead><tr><th>{{t "col.title"}}</th>{{if $.Can.tenants}}<th>{{t "col.tenant"}}</th>{{end}}{{if not .Browsing}}<th>{{t "col.folder"}}</th>{{end}}<th>{{t "col.status"}}</th><th class="num">{{t "col.duration"}}</th><th class="num">{{t "col.size"}}</th><th>{{t "col.created"}}</th></tr></thead>
   <tbody>
+  {{$browsing := .Browsing}}
   {{range .Videos}}<tr {{if .DeletedAt}}class="deleted"{{end}}>
     <td class="title-cell"><a class="row-link" href="/admin/videos/{{.ID}}">{{icon "file-video"}}<span>{{or .Title "—"}}</span></a><div class="mono small muted">{{.ID}}</div></td>
     {{if $.Can.tenants}}<td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>{{end}}
+    {{if not $browsing}}<td data-label="{{t "col.folder"}}">{{if .FolderID}}<a href="/admin/videos?tenant={{.TenantID}}&amp;folder={{derefs .FolderID}}">{{derefs .FolderName}}</a>{{else}}—{{end}}</td>{{end}}
     <td data-label="{{t "col.status"}}"><span class="badge badge-{{.Status}}">{{t (print "status." .Status)}}</span>{{if .Partial}} <span class="badge">{{t "status.partial"}}</span>{{end}}{{if .DeletedAt}} <span class="badge badge-failed">{{t "status.deleted"}}</span>{{end}}</td>
     <td data-label="{{t "col.duration"}}" class="num">{{dur .DurationSeconds}}</td>
     <td data-label="{{t "col.size"}}" class="num">{{bytesp .SourceSizeBytes}}</td>
@@ -42,6 +87,9 @@
   </tbody>
 </table></div>
 {{if .NextCursor}}<p class="pager"><a class="btn" href="/admin/videos?{{.NextCursor}}" hx-get="/admin/videos?{{.NextCursor}}" hx-target="#results" hx-push-url="true">{{t "common.older"}}{{icon "chevron-right"}}</a></p>{{end}}
+{{else if .Subfolders}}
+{{else if .Folder}}
+<div class="empty">{{i3dl "folder-open" 48}}<p><strong>{{t "folders.empty"}}</strong></p></div>
 {{else}}
 <div class="empty">{{i3dl "empty-search" 48}}<p><strong>{{t "videos.none"}}</strong></p><p class="muted">{{t "videos.none_help"}}</p></div>
 {{end}}

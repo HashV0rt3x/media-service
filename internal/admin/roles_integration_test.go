@@ -2,6 +2,7 @@ package admin_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	"media-service/internal/admin"
 	"media-service/internal/auth"
 	"media-service/internal/db"
+	"media-service/internal/video"
 )
 
 // fixture: two tenants with one object of every kind each, and users of every role.
@@ -26,6 +28,8 @@ type fixture struct {
 	hookA, hookB    db.WebhookEndpoint
 	delivA, delivB  db.WebhookDelivery
 	userA, userB    db.Admin // tenant_viewer targets for user management
+	folderA         db.Folder
+	folderB         db.Folder
 	platform        db.Admin
 	adminA, editorA db.Admin
 	viewerA, adminB db.Admin
@@ -73,6 +77,20 @@ func newFixture(t *testing.T) *fixture {
 			t.Fatal(err)
 		}
 	}
+	for _, x := range []struct {
+		tn     db.Tenant
+		folder *db.Folder
+	}{{f.tA, &f.folderA}, {f.tB, &f.folderB}} {
+		fd, err := e.q.CreateFolder(ctx, db.CreateFolderParams{TenantID: x.tn.ID, Name: "folder-of-" + x.tn.Name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		*x.folder = fd
+		size := int64(1000) // non-empty: deleting needs confirmation
+		if _, _, err := e.videos.CreateIn(ctx, video.CreateParams{TenantID: x.tn.ID, FolderID: &fd.ID, Title: "in-folder-of-" + x.tn.Name, SizeBytes: &size}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f.platform = e.createAdmin("platform@example.uz")
 	f.adminA = e.createUser("admin-a@example.uz", admin.RoleTenantAdmin, &f.tA.ID)
 	f.editorA = e.createUser("editor-a@example.uz", admin.RoleTenantEditor, &f.tA.ID)
@@ -110,6 +128,9 @@ var routePerm = map[string]string{
 	"GET /admin/tenants": "tenants", "POST /admin/tenants": "tenants", "GET /admin/tenants/{id}": "tenants",
 	"POST /admin/tenants/{id}": "tenants", "POST /admin/tenants/{id}/logo": "tenants",
 	"POST /admin/tenants/{id}/logo/clear": "tenants", "GET /admin/tenants/{id}/logo.png": "tenants",
+	"POST /admin/upload/folders": "upload",
+	"POST /admin/folders":        "edit", "POST /admin/folders/{id}/rename": "edit", "POST /admin/folders/{id}/move": "edit",
+	"GET /admin/folders/{id}/delete": "edit", "POST /admin/folders/{id}/delete": "edit",
 }
 
 var rolePermsWant = map[string]map[string]bool{
@@ -139,6 +160,8 @@ func (f *fixture) objectPath(pattern string) (string, bool) {
 		id = f.userA.ID
 	case strings.HasPrefix(pattern, "/admin/tenants/"):
 		id = f.tA.ID
+	case strings.HasPrefix(pattern, "/admin/folders/"):
+		id = f.folderA.ID
 	default:
 		f.e.t.Fatalf("no fixture for %s", pattern)
 	}
@@ -237,7 +260,10 @@ func TestIDORCrossTenant(t *testing.T) {
 		"POST /admin/users/" + f.userB.ID + "/reset-2fa": "users", "POST /admin/users/" + f.userB.ID + "/invite": "users",
 		"GET /admin/users/" + f.platform.ID: "users", "POST /admin/users/" + f.platform.ID + "/disable": "users",
 		"GET /admin/tenants/" + f.tB.ID: "tenants", "POST /admin/tenants/" + f.tB.ID: "tenants",
-		"GET /admin/tenants/" + f.tB.ID + "/logo.png": "tenants",
+		"GET /admin/tenants/" + f.tB.ID + "/logo.png":     "tenants",
+		"GET /admin/videos?folder=" + f.folderB.ID:        "view",
+		"POST /admin/folders/" + f.folderB.ID + "/rename": "edit", "POST /admin/folders/" + f.folderB.ID + "/move": "edit",
+		"GET /admin/folders/" + f.folderB.ID + "/delete": "edit", "POST /admin/folders/" + f.folderB.ID + "/delete": "edit",
 	}
 	for _, role := range []string{"viewer-a", "editor-a", "admin-a"} {
 		b := f.browsers[role]
@@ -277,6 +303,30 @@ func TestIDORCrossTenant(t *testing.T) {
 	}
 	if tn, _ := f.e.q.GetTenant(ctx, f.tB.ID); tn.Name != "bravo" {
 		t.Error("B's tenant was renamed")
+	}
+	if fd, err := f.e.q.GetFolder(ctx, f.folderB.ID); err != nil || fd.Name != "folder-of-bravo" || fd.ParentID != nil {
+		t.Errorf("B's folder changed: %+v %v", fd, err)
+	}
+	// Folder IDs of tenant B inside otherwise valid requests of tenant A's users.
+	for _, role := range []string{"editor-a", "admin-a"} {
+		b := f.browsers[role]
+		if r, _ := b.post("/admin/folders", url.Values{"parent_id": {f.folderB.ID}, "name": {"x"}}); r.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: folder under B's folder: %d", role, r.StatusCode)
+		}
+		if r, _ := b.post("/admin/folders/"+f.folderA.ID+"/move", url.Values{"parent_id": {f.folderB.ID}}); r.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: move into B's folder: %d", role, r.StatusCode)
+		}
+		csrfTok := formCSRF(mustPage(b, "/admin/account"))
+		if r, _ := b.do(http.MethodPost, "/admin/upload/create", url.Values{"folder_id": {f.folderB.ID}, "filename": {"x.mp4"}, "size": {"10"}},
+			map[string]string{"X-CSRF-Token": csrfTok}); r.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: upload into B's folder: %d", role, r.StatusCode)
+		}
+		if r, _ := b.doJSON("/admin/upload/folders", `{"parent_id":"`+f.folderB.ID+`","paths":["x/y"]}`, csrfTok); r.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: ensure folders under B's folder: %d", role, r.StatusCode)
+		}
+	}
+	if kids, _ := f.e.q.ListChildFolders(ctx, db.ListChildFoldersParams{TenantID: f.tB.ID, ParentID: &f.folderB.ID}); len(kids) != 0 {
+		t.Errorf("folders were created inside B's folder: %d", len(kids))
 	}
 
 	// Lists never show B's data, whatever the request asks for.
@@ -332,6 +382,25 @@ func TestIDORCrossTenant(t *testing.T) {
 }
 
 func mustPage(b *browser, path string) string { _, p := b.get(path); return p }
+
+// doJSON posts a JSON body with the session's CSRF token in the header (like upload.js).
+func (b *browser) doJSON(path, body, csrfTok string) (*http.Response, string) {
+	b.e.t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, b.e.srv.URL+path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", csrfTok)
+	req.Header.Set("X-Test-IP", b.ip)
+	for _, c := range b.cookies {
+		req.AddCookie(c)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		b.e.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, _ := io.ReadAll(resp.Body)
+	return resp, string(data)
+}
 
 // routePatterns lists every admin route with its raw pattern ({id} kept).
 func (e *env) routePatterns() [][2]string {

@@ -418,16 +418,28 @@ type videosView struct {
 	F          videoFilter
 	NextCursor string
 	Statuses   []string
+	// Folder browsing (one tenant, no search filters): current folder, its path and children.
+	Browsing   bool
+	Folder     *db.Folder
+	Crumbs     []db.FolderAncestorsRow
+	Subfolders []db.ListChildFoldersRow
+	MoveTo     []db.FolderPathsRow // destinations for "move folder"
+	TenantName string
 }
 
 type videoFilter struct {
-	Tenant, Status, Q, From, To string
-	Deleted                     bool
+	Tenant, Folder, Status, Q, From, To string
+	Deleted                             bool
+}
+
+// searching: any filter beyond tenant/folder turns browsing into a flat search.
+func (f videoFilter) searching() bool {
+	return f.Status != "" || f.Q != "" || f.From != "" || f.To != "" || f.Deleted
 }
 
 func (f videoFilter) query(cursor string) string {
 	v := url.Values{}
-	for k, val := range map[string]string{"tenant": f.Tenant, "status": f.Status, "q": f.Q, "from": f.From, "to": f.To, "cursor": cursor} {
+	for k, val := range map[string]string{"tenant": f.Tenant, "folder": f.Folder, "status": f.Status, "q": f.Q, "from": f.From, "to": f.To, "cursor": cursor} {
 		if val != "" {
 			v.Set(k, val)
 		}
@@ -448,15 +460,33 @@ func parseDate(s string) *time.Time {
 
 func (s *Server) videosPage(w http.ResponseWriter, r *http.Request) {
 	qv := r.URL.Query()
-	f := videoFilter{Tenant: qv.Get("tenant"), Status: qv.Get("status"), Q: strings.TrimSpace(qv.Get("q")),
+	f := videoFilter{Tenant: qv.Get("tenant"), Folder: qv.Get("folder"), Status: qv.Get("status"), Q: strings.TrimSpace(qv.Get("q")),
 		From: qv.Get("from"), To: qv.Get("to"), Deleted: qv.Get("deleted") == "1"}
 	scope := s.scope(r)
 	if scope != nil {
 		f.Tenant = *scope // the tenant filter of a tenant user is always their own tenant
 	}
+	v := videosView{F: f}
+	var folder *db.Folder
+	if f.Folder != "" {
+		fd, ok := s.folderInScope(r, f.Folder)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		folder, f.Tenant = &fd, fd.TenantID
+		v.F = f
+	}
 	p := db.AdminSearchVideosParams{Lim: 51, IncludeDeleted: f.Deleted}
 	if validID(f.Tenant) {
 		p.TenantID = &f.Tenant
+		if !f.searching() { // browse one folder (or the root) of one tenant
+			v.Browsing, v.Folder = true, folder
+			p.InFolder = true
+			if folder != nil {
+				p.FolderID = &folder.ID
+			}
+		}
 	}
 	for _, st := range video.AllStatuses {
 		if string(st) == f.Status {
@@ -486,7 +516,30 @@ func (s *Server) videosPage(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	v := videosView{F: f}
+	if v.Browsing {
+		ctx := r.Context()
+		var parent *string
+		if folder != nil {
+			parent = &folder.ID
+			if v.Crumbs, err = s.q.FolderAncestors(ctx, folder.ID); err != nil {
+				s.internal(w, r, err)
+				return
+			}
+		}
+		if v.Subfolders, err = s.q.ListChildFolders(ctx, db.ListChildFoldersParams{TenantID: f.Tenant, ParentID: parent}); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if folder != nil && can(s.actor(r), permEditContent) {
+			if v.MoveTo, err = s.q.FolderPaths(ctx, f.Tenant); err != nil {
+				s.internal(w, r, err)
+				return
+			}
+		}
+		if t, err := s.q.GetTenant(ctx, f.Tenant); err == nil {
+			v.TenantName = t.Name
+		}
+	}
 	if len(vs) > 50 {
 		vs = vs[:50]
 		last := vs[len(vs)-1]
@@ -652,14 +705,49 @@ func (s *Server) deleteVideo(w http.ResponseWriter, r *http.Request) {
 
 // ---- upload ---------------------------------------------------------------------------------
 
+type uploadView struct {
+	Tenants  []db.AdminTenantStatsRow
+	TenantID string
+	Folders  []db.FolderPathsRow
+	FolderID string
+}
+
+// uploadPage: destination tenant (platform admins choose; tenant users have exactly one) and
+// folder; the queue itself lives in the browser (upload.js).
 func (s *Server) uploadPage(w http.ResponseWriter, r *http.Request) {
-	ts, err := s.q.AdminTenantStats(r.Context(), s.scope(r))
+	scope := s.scope(r)
+	ts, err := s.q.AdminTenantStats(r.Context(), scope)
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
+	v := uploadView{Tenants: ts}
+	if fid := r.URL.Query().Get("folder"); fid != "" {
+		if f, ok := s.folderInScope(r, fid); ok {
+			v.FolderID, v.TenantID = f.ID, f.TenantID
+		}
+	}
+	if v.TenantID == "" {
+		v.TenantID = r.URL.Query().Get("tenant")
+	}
+	if scope != nil {
+		v.TenantID = *scope
+	}
+	known := false
+	for _, t := range ts {
+		known = known || t.ID == v.TenantID
+	}
+	if !known && len(ts) > 0 {
+		v.TenantID = ts[0].ID
+	}
+	if v.TenantID != "" {
+		if v.Folders, err = s.q.FolderPaths(r.Context(), v.TenantID); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
 	pd := s.base(r, "upload", "nav.upload")
-	pd.Data = ts
+	pd.Data = v
 	s.render(w, r, http.StatusOK, "upload", pd)
 }
 
@@ -667,13 +755,41 @@ func (s *Server) uploadPage(w http.ResponseWriter, r *http.Request) {
 // then uploads with tus directly to /v1/uploads/ (resumable).
 func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 	tid, ok := tenantFor(s.scope(r), r.PostFormValue("tenant_id"))
+	var folderID *string
+	if fid := r.PostFormValue("folder_id"); fid != "" {
+		f, found := s.folderInScope(r, fid)
+		if !found {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "folder not found"})
+			return
+		}
+		folderID, tid, ok = &f.ID, f.TenantID, true // the folder decides the tenant
+	}
+	// Title = the file name without its extension (unless a title is given explicitly).
 	title := strings.TrimSpace(r.PostFormValue("title"))
+	if title == "" {
+		title = titleFromFilename(r.PostFormValue("filename"))
+	}
 	size, err := strconv.ParseInt(r.PostFormValue("size"), 10, 64)
 	if !ok || err != nil || size <= 0 || len(title) > 500 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
 		return
 	}
-	v, err := s.Videos.Create(r.Context(), tid, title, &size)
+	mode := video.DuplicateReject
+	switch r.PostFormValue("on_duplicate") {
+	case "replace":
+		if !can(s.actor(r), permEditContent) { // replacing deletes the existing video
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
+			return
+		}
+		mode = video.DuplicateReplace
+	case "keep":
+		mode = video.DuplicateKeep
+	}
+	v, replaced, err := s.Videos.CreateIn(r.Context(), video.CreateParams{TenantID: tid, FolderID: folderID, Title: title, SizeBytes: &size, OnDuplicate: mode})
+	if errors.Is(err, video.ErrDuplicate) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "duplicate", "duplicate": true, "title": title})
+		return
+	}
 	if err != nil {
 		code := http.StatusBadRequest
 		if !errors.Is(err, video.ErrTooLarge) && !errors.Is(err, video.ErrQuotaExceeded) && !errors.Is(err, video.ErrInvalidArgument) {
@@ -688,9 +804,10 @@ func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	s.auditT(r, &tid, s.actor(r), "", "video.upload.create", "video", v.ID, map[string]any{"tenant_id": tid, "title": title, "size": size}, true)
+	s.auditT(r, &tid, s.actor(r), "", "video.upload.create", "video", v.ID, map[string]any{"tenant_id": tid, "title": v.Title,
+		"size": size, "folder_id": folderID, "replaced": replaced}, true)
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"video_id": v.ID, "upload_url": "/v1/uploads/", "upload_token": tok, "expires_at": claims.ExpiresAt().UTC(),
+		"video_id": v.ID, "title": v.Title, "upload_url": "/v1/uploads/", "upload_token": tok, "expires_at": claims.ExpiresAt().UTC(),
 		"video_url": "/admin/videos/" + v.ID,
 	})
 }
@@ -839,4 +956,15 @@ func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
 	pd := s.base(r, "audit", "nav.audit")
 	pd.Data = v
 	s.render(w, r, http.StatusOK, "audit", pd)
+}
+
+// titleFromFilename: "Lesson 1.final.mp4" → "Lesson 1.final" (directory parts are dropped).
+func titleFromFilename(name string) string {
+	if i := strings.LastIndexAny(name, "/\\"); i >= 0 {
+		name = name[i+1:]
+	}
+	if i := strings.LastIndex(name, "."); i > 0 {
+		name = name[:i]
+	}
+	return strings.TrimSpace(name)
 }
