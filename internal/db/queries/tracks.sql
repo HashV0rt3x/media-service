@@ -39,7 +39,11 @@ UPDATE audio_tracks SET is_default = true, updated_at = now() WHERE id = $1;
 DELETE FROM audio_tracks WHERE id = $1;
 
 -- name: ListSubtitleTracks :many
-SELECT * FROM subtitle_tracks WHERE video_id = $1 ORDER BY created_at, id;
+-- Player/menu order: position (set by the compat "reorder"), then the order they were added.
+SELECT * FROM subtitle_tracks WHERE video_id = $1 ORDER BY position, created_at, id;
+
+-- name: SetSubtitlePosition :execrows
+UPDATE subtitle_tracks SET position = @position, updated_at = now() WHERE id = @id AND video_id = @video_id;
 
 -- name: GetSubtitleTrack :one
 SELECT * FROM subtitle_tracks WHERE id = $1;

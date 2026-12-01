@@ -14,8 +14,9 @@ location = /metrics { return 404; }
 # token = base64url(md5("<expires>:<videoID>:<secret>")) — see internal/auth/securelink.go.
 # The token is in the PATH, so relative URIs inside playlists inherit it.
 # Only known file names are accepted (no traversal, no access to uploads/): renditions,
-# alternate audio (audio/a<12>/) and segmented WebVTT subtitles (subs/s<12>/).
-location ~ "^/hls/(?<hls_token>[A-Za-z0-9_-]{22})/(?<hls_expires>[0-9]{10,12})/(?<hls_video>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/(?<hls_file>master\.m3u8|poster\.jpg|(?:360p|720p|1080p|audio/a[0-9a-z]{12})/(?:index\.m3u8|init\.mp4|seg_[0-9]{5}\.m4s)|subs/s[0-9a-z]{12}/(?:index\.m3u8|seg_[0-9]{5}\.vtt))$" {
+# alternate audio (audio/a<12>/), segmented WebVTT subtitles (subs/s<12>/, plus all.vtt: the whole
+# track, linked by the compatibility API) and extra posters (posters/<uuid>.jpg, Phase 14).
+location ~ "^/hls/(?<hls_token>[A-Za-z0-9_-]{22})/(?<hls_expires>[0-9]{10,12})/(?<hls_video>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/(?<hls_file>master\.m3u8|poster\.jpg|posters/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg|(?:360p|720p|1080p|audio/a[0-9a-z]{12})/(?:index\.m3u8|init\.mp4|seg_[0-9]{5}\.m4s)|subs/s[0-9a-z]{12}/(?:index\.m3u8|seg_[0-9]{5}\.vtt|all\.vtt))$" {
     access_log /dev/stdout hls_json;
     secure_link $hls_token,$hls_expires;
     secure_link_md5 "$hls_expires:$hls_video:${SECURE_LINK_SECRET}";
