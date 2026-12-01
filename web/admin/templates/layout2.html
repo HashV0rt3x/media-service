@@ -19,18 +19,18 @@
 {{if .Admin}}
 <aside id="sidebar" class="sidebar" aria-label="{{t "nav.label"}}"><div class="sb-inner">
   <div class="sb-head">
-    <a class="brand" href="/admin/">{{i3d "videos" 32}}<span class="brand-text">media-service<small>admin</small></span></a>
+    <a class="brand" href="/admin/">{{i3d "videos" 24}}<span class="brand-text">media-service<small>admin</small></span></a>
     <button class="icon-btn sb-close" type="button" data-drawer-close aria-label="{{t "nav.close_menu"}}">{{icon "x"}}</button>
   </div>
   <nav class="sb-nav" aria-label="{{t "nav.label"}}">
     {{$nav := .Nav}}{{$sec := ""}}
     {{range .NavItems}}
       {{if ne .Section $sec}}{{$sec = .Section}}<p class="sb-section">{{t .Section}}</p>{{end}}
-      <a class="sb-link" href="{{.Href}}" title="{{t (print "nav." .Key)}}"{{if eq .Key $nav}} aria-current="page"{{end}}>{{i3d .Icon 26}}<span class="sb-label">{{t (print "nav." .Key)}}</span></a>
+      <a class="sb-link" href="{{.Href}}" title="{{t (print "nav." .Key)}}"{{if eq .Key $nav}} aria-current="page"{{end}}>{{i3d .Icon 24}}<span class="sb-label">{{t (print "nav." .Key)}}</span></a>
     {{end}}
   </nav>
   <div class="sb-foot">
-    <a class="sb-link" href="/admin/account" title="{{t "nav.account"}}"{{if eq .Nav "account"}} aria-current="page"{{end}}>{{i3d "account" 26}}<span class="sb-label sb-account"><span>{{t "nav.account"}}</span><small>{{.Admin.Email}}</small></span></a>
+    <a class="sb-link" href="/admin/account" title="{{t "nav.account"}}"{{if eq .Nav "account"}} aria-current="page"{{end}}>{{i3d "account" 24}}<span class="sb-label sb-account"><span>{{t "nav.account"}}</span><small>{{.Admin.Email}}</small></span></a>
     <button class="sb-link sb-collapse" type="button" data-sidebar-toggle aria-pressed="{{if .SidebarCollapsed}}true{{else}}false{{end}}" aria-label="{{t "nav.collapse"}}" title="{{t "nav.collapse"}}">{{icon "panel-left-close"}}<span class="sb-label">{{t "nav.collapse"}}</span></button>
   </div>
 </div></aside>
