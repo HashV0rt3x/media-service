@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	langpkg "media-service/internal/lang"
 	adminassets "media-service/web/admin"
 )
 
@@ -141,7 +142,29 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"videos.search_ph": "Sarlavha yoki ID", "videos.include_deleted": "O'chirilganlarni ham", "videos.none": "Videolar topilmadi.",
 		"video.failure": "Xato sababi", "video.preview_help": "15 daqiqalik imzolangan havola orqali ko'rish; watermark — sizning emailingiz.",
 		"video.no_preview": "Ko'rish faqat tayyor videolar uchun.", "video.retry": "Qayta transkodlash",
-		"links.title": "Test havolalar", "links.help": "Har bosishda yangi, qisqa muddatli playback token yaratiladi va havola nusxalanadi. Har bir yaratish audit jurnaliga yoziladi; embed watermarkida sizning emailingiz ko'rinadi.",
+		"video.sections": "Video bo'limlari", "video.tab_overview": "Umumiy", "video.tab_tracks": "Til va subtitrlar", "common.edit": "Tahrirlash",
+		"tracks.audio": "Audio tillar", "tracks.add_audio": "Audio til qo'shish", "tracks.subtitles": "Subtitrlar", "tracks.add_subtitle": "Subtitr qo'shish",
+		"tracks.language": "Til", "tracks.label": "Nomi (pleyerda ko'rinadi)", "tracks.label_auto": "Bo'sh qoldirilsa — tilning o'z nomi",
+		"tracks.audio_file": "Audio fayl", "tracks.audio_hint": "M4A, MP3, WAV, FLAC yoki audiosi olinadigan video fayl. Davomiyligi video bilan ±1 soniya mos bo'lishi kerak.",
+		"tracks.subtitle_file": "Subtitr fayli", "tracks.subtitle_hint": "SRT yoki WebVTT, 2 MB gacha. UTF-8, Windows-1251 va UTF-16 avtomatik aniqlanadi.",
+		"tracks.make_default": "Standart qilish", "tracks.default": "Standart", "tracks.forced": "Majburiy (forced): faqat boshqa tildagi gaplar",
+		"tracks.forced_badge": "Forced", "tracks.upload": "Yuklash", "tracks.needs_js": "Audio yuklash uchun JavaScript kerak.",
+		"tracks.offset": "Vaqt siljishi (ms)", "tracks.offset_hint": "Musbat — subtitrlar kechroq, manfiy — oldinroq chiqadi. Masalan: 1500 yoki -800.",
+		"tracks.offset_short": "siljish", "tracks.cues": "%d ta yozuv", "tracks.waiting": "Video tayyor bo'lgach e'lon qilinadi",
+		"tracks.replace": "Almashtirish", "tracks.replace_hint": "Nomi, tili, siljishi va belgilari saqlanadi; faqat matn almashadi.",
+		"tracks.audio_delete_confirm": "Bu audio tilni o'chirasizmi? Video qayta transkodlanmaydi.", "tracks.subtitle_delete_confirm": "Bu subtitrni o'chirasizmi?",
+		"tracks.no_audio": "Bu videoda audio yo'q.", "tracks.no_subtitles": "Hali subtitr qo'shilmagan.",
+		"tracks.no_language": "Til belgilanmagan", "tracks.src_stream": "manba fayldan", "tracks.src_upload": "alohida yuklangan",
+		"tracks.st_pending": "fayl kutilmoqda", "tracks.st_uploading": "yuklanmoqda", "tracks.st_processing": "tayyorlanmoqda", "tracks.st_ready": "tayyor", "tracks.st_failed": "xato",
+		"tracks.legacy":  "Bu video ko'p tilli audio paydo bo'lishidan oldin tayyorlangan: qo'shimcha audio til qo'shish uchun videoni bir marta qayta transkodlang. Subtitrlar ishlaydi.",
+		"tracks.ignored": "Manba fayldagi qo'shilmagan oqimlar", "tracks.ignored_image": "rasmli subtitr (PGS/VobSub) — matnga aylantirib bo'lmaydi; SRT yoki WebVTT faylini yuklang",
+		"tracks.ignored_format": "bu subtitr formati qo'llab-quvvatlanmaydi",
+		"tracks.no_retranscode": "Til va subtitrlarni o'zgartirish videoni qayta transkodlamaydi — faqat master playlist va o'zgargan trek yangilanadi.",
+		"tracks.err_line":       "%d-qatorda xato", "tracks.err_file": "Faylni qabul qilib bo'lmadi", "tracks.err_label": "Nom", "tracks.err_language": "Til",
+		"tracks.err_offset_ms": "Vaqt siljishi", "tracks.err_size_bytes": "Fayl hajmi", "tracks.err_too_large": "Fayl tenant uchun ruxsat etilgan hajmdan katta.",
+		"tracks.err_duration": "Audio davomiyligi %s, video %s — farq 1 soniyadan oshmasligi kerak.", "tracks.uploading": "Yuklanmoqda… %s%%",
+		"tracks.uploaded": "Yuklandi. Audio tayyorlanmoqda — bir necha soniyadan keyin sahifa yangilanadi.",
+		"links.title":     "Test havolalar", "links.help": "Har bosishda yangi, qisqa muddatli playback token yaratiladi va havola nusxalanadi. Har bir yaratish audit jurnaliga yoziladi; embed watermarkida sizning emailingiz ko'rinadi.",
 		"links.ttl": "Amal qilish muddati", "links.ttl_5m": "5 daqiqa", "links.ttl_1h": "1 soat", "links.ttl_24h": "24 soat",
 		"links.copy_embed": "Embed URL nusxalash", "links.copy_hls": "HLS URL nusxalash", "links.copy": "Nusxalash",
 		"links.label_embed": "Embed URL", "links.label_hls": "HLS URL (master.m3u8)", "links.working": "Havola yaratilmoqda…",
@@ -296,7 +319,29 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"videos.search_ph": "Title or ID", "videos.include_deleted": "Include deleted", "videos.none": "No videos found.",
 		"video.failure": "Failure reason", "video.preview_help": "Preview through a 15-minute signed link; the watermark is your email.",
 		"video.no_preview": "Preview is available for ready videos only.", "video.retry": "Retry transcoding",
-		"links.title": "Test links", "links.help": "Each click creates a fresh short-lived playback token and copies the link. Every generation is written to the audit log; the embed watermark shows your email.",
+		"video.sections": "Video sections", "video.tab_overview": "Overview", "video.tab_tracks": "Languages & subtitles", "common.edit": "Edit",
+		"tracks.audio": "Audio languages", "tracks.add_audio": "Add audio language", "tracks.subtitles": "Subtitles", "tracks.add_subtitle": "Add subtitles",
+		"tracks.language": "Language", "tracks.label": "Name (shown in the player)", "tracks.label_auto": "Empty: the language's own name",
+		"tracks.audio_file": "Audio file", "tracks.audio_hint": "M4A, MP3, WAV, FLAC or a video file whose audio is used. It must be as long as the video (±1 second).",
+		"tracks.subtitle_file": "Subtitle file", "tracks.subtitle_hint": "SRT or WebVTT, up to 2 MB. UTF-8, Windows-1251 and UTF-16 are detected automatically.",
+		"tracks.make_default": "Make default", "tracks.default": "Default", "tracks.forced": "Forced: only lines in another language",
+		"tracks.forced_badge": "Forced", "tracks.upload": "Upload", "tracks.needs_js": "Uploading audio needs JavaScript.",
+		"tracks.offset": "Timing offset (ms)", "tracks.offset_hint": "Positive shows subtitles later, negative earlier. For example 1500 or -800.",
+		"tracks.offset_short": "offset", "tracks.cues": "%d cues", "tracks.waiting": "Published when the video is ready",
+		"tracks.replace": "Replace", "tracks.replace_hint": "Name, language, offset and flags stay; only the text changes.",
+		"tracks.audio_delete_confirm": "Delete this audio language? The video is not re-transcoded.", "tracks.subtitle_delete_confirm": "Delete these subtitles?",
+		"tracks.no_audio": "This video has no audio.", "tracks.no_subtitles": "No subtitles yet.",
+		"tracks.no_language": "Language not set", "tracks.src_stream": "from the source file", "tracks.src_upload": "uploaded separately",
+		"tracks.st_pending": "waiting for the file", "tracks.st_uploading": "uploading", "tracks.st_processing": "processing", "tracks.st_ready": "ready", "tracks.st_failed": "failed",
+		"tracks.legacy":  "This video was processed before multi-language audio existed: re-transcode it once to add audio languages. Subtitles work.",
+		"tracks.ignored": "Source streams that were not added", "tracks.ignored_image": "image-based subtitles (PGS/VobSub) can't be converted to text; upload an SRT or WebVTT file",
+		"tracks.ignored_format": "this subtitle format is not supported",
+		"tracks.no_retranscode": "Changing languages and subtitles never re-transcodes the video — only the master playlist and the changed track are rewritten.",
+		"tracks.err_line":       "Error on line %d", "tracks.err_file": "The file was not accepted", "tracks.err_label": "Name", "tracks.err_language": "Language",
+		"tracks.err_offset_ms": "Timing offset", "tracks.err_size_bytes": "File size", "tracks.err_too_large": "The file is larger than the tenant's limit.",
+		"tracks.err_duration": "The audio is %s long and the video %s — they may differ by at most 1 second.", "tracks.uploading": "Uploading… %s%%",
+		"tracks.uploaded": "Uploaded. The audio is being prepared — the page refreshes in a few seconds.",
+		"links.title":     "Test links", "links.help": "Each click creates a fresh short-lived playback token and copies the link. Every generation is written to the audit log; the embed watermark shows your email.",
 		"links.ttl": "Valid for", "links.ttl_5m": "5 minutes", "links.ttl_1h": "1 hour", "links.ttl_24h": "24 hours",
 		"links.copy_embed": "Copy embed URL", "links.copy_hls": "Copy HLS URL", "links.copy": "Copy",
 		"links.label_embed": "Embed URL", "links.label_hls": "HLS URL (master.m3u8)", "links.working": "Generating link…",
@@ -432,8 +477,9 @@ func funcsFor(lang string) template.FuncMap {
 		"ustatus": func(disabled *time.Time, hash *string, inviteExp *time.Time) string {
 			return userStatus(disabled != nil, hash != nil, inviteExp, time.Now())
 		},
-		"i3dl": func(slug string, px int) template.HTML { return icon3d(slug, px, true) },
-		"icon": icon,
+		"i3dl":     func(slug string, px int) template.HTML { return icon3d(slug, px, true) },
+		"icon":     icon,
+		"langname": langpkg.Name,
 		"tsp": func(t *time.Time) string {
 			if t == nil {
 				return "—"

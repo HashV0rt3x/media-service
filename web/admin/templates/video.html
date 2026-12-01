@@ -14,6 +14,134 @@
   </div>{{end}}
 </div>
 
+<nav class="tabs" aria-label="{{t "video.sections"}}">
+  <a href="/admin/videos/{{.Video.ID}}"{{if ne .Tab "tracks"}} aria-current="page"{{end}}>{{t "video.tab_overview"}}</a>
+  <a href="/admin/videos/{{.Video.ID}}?tab=tracks" id="tab-tracks"{{if eq .Tab "tracks"}} aria-current="page"{{end}}>{{icon "languages"}}<span>{{t "video.tab_tracks"}}</span>{{if .Tracks.Count}} <span class="count">{{.Tracks.Count}}</span>{{end}}</a>
+</nav>
+
+{{if eq .Tab "tracks"}}
+{{$vid := .Video.ID}}{{$tenant := .Video.TenantID}}
+{{with .Tracks}}
+{{if .Error}}<div class="flash flash-err" role="alert" id="track-error">{{icon "triangle-alert"}}<span>{{.Error}}</span></div>{{end}}
+{{$langs := .Languages}}
+<section class="card" aria-labelledby="audio-title" id="audio-tracks">
+  <div class="card-head">
+    <h2 id="audio-title">{{t "tracks.audio"}}</h2>
+    {{if and $.Can.edit (not .Legacy)}}
+    <details class="pop">
+      <summary class="btn">{{icon "upload"}}<span>{{t "tracks.add_audio"}}</span></summary>
+      <form class="pop-body form" id="audio-form" action="/admin/videos/{{$vid}}/audio" data-video="{{$vid}}" data-duration="{{.Duration}}"
+        data-msg-mismatch="{{t "tracks.err_duration"}}" data-msg-uploading="{{t "tracks.uploading"}}" data-msg-error="{{t "upload.error"}}" data-msg-done="{{t "tracks.uploaded"}}">
+        <label>{{t "tracks.language"}}<select name="language" required><option value="">—</option>{{range $langs}}<option value="{{.Code}}">{{.Name}} ({{.Code}})</option>{{end}}</select></label>
+        <label>{{t "tracks.label"}}<input name="label" maxlength="64" autocomplete="off" placeholder="{{t "tracks.label_auto"}}"></label>
+        <label>{{t "tracks.audio_file"}}<input type="file" name="file" required accept="audio/*,video/*,.m4a,.mp3,.aac,.wav,.flac,.ogg,.opus,.mka,.mp4,.mov,.mkv,.webm"><span class="hint">{{t "tracks.audio_hint"}}</span></label>
+        <label class="check"><input type="checkbox" name="default" value="1"> {{t "tracks.make_default"}}</label>
+        <progress class="bar" id="audio-progress" max="100" value="0" hidden></progress>
+        <p class="small" id="audio-status" role="status"></p>
+        <div><button class="btn btn-primary" type="submit">{{t "tracks.upload"}}</button></div>
+        <noscript><p class="hint">{{t "tracks.needs_js"}}</p></noscript>
+      </form>
+    </details>
+    {{end}}
+  </div>
+  {{if .Legacy}}<div class="flash">{{icon "triangle-alert"}}<span>{{t "tracks.legacy"}}</span></div>{{end}}
+  {{if .Audio}}<ul class="track-list">{{range .Audio}}
+    <li class="track" data-track="{{.ID}}" data-language="{{.Language}}">
+      <div class="track-name"><strong>{{.Label}}</strong><span class="muted small">{{langname .Language}} · <code>{{.Language}}</code></span></div>
+      <div class="track-meta">
+        {{if .IsDefault}}<span class="badge badge-ready">{{t "tracks.default"}}</span>{{end}}
+        <span class="badge badge-{{.Status}}">{{t (print "tracks.st_" .Status)}}</span>
+        {{if eq .Language "und"}}<span class="badge badge-pending">{{t "tracks.no_language"}}</span>{{end}}
+        <span class="muted small">{{if eq .Source "stream"}}{{t "tracks.src_stream"}}{{else}}{{t "tracks.src_upload"}}{{end}}</span>
+        {{if .Error}}<span class="small reason block">{{derefs .Error}}</span>{{end}}
+      </div>
+      {{if $.Can.edit}}<div class="track-actions">
+        {{if and (not .IsDefault) (eq .Status "ready")}}<form method="post" action="/admin/videos/{{$vid}}/audio/{{.ID}}/update" class="inline">
+          <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="default" value="1">
+          <button class="btn btn-sm" type="submit">{{t "tracks.make_default"}}</button></form>{{end}}
+        <details class="pop">
+          <summary class="btn btn-sm">{{t "common.edit"}}</summary>
+          <form method="post" action="/admin/videos/{{$vid}}/audio/{{.ID}}/update" class="pop-body form">
+            <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+            {{$cur := .Language}}
+            <label>{{t "tracks.language"}}<select name="language"><option value="und"{{if eq $cur "und"}} selected{{end}}>— {{t "tracks.no_language"}}</option>{{range $langs}}<option value="{{.Code}}"{{if eq .Code $cur}} selected{{end}}>{{.Name}} ({{.Code}})</option>{{end}}</select></label>
+            <label>{{t "tracks.label"}}<input name="label" required maxlength="64" value="{{.Label}}"></label>
+            <div><button class="btn btn-primary" type="submit">{{t "common.save"}}</button></div>
+          </form>
+        </details>
+        <form method="post" action="/admin/videos/{{$vid}}/audio/{{.ID}}/delete" hx-post="/admin/videos/{{$vid}}/audio/{{.ID}}/delete" hx-confirm="{{t "tracks.audio_delete_confirm"}}" class="inline">
+          <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-sm btn-danger" type="submit">{{icon "trash-2"}}<span>{{t "common.delete"}}</span></button></form>
+      </div>{{end}}
+    </li>{{end}}</ul>
+  {{else}}<p class="muted">{{t "tracks.no_audio"}}</p>{{end}}
+</section>
+
+<section class="card" aria-labelledby="subs-title" id="subtitle-tracks">
+  <div class="card-head">
+    <h2 id="subs-title">{{t "tracks.subtitles"}}</h2>
+    {{if $.Can.edit}}
+    <details class="pop"{{if .Error}} open{{end}}>
+      <summary class="btn btn-primary">{{icon "upload"}}<span>{{t "tracks.add_subtitle"}}</span></summary>
+      <form method="post" action="/admin/videos/{{$vid}}/subtitles" enctype="multipart/form-data" class="pop-body form" id="subtitle-form">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+        <label>{{t "tracks.subtitle_file"}}<input type="file" name="file" required accept=".srt,.vtt,text/vtt,application/x-subrip"><span class="hint">{{t "tracks.subtitle_hint"}}</span></label>
+        <label>{{t "tracks.language"}}<select name="language" required><option value="">—</option>{{range $langs}}<option value="{{.Code}}">{{.Name}} ({{.Code}})</option>{{end}}</select></label>
+        <label>{{t "tracks.label"}}<input name="label" maxlength="64" autocomplete="off" placeholder="{{t "tracks.label_auto"}}"></label>
+        <label>{{t "tracks.offset"}}<input name="offset_ms" type="number" step="1" min="-600000" max="600000" value="0" inputmode="numeric"><span class="hint">{{t "tracks.offset_hint"}}</span></label>
+        <label class="check"><input type="checkbox" name="default" value="1"> {{t "tracks.make_default"}}</label>
+        <label class="check"><input type="checkbox" name="forced" value="1"> {{t "tracks.forced"}}</label>
+        <div><button class="btn btn-primary" type="submit">{{t "tracks.upload"}}</button></div>
+      </form>
+    </details>
+    {{end}}
+  </div>
+  {{if .Subtitles}}<ul class="track-list">{{range .Subtitles}}
+    <li class="track" data-track="{{.ID}}" data-language="{{.Language}}">
+      <div class="track-name"><strong>{{.Label}}</strong><span class="muted small">{{langname .Language}} · <code>{{.Language}}</code></span></div>
+      <div class="track-meta">
+        {{if .IsDefault}}<span class="badge badge-ready">{{t "tracks.default"}}</span>{{end}}
+        {{if .IsForced}}<span class="badge badge-uploaded">{{t "tracks.forced_badge"}}</span>{{end}}
+        {{if not .Dir}}<span class="badge badge-pending">{{t "tracks.waiting"}}</span>{{end}}
+        <span class="muted small">{{t "tracks.cues" .CueCount}}{{if .OffsetMs}} · {{t "tracks.offset_short"}} {{if gt .OffsetMs 0}}+{{end}}{{.OffsetMs}} ms{{end}} · {{if eq .Source "stream"}}{{t "tracks.src_stream"}}{{else}}{{t "tracks.src_upload"}}{{end}}</span>
+      </div>
+      {{if $.Can.edit}}<div class="track-actions">
+        <details class="pop">
+          <summary class="btn btn-sm">{{t "common.edit"}}</summary>
+          <form method="post" action="/admin/videos/{{$vid}}/subtitles/{{.ID}}/update" class="pop-body form">
+            <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+            {{$cur := .Language}}
+            <label>{{t "tracks.language"}}<select name="language">{{range $langs}}<option value="{{.Code}}"{{if eq .Code $cur}} selected{{end}}>{{.Name}} ({{.Code}})</option>{{end}}<option value="und"{{if eq $cur "und"}} selected{{end}}>— {{t "tracks.no_language"}}</option></select></label>
+            <label>{{t "tracks.label"}}<input name="label" required maxlength="64" value="{{.Label}}"></label>
+            <label>{{t "tracks.offset"}}<input name="offset_ms" type="number" step="1" min="-600000" max="600000" value="{{.OffsetMs}}" inputmode="numeric"><span class="hint">{{t "tracks.offset_hint"}}</span></label>
+            <label class="check"><input type="checkbox" name="default" value="1"{{if .IsDefault}} checked{{end}}> {{t "tracks.make_default"}}</label>
+            <label class="check"><input type="checkbox" name="forced" value="1"{{if .IsForced}} checked{{end}}> {{t "tracks.forced"}}</label>
+            <div><button class="btn btn-primary" type="submit">{{t "common.save"}}</button></div>
+          </form>
+        </details>
+        <details class="pop">
+          <summary class="btn btn-sm">{{icon "refresh-cw"}}<span>{{t "tracks.replace"}}</span></summary>
+          <form method="post" action="/admin/videos/{{$vid}}/subtitles/{{.ID}}/replace" enctype="multipart/form-data" class="pop-body form">
+            <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+            <label>{{t "tracks.subtitle_file"}}<input type="file" name="file" required accept=".srt,.vtt,text/vtt,application/x-subrip"><span class="hint">{{t "tracks.replace_hint"}}</span></label>
+            <div><button class="btn btn-primary" type="submit">{{t "tracks.replace"}}</button></div>
+          </form>
+        </details>
+        <form method="post" action="/admin/videos/{{$vid}}/subtitles/{{.ID}}/delete" hx-post="/admin/videos/{{$vid}}/subtitles/{{.ID}}/delete" hx-confirm="{{t "tracks.subtitle_delete_confirm"}}" class="inline">
+          <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-sm btn-danger" type="submit">{{icon "trash-2"}}<span>{{t "common.delete"}}</span></button></form>
+      </div>{{end}}
+    </li>{{end}}</ul>
+  {{else}}<p class="muted">{{t "tracks.no_subtitles"}}</p>{{end}}
+</section>
+
+{{if .Ignored}}<section class="card" aria-labelledby="ignored-title">
+  <h2 id="ignored-title">{{t "tracks.ignored"}}</h2>
+  <ul class="ignored-list">{{range .Ignored}}<li>{{icon "triangle-alert"}}<span><strong>#{{.Index}} {{.Codec}}</strong>{{if and .Language (ne .Language "und")}} · {{langname .Language}}{{end}} — {{.Reason}}</span></li>{{end}}</ul>
+</section>{{end}}
+<p class="hint tracks-note">{{t "tracks.no_retranscode"}}</p>
+{{end}}
+{{if $.Can.edit}}<script src="/admin/static/tus.min.js?v={{$.Version}}" defer></script>
+<script src="/admin/static/tracks.js?v={{$.Version}}" defer></script>{{end}}
+{{else}}
 {{if .Video.FailureReason}}<div class="flash flash-err">{{icon "triangle-alert"}}<span><strong>{{t "video.failure"}}:</strong> {{derefs .Video.FailureReason}}</span></div>{{end}}
 
 <div class="cols">
@@ -107,5 +235,6 @@
   <h2>{{t "video.metadata"}}</h2>
   {{if .Metadata}}<pre class="code">{{.Metadata}}</pre>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
 </section>
+{{end}}
 {{end}}
 {{end}}

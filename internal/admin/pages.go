@@ -586,8 +586,10 @@ type videoView struct {
 	Viewer     string
 	CanRetry   bool
 	SourceOK   bool
-	Playable   bool          // ready and not deleted: preview and test links
-	TestLink   testLink      // just generated (no-JavaScript form submit); URL empty otherwise
+	Playable   bool     // ready and not deleted: preview and test links
+	TestLink   testLink // just generated (no-JavaScript form submit); URL empty otherwise
+	Tab        string   // "" (overview) or "tracks"
+	Tracks     *tracksView
 	LinkTTLs   []testLinkTTL // choices of the test-link lifetime
 }
 
@@ -602,19 +604,36 @@ func (s *Server) videoPage(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	s.renderVideo(w, r, vid, nil)
+	opts := videoOpts{}
+	if r.URL.Query().Get("tab") == "tracks" {
+		opts.Tab = "tracks"
+	}
+	s.renderVideo(w, r, vid, opts)
+}
+
+// videoOpts selects what the video page shows besides the video itself.
+type videoOpts struct {
+	Link     *testLink // a just generated test link (no-JavaScript path of createTestLink)
+	Tab      string    // "" (overview) or "tracks"
+	TrackErr string    // error of a track action, shown on the tracks tab
+	Status   int       // HTTP status (default 200)
 }
 
 // renderVideo renders the detail page of vid (already checked against the user's scope),
 // optionally with a freshly generated test link (the no-JavaScript path of createTestLink).
-func (s *Server) renderVideo(w http.ResponseWriter, r *http.Request, vid db.Video, link *testLink) {
+func (s *Server) renderVideo(w http.ResponseWriter, r *http.Request, vid db.Video, o videoOpts) {
 	ctx := r.Context()
 	id := vid.ID
 	var err error
-	v := videoView{Video: vid, LinkTTLs: testLinkTTLs}
-	if link != nil {
-		v.TestLink = *link
+	v := videoView{Video: vid, LinkTTLs: testLinkTTLs, Tab: o.Tab}
+	if o.Link != nil {
+		v.TestLink = *o.Link
 	}
+	if v.Tracks, err = s.loadTracks(r, vid); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	v.Tracks.Error = o.TrackErr
 	if t, err := s.q.GetTenant(ctx, vid.TenantID); err == nil {
 		v.TenantName = t.Name
 	}
@@ -671,7 +690,11 @@ func (s *Server) renderVideo(w http.ResponseWriter, r *http.Request, vid db.Vide
 	}
 	pd := s.base(r, "videos", "nav.videos")
 	pd.Data = v
-	s.render(w, r, http.StatusOK, "video", pd)
+	status := http.StatusOK
+	if o.Status != 0 {
+		status = o.Status
+	}
+	s.render(w, r, status, "video", pd)
 }
 
 func (s *Server) retryVideo(w http.ResponseWriter, r *http.Request) {
