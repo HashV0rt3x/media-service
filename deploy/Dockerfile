@@ -11,6 +11,8 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY web ./web
+# /docs: the generated page and its handler only (the generator inputs stay out of the image)
+COPY docs-site/site.go docs-site/integration.html ./docs-site/
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
 
