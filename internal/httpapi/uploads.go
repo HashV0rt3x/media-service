@@ -36,8 +36,13 @@ func (s *server) newUploadHandler(dirs UploadDirProvider) (http.Handler, error) 
 	tusLog := expslog.New(expslog.NewJSONHandler(os.Stdout, &expslog.HandlerOptions{Level: expslog.LevelWarn})).
 		With("service", "api", "component", "tusd")
 	h, err := tusd.NewHandler(tusd.Config{
-		StoreComposer:             composer,
-		BasePath:                  s.cfg.PublicBaseURL.String() + "/v1/uploads/",
+		StoreComposer: composer,
+		// Relative: tusd builds each upload's Location from the request's own origin (behind the
+		// proxy from X-Forwarded-Proto/Host when TRUST_PROXY_HEADERS is set). A fixed
+		// PUBLIC_BASE_URL here broke clients on another origin of the same deployment (e.g. the
+		// admin panel on https://…:8443 under CSP connect-src 'self').
+		BasePath:                  "/v1/uploads/",
+		RespectForwardedHeaders:   s.cfg.TrustProxyHeaders,
 		MaxSize:                   s.cfg.MaxUploadBytes,
 		DisableDownload:           true,
 		DisableTermination:        true,
