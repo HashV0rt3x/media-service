@@ -20,3 +20,8 @@ Small sample inputs for transcoding tests (generated with ffmpeg `testsrc2` + `s
 Phase 13 files were made with `libopenh264` (the host ffmpeg has no libx264); ffmpeg cannot encode
 bitmap (PGS/VobSub) subtitles from text, so the "image-based subtitles are ignored" path is covered
 by a unit test on ffprobe output instead of a fixture.
+
+- `docs_lesson.mp4` — 8 s, 640×360 H.264 test pattern with one AAC 440 Hz audio stream and no
+  subtitles; the `lesson.mp4` of the documentation examples (tools/docsrun), so that an extra
+  8.3 s audio language (`audio_8s.m4a`) matches its duration. Made with
+  `ffmpeg -f lavfi -i testsrc2=size=640x360:rate=25:duration=8 -f lavfi -i sine=frequency=440:duration=8 -c:v libopenh264 -b:v 250k -pix_fmt yuv420p -c:a aac -b:a 64k -shortest`.
