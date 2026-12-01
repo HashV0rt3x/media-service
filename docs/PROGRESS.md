@@ -7,7 +7,7 @@
 
 - **Current phase:** 14 — Kinescope-compatible API (VOD core) + importer (branch
   `feat/kinescope-compat`, from `main`, which already holds Phase 13; the `feat/multilang` branch
-  no longer exists). Plan approved 2026-12-01; Parts 1–2 done; next Part 3 — API host (see "Phase 14" at the end).
+  no longer exists). Plan approved 2026-12-01; Parts 1–3 done; next Part 4 — uploader host (see "Phase 14" at the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -29,7 +29,7 @@
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
-| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–2 done; next Part 3) |
+| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–3 done; next Part 4) |
 
 ## Environment (Phase 0)
 
@@ -1367,4 +1367,50 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
   database was dropped afterwards; the real dev database was not touched.
 - `make test-integration` equivalent (`go test -race -p 1 ./...` with Postgres): all packages ok;
   `make lint` 0 issues; govulncheck: no vulnerabilities.
+
+### Evidence — Part 3: API host (2026-12-02)
+- `internal/kinescopecompat` (`NewAPI`): all 34 API-host operations of the contract — projects,
+  folders, videos (list with `page`/`per_page`/`order`/`project_id`/`folder_id`/`status[]`/
+  `video_ids[]`/`q`, get, PATCH, move, delete), subtitles (multipart add, list, get, update,
+  reorder, delete), posters (list, by time, get, set active, delete), privacy domains, webhooks;
+  25 out-of-scope paths → 501 / 501501; unknown → 404 / 400404; Kinescope envelopes and error
+  codes (100101/100102/100103, 400101/400102, 400216, 400236, 400301/400302, 400400, 400404,
+  400405, 500500 with `path` and `timestamp`). Mounted by host (`COMPAT_API_HOST`; also
+  `COMPAT_UPLOADER_HOST`, `COMPAT_PLAYER_HOST`, `COMPAT_PLAYER_SCRIPT_HOST` in config, validated)
+  through `httpapi.hostSwitch`, so compat requests never reach native routes and vice versa.
+- No duplicated business logic: folder rules moved to `internal/folder` (admin uses it too);
+  new service methods where a field was new — `video.Service.Move`/`UpdateDetails`,
+  `tracks.Service.ReorderSubtitles`/`FullVTTKey`; the handlers only translate. Projects are root
+  folders (D1) plus the virtual "Default" project; non-empty project/folder delete → 409 (D5).
+- Status: `kinescopecompat/kstatus` (contract §7.1) used by the views, the list filter (SQL per
+  status, both modes) and the webhook publisher. Every state transition now also publishes the
+  internal `video.status_changed` (not subscribable by native endpoints); the publisher turns it
+  into `media.update.status` for `compat` endpoints only when the mapped status changes (strict
+  mode: no `done` on partial → `done` only when every quality is ready). Native endpoints get only
+  native envelopes; compat endpoints only the Kinescope payload, with HTTP Basic auth (sealed
+  password, decrypted per request) **plus** our signature headers.
+- `hls_link`: signed short-lived by default, `https://<player-host>/<id>/master.m3u8` with
+  `compat_stable_hls_link` (served in Part 5); empty while not playable.
+- Posters: new job `poster` (`transcode.PosterWorker`): the frame at `from_time` comes from the
+  best ready rendition — only `init.mp4` + the one segment that contains the time are copied out
+  of storage (`SegmentAt` parses the media playlist, file names only); beyond the end →
+  permanent error. Extra posters live at `videos/<id>/posters/<poster>.jpg`; subtitles get a
+  whole-track `all.vtt`; the nginx HLS location allows both names (still signed).
+- Security: UUID Bearer tokens with read/write/delete scopes by method; failed authentications
+  limited per IP, requests per token (429 + `Retry-After`); tenant only from the token; another
+  tenant's ids (any form, incl. aliases) → 404; webhook passwords never returned (`<REDACTED>`),
+  signing secret shown once; webhook URLs through the existing SSRF validation; JSON bodies
+  ≤ 1 MB, subtitle uploads ≤ 10 MB; list SQL built from a whitelist only.
+- Tests (real Postgres): `TestContractAPIHost` calls every API-host operation (success and error
+  cases, 74 calls) and validates each response against the OpenAPI file; `TestContractCoverage`
+  fails if an operation has no contract test (13 uploader/player operations pending for Parts
+  4–5); `TestContractOutOfScope` (every `x-out-of-scope` API entry → 501501); `TestAuthAndScopes`;
+  `TestRateLimits`; `TestTenantIsolation` (29 routes with tenant B's token on A's ids incl. a numeric
+  alias → 404, B's lists show nothing of A, nothing of A changes); `TestStatusMapping` (8 states ×
+  both modes, list filter for all 7 statuses, progress); `TestHLSLinkModes`;
+  `TestIdentifierForms` (dashed, upper-case, undashed, base58, numeric and base58 aliases,
+  400301/400302, other tenant's alias); `TestCompatStatusWebhook` (full lifecycle in both modes,
+  error message, no cross-format deliveries); `TestCompatDeliveryBasicAuth`; `TestFramePoster`
+  (real ffmpeg, source deleted first); `TestHostSwitch`; `kstatus` unit tests.
+- `go test -race -p 1 ./...` with Postgres: all packages ok; `make lint` 0 issues.
 

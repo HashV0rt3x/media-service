@@ -124,9 +124,11 @@ Error [ER]:
 HTTP statuses listed by GR: 200, 201, 204, 400, 401, 402, 403, 404, 405, 409, 413, 422, 429, 500.
 Status code for `429` responses (body `error.code`): **unknown — verify with a real account**.
 
-**Our extension (not in Kinescope docs):** endpoints that exist in Kinescope but are out of scope
+**Our extensions (not in Kinescope docs):** endpoints that exist in Kinescope but are out of scope
 for us return HTTP **501** with `{"error": {"code": 501501, "message": "not supported by this
-Kinescope-compatible API: <feature>"}}`. Unknown paths return 404 / 400404.
+Kinescope-compatible API: <feature>"}}`. Unknown paths return 404 / 400404. Other codes of ours:
+409409 (conflict: non-empty project/folder delete, default project delete, poster not ready,
+video not ready), 413413 (JSON body over 1 MB), 429429 (rate limited; `Retry-After` is set).
 
 ## 4. Pagination, ordering, limits, retries
 
@@ -183,8 +185,13 @@ Kinescope-compatible API: <feature>"}}`. Unknown paths return 404 / 400404.
 
 ### Folder object
 `id`, `name`, `project_id`, `parent_id` (UUID; root representation — null or project id — unknown,
-verify; we return `null` for folders directly in a project), `size`, `items_count`,
-`created_at`, `updated_at`, `deleted_at` (null). Nesting depth unknown; ours is unlimited.
+verify; we return `null` for folders directly in a project and accept either form on input),
+`size`, `items_count` (both over the folder and its sub-folders), `created_at`, `updated_at`,
+`deleted_at` (null). Nesting depth unknown; ours is at most 20 levels (`folder.MaxDepth`).
+
+**Default project (D1):** every tenant has a virtual project named "Default"
+(id = UUIDv5 of the tenant id) holding the videos and folders outside every project. It is listed
+first-class in `GET /v1/projects`; it cannot be renamed, restricted (400400) or deleted (409409).
 
 | Method | Path | Body | Response |
 |--------|------|------|----------|
@@ -212,7 +219,7 @@ if the project/folder is not empty (data-loss safety; documented deviation).
 | `duration` | number (seconds, float) | `duration_seconds` |
 | `assets` | []Asset | see below |
 | `has_audio` | bool | |
-| `audio_tracks` | []{`id`, `language`, `label`, `file_size`, `filetype`, `original_name`, `download_link`} — omitted when none | our audio tracks; `download_link` = "" |
+| `audio_tracks` | []{`id`, `language`, `label`, `file_size`, `filetype`, `original_name`, `download_link`} — omitted when none | our audio tracks; `filetype` = `"aac"`, `original_name` = label, `download_link` = "" |
 | `chapters` | {`items`: [{`time`, `title`}], `enabled`, `show_on_load`} | always `{"items":[],"enabled":false,"show_on_load":false}` (chapters out of scope) |
 | `privacy_type` | `anywhere`\|`nowhere`\|`custom` | §10 |
 | `privacy_domains` | []string | §10 |
@@ -237,9 +244,10 @@ full Get-video shape.
 Asset (from examples; no table in the docs): `id`, `video_id`, `original_name`, `file_size`,
 `md5` (original only), `filetype`, `quality` (`original`, `1080p`, `720p`, `480p`, `360p`),
 `resolution` (`"WxH"`), `url`, `download_link`, `created_at`, `updated_at`, `deleted_at`.
-We list one asset per HLS rendition (`url` = "", `download_link` = "") and the `original` asset
-only while the source file is kept (`download_link` = short-lived signed URL). Whether clients
-need `download_link` on renditions: **unknown — verify** (Kinescope's example has "").
+We list one asset per ready HLS rendition (`quality` = rendition name, `filetype` = `"hls"`,
+`url` = "", `download_link` = ""). The source file is never offered for download (it is not
+exposed by nginx). Whether clients need `download_link`: **unknown — verify** (Kinescope's
+example has "" on renditions).
 
 ### 7.1 Status mapping (ours → Kinescope)
 
@@ -309,6 +317,10 @@ Subtitle object: `id`, `video_id`, `description` (the only label field), `langua
 | PATCH | `/v1/videos/:video_id/subtitles/reorder` | bare JSON array of subtitle UUIDs (full list) | example shows one object — ambiguous; we return the reordered list — **verify** |
 | DELETE | `/v1/videos/:video_id/subtitles/:subtitle_id` | | 200 `{"data":{"success":true}}` |
 
+`url` is a short-lived signed link to the whole track as one WebVTT file (`subs/<dir>/all.vtt`,
+written when the track is published); `file_name` is `<id>.vtt`. `description` maps to our label
+(1–64 characters, unique per video). Languages are ISO 639-1 codes in lower case.
+
 Out of scope → 501501: `POST .../subtitles/auto` (speech recognition), `POST .../subtitles/:id/copy`.
 Mapping: our `subtitle_tracks` (Phase 13): `description` ↔ label, our sanitiser and encoding
 detection apply unchanged.
@@ -316,7 +328,10 @@ detection apply unchanged.
 ## 9. Posters [EN, UP]
 
 Poster object: `id`, `type` (`image`), `from_time`, `to_time` (numbers), `status` (`done`; other
-values unknown — verify), `active` (bool), `original`, `md`, `sm`, `xs` (image URLs).
+values unknown — verify; ours: `processing`, `done`, `error`), `active` (bool), `original`, `md`,
+`sm`, `xs` (image URLs). We produce one size, so the four URLs are the same short-lived signed
+link (empty until `done`). A frame poster is rendered by the worker from the best rendition (one
+HLS segment, never the source); a time beyond the duration is rejected (400400).
 
 | Method | Host | Path | Request | Response |
 |--------|------|------|---------|----------|
@@ -340,7 +355,7 @@ Public poster URLs on the player host: `/<id>/poster.{jpg,webp}`, `/<id>/poster/
 
 | Method | Path | Request | Response |
 |--------|------|---------|----------|
-| POST | `/v1/privacy-domains` | `domain` | `{"data": PrivacyDomain}` (status unknown — we use 200) |
+| POST | `/v1/privacy-domains` | `domain` | `{"data": PrivacyDomain}` (status unknown — we use 200); `created_by_user_name` = `api token <token id>` |
 | GET | `/v1/privacy-domains` | offset style | offset envelope (§3) |
 | PUT | `/v1/privacy-domains/:domain_id` | `domain`, `archived` (bool → `archived_at`) | `{"data": PrivacyDomain}` (unknown — verify) |
 | DELETE | `/v1/privacy-domains/:domain_id` | | 200 `{"data":{"success":true}}` (unknown — verify) |
