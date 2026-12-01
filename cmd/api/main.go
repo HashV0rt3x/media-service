@@ -21,6 +21,7 @@ import (
 	"media-service/internal/metrics"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
+	"media-service/internal/tracks"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 )
@@ -64,6 +65,7 @@ func run() error {
 	}
 	publisher := &webhook.Publisher{Queue: jobs, MaxAttempts: cfg.WebhookMaxAttempts}
 	videos := video.NewService(pool, jobs, publisher, cfg.MaxUploadBytes)
+	trk := tracks.New(pool, store, publisher, jobs)
 	var adminHandler http.Handler
 	if cfg.AdminEnabled {
 		admin.ClientIP = httpapi.ClientIPFrom
@@ -75,7 +77,7 @@ func run() error {
 			},
 			Pool: pool, Videos: videos, Store: store, Sealer: sealer,
 			Signer: auth.NewSigner(cfg.TokenSecret), Links: auth.NewSecureLinker(cfg.SecureLinkSecret),
-			Queue: jobs, WebhookMaxAttempts: cfg.WebhookMaxAttempts, Log: log,
+			Queue: jobs, Tracks: trk, WebhookMaxAttempts: cfg.WebhookMaxAttempts, Log: log,
 		})
 		if err != nil {
 			return err
@@ -94,6 +96,7 @@ func run() error {
 		Pool:     pool,
 		Sealer:   sealer,
 		Webhooks: publisher,
+		Tracks:   trk,
 		Admin:    adminHandler,
 	})
 	if err != nil {

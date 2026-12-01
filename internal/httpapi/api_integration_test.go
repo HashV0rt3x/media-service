@@ -24,6 +24,7 @@ import (
 	"media-service/internal/httpapi"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
+	"media-service/internal/tracks"
 	"media-service/internal/tusclient"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
@@ -76,6 +77,7 @@ func newEnv(t *testing.T) *env {
 		Pool:     pool,
 		Sealer:   sealer,
 		Webhooks: pub,
+		Tracks:   tracks.New(pool, store, pub, jobs),
 	})
 	if err != nil {
 		t.Fatal(err)

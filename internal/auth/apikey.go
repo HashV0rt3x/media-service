@@ -82,6 +82,8 @@ type Principal struct {
 	APIKeyID string // empty when authenticated with an upload token
 	// VideoID restricts the principal to a single video (upload tokens).
 	VideoID string
+	// TrackID restricts an upload token to the file of one audio track of VideoID.
+	TrackID string
 }
 
 // KeyStore is the subset of queries the authenticator needs.

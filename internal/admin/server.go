@@ -24,6 +24,7 @@ import (
 	"media-service/internal/queue"
 	"media-service/internal/ratelimit"
 	"media-service/internal/storage"
+	"media-service/internal/tracks"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 	adminassets "media-service/web/admin"
@@ -53,6 +54,7 @@ type Deps struct {
 	Signer             *auth.Signer
 	Links              *auth.SecureLinker
 	Queue              queue.Queue
+	Tracks             *tracks.Service
 	WebhookMaxAttempts int
 	Log                *slog.Logger
 	Now                func() time.Time
