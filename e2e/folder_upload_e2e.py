@@ -120,8 +120,14 @@ def main():
         dest_id = href.split("folder=")[1]
         check("destination folder created in the UI", bool(dest_id))
 
+        # "Upload here" from the folder view opens the upload page with this folder as destination
+        page.goto(f"{BASE}/admin/videos?tenant={tid}&folder={dest_id}")
+        page.click(f".page-actions a[href*='/admin/upload'][href*='folder={dest_id}']")
+        page.wait_for_url("**/admin/upload?**")
+        check("upload here: destination preselected", page.eval_on_selector("#target-folder", "s => s.value") == dest_id
+              and page.text_content("#dest-text").endswith(dest), page.text_content("#dest-text"))
+
         # 1st pass: folder picker; the big file's 2nd chunk is refused until the reload
-        page.goto(f"{BASE}/admin/upload?tenant={tid}&folder={dest_id}")
         refused = {"n": 0, "on": True}
 
         def flaky(route):

@@ -192,3 +192,97 @@ func TestFolders(t *testing.T) {
 		t.Error("viewer sees folder forms")
 	}
 }
+
+// TestUploadHere: "Upload here" in a folder view opens the upload page with that folder as the
+// destination; uploads (files and folder paths) land in it; roles and tenant isolation hold.
+func TestUploadHere(t *testing.T) {
+	f := newFixture(t)
+	e, ctx := f.e, context.Background()
+	here := "/admin/upload?tenant=" + f.tA.ID + "&folder=" + f.folderA.ID
+	link := `href="/admin/upload?tenant=` + f.tA.ID + `&amp;folder=` + f.folderA.ID + `"`
+
+	// the action is offered to roles that can upload, never to viewers
+	for role, want := range map[string]bool{"platform": true, "admin-a": true, "editor-a": true, "viewer-a": false} {
+		_, page := f.browsers[role].get("/admin/videos?tenant=" + f.tA.ID + "&folder=" + f.folderA.ID)
+		if strings.Contains(page, link) != want {
+			t.Errorf("%s: upload-here link shown = %v, want %v", role, !want, want)
+		}
+	}
+	// the upload page preselects the folder and names the destination
+	for _, role := range []string{"platform", "admin-a", "editor-a"} {
+		r, page := f.browsers[role].get(here)
+		if r.StatusCode != http.StatusOK || !strings.Contains(page, `<option value="`+f.folderA.ID+`" selected>`) ||
+			!strings.Contains(page, `id="dest-text">alpha / folder-of-alpha<`) {
+			t.Errorf("%s: destination not preselected (%d)", role, r.StatusCode)
+		}
+	}
+	// a platform admin's tenant parameter cannot pull the page to another tenant than the folder's
+	if _, page := f.browsers["platform"].get("/admin/upload?tenant=" + f.tB.ID + "&folder=" + f.folderA.ID); !strings.Contains(page, `name="tenant" value="`+f.tA.ID+`"`) {
+		t.Error("folder's tenant not used")
+	}
+	// viewers cannot open the upload page at all
+	if r, _ := f.browsers["viewer-a"].get(here); r.StatusCode != http.StatusForbidden {
+		t.Errorf("viewer upload page: %d", r.StatusCode)
+	}
+	// cross-tenant or unknown destination folder: 404 (no silent fallback to the root)
+	for _, role := range []string{"admin-a", "editor-a"} {
+		for _, bad := range []string{f.folderB.ID, "00000000-0000-4000-8000-000000000000", "not-a-uuid"} {
+			if r, _ := f.browsers[role].get("/admin/upload?folder=" + bad); r.StatusCode != http.StatusNotFound {
+				t.Errorf("%s: destination %s: %d, want 404", role, bad, r.StatusCode)
+			}
+		}
+	}
+	if r, _ := f.browsers["admin-b"].get(here); r.StatusCode != http.StatusNotFound {
+		t.Errorf("tenant B admin on A's destination: %d, want 404", r.StatusCode)
+	}
+
+	// uploading "here": a dropped folder lands below the destination, files inside it
+	ed := f.browsers["editor-a"]
+	tok := formCSRF(mustPage(ed, "/admin/account"))
+	r, body := ed.doJSON("/admin/upload/folders", `{"parent_id":"`+f.folderA.ID+`","paths":["Course/Week 1"]}`, tok)
+	var out struct{ Folders map[string]string }
+	_ = json.Unmarshal([]byte(body), &out)
+	if r.StatusCode != http.StatusOK || out.Folders["Course/Week 1"] == "" {
+		t.Fatalf("folder paths under destination: %d %s", r.StatusCode, body)
+	}
+	course := folderByName(t, e, f.tA.ID, &f.folderA.ID, "Course")
+	week := folderByName(t, e, f.tA.ID, &course.ID, "Week 1")
+	if week.ID != out.Folders["Course/Week 1"] {
+		t.Fatal("structure not preserved under the destination")
+	}
+	for folder, name := range map[string]string{f.folderA.ID: "top-level.mp4", week.ID: "lesson.mp4"} {
+		r, body := ed.do(http.MethodPost, "/admin/upload/create", url.Values{"folder_id": {folder}, "filename": {name}, "size": {"10"}},
+			map[string]string{"X-CSRF-Token": tok})
+		if r.StatusCode != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", name, r.StatusCode, body)
+		}
+		id := regexp.MustCompile(`"video_id":"([0-9a-f-]{36})"`).FindStringSubmatch(body)[1]
+		if v, _ := e.videos.GetAny(ctx, id); v.FolderID == nil || *v.FolderID != folder || v.TenantID != f.tA.ID {
+			t.Errorf("%s landed in %v (tenant %s)", name, v.FolderID, v.TenantID)
+		}
+	}
+	// a viewer cannot upload, a forged tenant_id next to the folder changes nothing
+	if r, _ := f.browsers["viewer-a"].do(http.MethodPost, "/admin/upload/create", url.Values{"folder_id": {f.folderA.ID}, "filename": {"x.mp4"}, "size": {"10"}},
+		map[string]string{"X-CSRF-Token": formCSRF(mustPage(f.browsers["viewer-a"], "/admin/account"))}); r.StatusCode != http.StatusForbidden {
+		t.Errorf("viewer upload create: %d", r.StatusCode)
+	}
+	r, body = f.browsers["platform"].do(http.MethodPost, "/admin/upload/create", url.Values{"tenant_id": {f.tB.ID}, "folder_id": {f.folderA.ID}, "filename": {"p.mp4"}, "size": {"10"}},
+		map[string]string{"X-CSRF-Token": formCSRF(mustPage(f.browsers["platform"], "/admin/account"))})
+	id := regexp.MustCompile(`"video_id":"([0-9a-f-]{36})"`).FindStringSubmatch(body)
+	if r.StatusCode != http.StatusCreated || id == nil {
+		t.Fatalf("platform create: %d", r.StatusCode)
+	}
+	if v, _ := e.videos.GetAny(ctx, id[1]); v.TenantID != f.tA.ID {
+		t.Error("video left its folder's tenant")
+	}
+	// tenant B's admin cannot use A's folder as a destination either way
+	b := f.browsers["admin-b"]
+	btok := formCSRF(mustPage(b, "/admin/account"))
+	if r, _ := b.do(http.MethodPost, "/admin/upload/create", url.Values{"folder_id": {f.folderA.ID}, "filename": {"x.mp4"}, "size": {"10"}},
+		map[string]string{"X-CSRF-Token": btok}); r.StatusCode != http.StatusNotFound {
+		t.Errorf("B create into A's folder: %d, want 404", r.StatusCode)
+	}
+	if r, _ := b.doJSON("/admin/upload/folders", `{"parent_id":"`+f.folderA.ID+`","paths":["x"]}`, btok); r.StatusCode != http.StatusNotFound {
+		t.Errorf("B folder paths under A's folder: %d, want 404", r.StatusCode)
+	}
+}
