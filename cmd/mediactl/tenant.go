@@ -121,6 +121,8 @@ func cmdTenant(ctx context.Context, args []string) error {
 		return printJSON(t)
 	case "set-watermark":
 		return cmdSetWatermark(ctx, q, args[1:])
+	case "set-compat":
+		return cmdTenantSetCompat(ctx, q, args[1:])
 	default:
 		return fmt.Errorf("unknown tenant action %q", args[0])
 	}

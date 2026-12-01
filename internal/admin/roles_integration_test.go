@@ -21,21 +21,22 @@ import (
 
 // fixture: two tenants with one object of every kind each, and users of every role.
 type fixture struct {
-	e               *env
-	tA, tB          db.Tenant
-	videoA, videoB  db.Video
-	keyA, keyB      db.ApiKey
-	hookA, hookB    db.WebhookEndpoint
-	delivA, delivB  db.WebhookDelivery
-	userA, userB    db.Admin // tenant_viewer targets for user management
-	folderA         db.Folder
-	folderB         db.Folder
-	subA, subB      string // subtitle track IDs
-	audioA, audioB  string // audio track IDs
-	platform        db.Admin
-	adminA, editorA db.Admin
-	viewerA, adminB db.Admin
-	browsers        map[string]*browser
+	e                *env
+	tA, tB           db.Tenant
+	videoA, videoB   db.Video
+	keyA, keyB       db.ApiKey
+	compatA, compatB db.CompatToken
+	hookA, hookB     db.WebhookEndpoint
+	delivA, delivB   db.WebhookDelivery
+	userA, userB     db.Admin // tenant_viewer targets for user management
+	folderA          db.Folder
+	folderB          db.Folder
+	subA, subB       string // subtitle track IDs
+	audioA, audioB   string // audio track IDs
+	platform         db.Admin
+	adminA, editorA  db.Admin
+	viewerA, adminB  db.Admin
+	browsers         map[string]*browser
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -58,7 +59,8 @@ func newFixture(t *testing.T) *fixture {
 		key   *db.ApiKey
 		hook  *db.WebhookEndpoint
 		deliv *db.WebhookDelivery
-	}{{f.tA, &f.videoA, &f.keyA, &f.hookA, &f.delivA}, {f.tB, &f.videoB, &f.keyB, &f.hookB, &f.delivB}} {
+		comp  *db.CompatToken
+	}{{f.tA, &f.videoA, &f.keyA, &f.hookA, &f.delivA, &f.compatA}, {f.tB, &f.videoB, &f.keyB, &f.hookB, &f.delivB, &f.compatB}} {
 		size := int64(1000)
 		v, err := e.videos.Create(ctx, x.tn.ID, "video-of-"+x.tn.Name, &size)
 		if err != nil {
@@ -67,6 +69,11 @@ func newFixture(t *testing.T) *fixture {
 		*x.video = v
 		_, prefix, hash, _ := auth.NewAPIKey()
 		if *x.key, err = e.q.CreateAPIKey(ctx, db.CreateAPIKeyParams{TenantID: x.tn.ID, Name: "key-of-" + x.tn.Name, Prefix: prefix, KeyHash: hash}); err != nil {
+			t.Fatal(err)
+		}
+		_, chash, _ := auth.NewCompatToken()
+		if *x.comp, err = e.q.CreateCompatToken(ctx, db.CreateCompatTokenParams{TenantID: x.tn.ID, Name: "compat-of-" + x.tn.Name,
+			TokenHash: chash, Scopes: auth.AllCompatScopes}); err != nil {
 			t.Fatal(err)
 		}
 		sec, _ := e.sealer.Seal("s", "x")
@@ -147,7 +154,9 @@ var routePerm = map[string]string{
 	"GET /admin/upload": "upload", "POST /admin/upload/create": "upload",
 	"POST /admin/videos/{id}/retry": "edit", "POST /admin/videos/{id}/delete": "edit",
 	"GET /admin/apikeys": "keys", "POST /admin/apikeys": "keys", "POST /admin/apikeys/{id}/revoke": "keys",
-	"GET /admin/webhooks": "webhooks", "GET /admin/webhooks/{id}": "webhooks", "POST /admin/webhooks/deliveries/{id}/resend": "webhooks",
+	"POST /admin/apikeys/compat": "keys", "POST /admin/apikeys/compat/{id}/revoke": "keys",
+	"POST /admin/tenants/{id}/compat": "tenants",
+	"GET /admin/webhooks":             "webhooks", "GET /admin/webhooks/{id}": "webhooks", "POST /admin/webhooks/deliveries/{id}/resend": "webhooks",
 	"GET /admin/users": "users", "POST /admin/users": "users", "GET /admin/users/{id}": "users",
 	"POST /admin/users/{id}/role": "users", "POST /admin/users/{id}/disable": "users", "POST /admin/users/{id}/enable": "users",
 	"POST /admin/users/{id}/reset-2fa": "users", "POST /admin/users/{id}/invite": "users",
@@ -182,6 +191,8 @@ func (f *fixture) objectPath(pattern string) (string, bool) {
 	switch {
 	case strings.HasPrefix(pattern, "/admin/videos/"):
 		id = f.videoA.ID
+	case strings.HasPrefix(pattern, "/admin/apikeys/compat/"):
+		id = f.compatA.ID
 	case strings.HasPrefix(pattern, "/admin/apikeys/"):
 		id = f.keyA.ID
 	case strings.HasPrefix(pattern, "/admin/webhooks/deliveries/"):
@@ -295,9 +306,11 @@ func TestIDORCrossTenant(t *testing.T) {
 	ctx := context.Background()
 	objRoutes := map[string]string{
 		"GET /admin/videos/" + f.videoB.ID: "view", "POST /admin/videos/" + f.videoB.ID + "/retry": "edit",
-		"POST /admin/videos/" + f.videoB.ID + "/delete": "edit",
-		"POST /admin/apikeys/" + f.keyB.ID + "/revoke":  "keys",
-		"GET /admin/webhooks/" + f.hookB.ID:             "webhooks", "POST /admin/webhooks/deliveries/" + f.delivB.ID + "/resend": "webhooks",
+		"POST /admin/videos/" + f.videoB.ID + "/delete":          "edit",
+		"POST /admin/apikeys/" + f.keyB.ID + "/revoke":           "keys",
+		"POST /admin/apikeys/compat/" + f.compatB.ID + "/revoke": "keys",
+		"POST /admin/tenants/" + f.tB.ID + "/compat":             "tenants",
+		"GET /admin/webhooks/" + f.hookB.ID:                      "webhooks", "POST /admin/webhooks/deliveries/" + f.delivB.ID + "/resend": "webhooks",
 		"GET /admin/users/" + f.userB.ID: "users", "POST /admin/users/" + f.userB.ID + "/role": "users",
 		"POST /admin/users/" + f.userB.ID + "/disable": "users", "POST /admin/users/" + f.userB.ID + "/enable": "users",
 		"POST /admin/users/" + f.userB.ID + "/reset-2fa": "users", "POST /admin/users/" + f.userB.ID + "/invite": "users",
@@ -348,6 +361,12 @@ func TestIDORCrossTenant(t *testing.T) {
 	}
 	if k, _ := f.e.q.AdminGetAPIKey(ctx, f.keyB.ID); k.RevokedAt != nil {
 		t.Error("B's key was revoked")
+	}
+	if k, _ := f.e.q.GetCompatToken(ctx, f.compatB.ID); k.RevokedAt != nil {
+		t.Error("B's compat token was revoked")
+	}
+	if tb, _ := f.e.q.GetTenant(ctx, f.tB.ID); tb.CompatStrictDone || tb.CompatStableHlsLink {
+		t.Error("B's compat settings changed")
 	}
 	if u, _ := f.e.q.GetAdmin(ctx, f.userB.ID); u.Role != admin.RoleTenantViewer || u.DisabledAt != nil {
 		t.Errorf("B's user changed: %+v", u)
@@ -433,6 +452,12 @@ func TestIDORCrossTenant(t *testing.T) {
 	a.post("/admin/apikeys", url.Values{"tenant_id": {f.tB.ID}, "name": {"sneaky-key"}})
 	if keysB() != before {
 		t.Error("tenant admin created a key in another tenant")
+	}
+	compatB := func() int { ks, _ := f.e.q.ListCompatTokens(ctx, &f.tB.ID); return len(ks) }
+	beforeC := compatB()
+	a.post("/admin/apikeys/compat", url.Values{"tenant_id": {f.tB.ID}, "name": {"sneaky-token"}, "scope": {"read"}})
+	if compatB() != beforeC {
+		t.Error("tenant admin created a compat token in another tenant")
 	}
 	a.post("/admin/users", url.Values{"email": {"sneaky@example.uz"}, "role": {"tenant_admin"}, "tenant_id": {f.tB.ID}})
 	if u, err := f.e.q.GetAdminByEmail(ctx, "sneaky@example.uz"); err != nil || u.TenantID == nil || *u.TenantID != f.tA.ID {

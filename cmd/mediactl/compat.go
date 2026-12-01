@@ -1,0 +1,155 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/user"
+
+	"media-service/internal/auth"
+	"media-service/internal/db"
+)
+
+// cliActor names the operator in the audit log ("mediactl (cli: <os user>)").
+func cliActor() string {
+	name := "unknown"
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		name = u.Username
+	}
+	return "mediactl (cli: " + name + ")"
+}
+
+// auditCLI records an operator action taken with mediactl in the same audit log as the panel.
+func auditCLI(ctx context.Context, q *db.Queries, tenantID, action, targetType, targetID string, details map[string]any) error {
+	b, err := json.Marshal(details)
+	if err != nil {
+		return fmt.Errorf("audit details: %w", err)
+	}
+	tid := tenantID
+	if err := q.InsertAudit(ctx, db.InsertAuditParams{
+		AdminEmail: cliActor(), TenantID: &tid, Action: action, TargetType: targetType,
+		TargetID: targetID, Details: b, Success: true, Ip: "cli",
+	}); err != nil {
+		return fmt.Errorf("audit: %w", err)
+	}
+	return nil
+}
+
+// cmdCompatToken manages tokens for the Kinescope-compatible API (docs/kinescope-compat).
+func cmdCompatToken(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: mediactl compat-token create|list|revoke")
+	}
+	fs := flag.NewFlagSet("compat-token", flag.ContinueOnError)
+	tenantID := fs.String("tenant", "", "tenant id")
+	name := fs.String("name", "", "token name/description")
+	scopes := fs.String("scopes", "read,write,delete", "comma-separated: read, write, delete")
+	id := fs.String("id", "", "token id (revoke)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	q, closeDB, err := openQueries(ctx)
+	if err != nil {
+		return err
+	}
+	defer closeDB()
+
+	switch args[0] {
+	case "create":
+		if *tenantID == "" {
+			return errors.New("--tenant is required")
+		}
+		if len(*name) > 200 {
+			return errors.New("--name is longer than 200 characters")
+		}
+		sc, err := auth.NormalizeCompatScopes(splitList(*scopes))
+		if err != nil {
+			return err
+		}
+		if _, err := q.GetTenant(ctx, *tenantID); err != nil {
+			return fmt.Errorf("tenant %s: %w", *tenantID, err)
+		}
+		tok, hash, err := auth.NewCompatToken()
+		if err != nil {
+			return err
+		}
+		row, err := q.CreateCompatToken(ctx, db.CreateCompatTokenParams{
+			TenantID: *tenantID, Name: *name, TokenHash: hash, Scopes: sc, CreatedBy: cliActor(),
+		})
+		if err != nil {
+			return fmt.Errorf("create compat token: %w", err)
+		}
+		if err := auditCLI(ctx, q, row.TenantID, "compat_token.create", "compat_token", row.ID,
+			map[string]any{"name": row.Name, "scopes": row.Scopes}); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "Store this token now; it cannot be shown again.")
+		return printJSON(map[string]any{"id": row.ID, "tenant_id": row.TenantID, "name": row.Name, "scopes": row.Scopes, "token": tok})
+	case "list":
+		var tid *string
+		if *tenantID != "" {
+			tid = tenantID
+		}
+		rows, err := q.ListCompatTokens(ctx, tid)
+		if err != nil {
+			return err
+		}
+		type view struct {
+			ID, TenantID, Tenant, Name, CreatedBy string
+			Scopes                                []string
+			CreatedAt, LastUsedAt, RevokedAt      any
+		}
+		out := make([]view, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, view{ID: r.ID, TenantID: r.TenantID, Tenant: r.TenantName, Name: r.Name, CreatedBy: r.CreatedBy,
+				Scopes: r.Scopes, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, RevokedAt: r.RevokedAt})
+		}
+		return printJSON(out)
+	case "revoke":
+		row, err := q.GetCompatToken(ctx, *id)
+		if err != nil {
+			return fmt.Errorf("compat token %s: %w", *id, err)
+		}
+		n, err := q.RevokeCompatToken(ctx, *id)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errors.New("no active token with that id")
+		}
+		if err := auditCLI(ctx, q, row.TenantID, "compat_token.revoke", "compat_token", row.ID,
+			map[string]any{"name": row.Name}); err != nil {
+			return err
+		}
+		fmt.Println("revoked")
+		return nil
+	default:
+		return fmt.Errorf("unknown compat-token action %q", args[0])
+	}
+}
+
+// cmdTenantSetCompat sets the per-tenant compatibility switches (decisions D2 and D6).
+func cmdTenantSetCompat(ctx context.Context, q *db.Queries, args []string) error {
+	fs := flag.NewFlagSet("tenant set-compat", flag.ContinueOnError)
+	id := fs.String("id", "", "tenant id")
+	strict := fs.Bool("strict-done", false, `report "processing" until every quality is ready`)
+	stable := fs.Bool("stable-hls-link", false, "hls_link is a stable redirecting URL (see ADR 0013)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *id == "" {
+		return errors.New("--id is required")
+	}
+	t, err := q.SetTenantCompat(ctx, db.SetTenantCompatParams{ID: *id, CompatStrictDone: *strict, CompatStableHlsLink: *stable})
+	if err != nil {
+		return fmt.Errorf("set compat settings: %w", err)
+	}
+	if err := auditCLI(ctx, q, t.ID, "tenant.compat", "tenant", t.ID,
+		map[string]any{"compat_strict_done": *strict, "compat_stable_hls_link": *stable}); err != nil {
+		return err
+	}
+	return printJSON(map[string]any{"id": t.ID, "compat_strict_done": t.CompatStrictDone, "compat_stable_hls_link": t.CompatStableHlsLink})
+}

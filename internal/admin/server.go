@@ -184,6 +184,8 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/apikeys", s.apiKeysPage)
 				r.Post("/apikeys", s.createAPIKey)
 				r.Post("/apikeys/{id}/revoke", s.revokeAPIKey)
+				r.Post("/apikeys/compat", s.createCompatToken)
+				r.Post("/apikeys/compat/{id}/revoke", s.revokeCompatToken)
 			})
 			r.With(s.require(permManageWebhooks)).Group(func(r chi.Router) {
 				r.Get("/webhooks", s.webhooksPage)
@@ -206,6 +208,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/tenants", s.createTenant)
 				r.Get("/tenants/{id}", s.tenantPage)
 				r.Post("/tenants/{id}", s.updateTenant)
+				r.Post("/tenants/{id}/compat", s.setTenantCompat)
 				r.Post("/tenants/{id}/logo", s.setLogo)
 				r.Post("/tenants/{id}/logo/clear", s.clearLogo)
 				r.Get("/tenants/{id}/logo.png", s.tenantLogo)

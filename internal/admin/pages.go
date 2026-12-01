@@ -335,6 +335,9 @@ type apiKeysView struct {
 	TenantID string
 	NewKey   string // shown exactly once, right after creation
 	NewName  string
+	// Compatibility API tokens (Phase 14). The new token is shown exactly once.
+	CompatTokens []db.ListCompatTokensRow
+	NewCompat    string
 }
 
 func (s *Server) apiKeysData(r *http.Request, tenantID string) (apiKeysView, error) {
@@ -349,6 +352,9 @@ func (s *Server) apiKeysData(r *http.Request, tenantID string) (apiKeysView, err
 	}
 	var err error
 	if v.Keys, err = s.q.AdminListAPIKeys(r.Context(), tid); err != nil {
+		return v, err
+	}
+	if v.CompatTokens, err = s.q.ListCompatTokens(r.Context(), tid); err != nil {
 		return v, err
 	}
 	v.Tenants, err = s.q.AdminTenantStats(r.Context(), scope)
@@ -409,6 +415,78 @@ func (s *Server) revokeAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditT(r, &k.TenantID, s.actor(r), "", "apikey.revoke", "api_key", id, map[string]any{"tenant_id": k.TenantID, "prefix": k.Prefix}, true)
 	redirect(w, r, "/admin/apikeys?tenant="+k.TenantID, "ok.revoked")
+}
+
+func (s *Server) createCompatToken(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantFor(s.scope(r), r.PostFormValue("tenant_id"))
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	scopes, serr := auth.NormalizeCompatScopes(r.PostForm["scope"])
+	if _, err := s.q.GetTenant(r.Context(), tid); !ok || err != nil || len(name) > 100 || serr != nil {
+		redirect(w, r, "/admin/apikeys", "err.invalid")
+		return
+	}
+	tok, hash, err := auth.NewCompatToken()
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	actor := s.actor(r)
+	createdBy := ""
+	if actor != nil {
+		createdBy = actor.Email
+	}
+	row, err := s.q.CreateCompatToken(r.Context(), db.CreateCompatTokenParams{
+		TenantID: tid, Name: name, TokenHash: hash, Scopes: scopes, CreatedBy: createdBy,
+	})
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.auditT(r, &tid, actor, "", "compat_token.create", "compat_token", row.ID, map[string]any{"tenant_id": tid, "name": name, "scopes": scopes}, true)
+	v, err := s.apiKeysData(r, tid)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	v.NewCompat, v.NewName = tok, name
+	pd := s.base(r, "apikeys", "nav.apikeys")
+	pd.Msg = "ok.created"
+	pd.Data = v
+	s.render(w, r, http.StatusOK, "apikeys", pd) // not a redirect: the token is never shown again
+}
+
+func (s *Server) revokeCompatToken(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if !validID(id) {
+		s.notFound(w, r)
+		return
+	}
+	k, err := s.q.GetCompatToken(r.Context(), id)
+	if err != nil || !inScope(s.scope(r), k.TenantID) {
+		s.notFound(w, r)
+		return
+	}
+	if _, err := s.q.RevokeCompatToken(r.Context(), id); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.auditT(r, &k.TenantID, s.actor(r), "", "compat_token.revoke", "compat_token", id, map[string]any{"tenant_id": k.TenantID, "name": k.Name}, true)
+	redirect(w, r, "/admin/apikeys?tenant="+k.TenantID, "ok.revoked")
+}
+
+func (s *Server) setTenantCompat(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if !validID(id) {
+		s.notFound(w, r)
+		return
+	}
+	strict, stable := r.PostFormValue("strict_done") == "1", r.PostFormValue("stable_hls_link") == "1"
+	if _, err := s.q.SetTenantCompat(r.Context(), db.SetTenantCompatParams{ID: id, CompatStrictDone: strict, CompatStableHlsLink: stable}); err != nil {
+		s.notFound(w, r)
+		return
+	}
+	s.auditT(r, &id, s.actor(r), "", "tenant.compat", "tenant", id, map[string]any{"compat_strict_done": strict, "compat_stable_hls_link": stable}, true)
+	redirect(w, r, "/admin/tenants/"+id, "ok.saved")
 }
 
 // ---- videos ---------------------------------------------------------------------------------

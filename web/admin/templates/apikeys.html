@@ -3,6 +3,13 @@
 <div class="page-head">
   <div><h1>{{t "nav.apikeys"}}</h1><p class="subtitle">{{t "keys.subtitle"}}</p></div>
 </div>
+{{if .NewCompat}}
+<section class="card secret-box" role="alert">
+  <h2>{{t "compat.created_title"}}</h2>
+  <p>{{t "keys.created_help"}}</p>
+  <div class="copy-row"><code id="new-compat" class="secret">{{.NewCompat}}</code><button class="btn" type="button" data-copy="#new-compat">{{icon "copy"}}<span>{{t "common.copy"}}</span></button></div>
+</section>
+{{end}}
 {{if .NewKey}}
 <section class="card secret-box" role="alert">
   <h2>{{t "keys.created_title"}}</h2>
@@ -44,6 +51,41 @@
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
     {{if $.Can.tenants}}<label>{{t "col.tenant"}}<select name="tenant_id" required>{{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
     <label>{{t "col.name"}}<input name="name" maxlength="100" placeholder="backend-prod"></label>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "common.create"}}</button></div>
+  </form>
+</section>
+<section class="card">
+  <h2>{{t "compat.title"}}</h2>
+  <p class="muted">{{t "compat.help"}}</p>
+  {{if .CompatTokens}}
+  <div class="table-wrap"><table class="table stack">
+    <thead><tr><th>{{t "col.name"}}</th>{{if $.Can.tenants}}<th>{{t "col.tenant"}}</th>{{end}}<th>{{t "compat.scopes"}}</th><th>{{t "col.created"}}</th><th>{{t "keys.last_used"}}</th><th>{{t "col.status"}}</th><th><span class="hide-sm">{{t "common.actions"}}</span></th></tr></thead>
+    <tbody>
+    {{range .CompatTokens}}<tr>
+      <td class="title-cell"><strong>{{or .Name "—"}}</strong>{{if .CreatedBy}}<div class="muted small">{{.CreatedBy}}</div>{{end}}</td>
+      {{if $.Can.tenants}}<td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>{{end}}
+      <td data-label="{{t "compat.scopes"}}">{{range .Scopes}}<span class="badge">{{.}}</span> {{end}}</td>
+      <td data-label="{{t "col.created"}}" class="nowrap">{{ts .CreatedAt}}</td>
+      <td data-label="{{t "keys.last_used"}}" class="nowrap">{{tsp .LastUsedAt}}</td>
+      <td data-label="{{t "col.status"}}">{{if .RevokedAt}}<span class="badge badge-failed">{{t "keys.revoked"}} {{tsp .RevokedAt}}</span>{{else}}<span class="badge badge-ready">{{t "keys.active"}}</span>{{end}}</td>
+      <td class="actions-cell">{{if not .RevokedAt}}<form method="post" action="/admin/apikeys/compat/{{.ID}}/revoke" hx-post="/admin/apikeys/compat/{{.ID}}/revoke" hx-confirm="{{t "keys.revoke_confirm"}}" class="inline">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-danger btn-sm" type="submit">{{t "keys.revoke"}}</button></form>{{end}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table></div>
+  {{else}}
+  <div class="empty"><p><strong>{{t "common.none"}}</strong></p></div>
+  {{end}}
+  <h3>{{t "compat.create"}}</h3>
+  <form method="post" action="/admin/apikeys/compat" class="form grid2">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    {{if $.Can.tenants}}<label>{{t "col.tenant"}}<select name="tenant_id" required>{{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
+    <label>{{t "col.name"}}<input name="name" maxlength="100" placeholder="lms-migration"></label>
+    <fieldset class="checks"><legend>{{t "compat.scopes"}}</legend>
+      <label class="check"><input type="checkbox" name="scope" value="read" checked> {{t "compat.scope_read"}}</label>
+      <label class="check"><input type="checkbox" name="scope" value="write" checked> {{t "compat.scope_write"}}</label>
+      <label class="check"><input type="checkbox" name="scope" value="delete" checked> {{t "compat.scope_delete"}}</label>
+    </fieldset>
     <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "common.create"}}</button></div>
   </form>
 </section>
