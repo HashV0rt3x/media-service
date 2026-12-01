@@ -56,6 +56,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: go vet
         run: go vet ./...
+      - name: Documentation page is the generator's output (docs-site/integration.html)
+        run: go run ./tools/gendocs -check
       - name: go test (with Postgres)
         env:
           TEST_DATABASE_URL: postgres://media:media@localhost:5432/media?sslmode=disable
@@ -103,6 +105,35 @@ jobs:
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
       - name: Scan the repository history
         run: /tmp/gitleaks git . --log-opts="--all" --redact --no-banner --verbose
+      # The published documentation page (also served at /docs), scanned as files on its own.
+      - name: Scan the generated documentation (docs-site/)
+        run: /tmp/gitleaks dir docs-site --redact --no-banner --verbose
+
+  docs-e2e:
+    name: docs-e2e (every curl example of the documentation page)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # The dev stack from docker-compose.yml, with the Kinescope-compatible hosts on loopback
+      # addresses (every 127.0.0.0/8 address reaches the published nginx port).
+      - name: Start the dev stack
+        run: |
+          make DOCKER=docker init-env
+          sed -i -e '/^COMPAT_/d' .env
+          printf '%s\n' COMPAT_API_HOST=127.0.0.2:8000 COMPAT_UPLOADER_HOST=127.0.0.3:8000 \
+            COMPAT_PLAYER_HOST=127.0.0.4:8000 >>.env
+          make DOCKER=docker up
+      - name: Run the examples (test tenant, key and token created with mediactl)
+        run: make DOCKER=docker DOCS_PORT=8000 docs-e2e
+      - name: Stack logs (on failure)
+        if: failure()
+        run: docker compose logs --no-color --tail=300 api worker nginx
 
   images:
     name: discover images
@@ -221,7 +252,7 @@ jobs:
 
   push:
     name: push ${{ matrix.name }}
-    needs: [images, build, gitleaks]
+    needs: [images, build, gitleaks, docs-e2e]
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
     runs-on: ubuntu-24.04
     permissions:
@@ -313,7 +344,7 @@ jobs:
 
   summary:
     name: summary
-    needs: [test, workflows, gitleaks, images, build, push]
+    needs: [test, workflows, gitleaks, docs-e2e, images, build, push]
     if: always()
     runs-on: ubuntu-24.04
     steps:

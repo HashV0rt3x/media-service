@@ -5,7 +5,11 @@
 //	BASE_URL=… API_KEY=… COMPAT_API=… COMPAT_UPLOADER=… PLAYER=… COMPAT_TOKEN=… \
 //	  go run ./tools/docsrun -page docs-site/integration.html -files ./testfiles
 //
-// -files must contain the files the examples upload: lesson.mp4, lesson.uz.srt, lesson.ru.m4a.
+// -files must contain the files the examples upload: lesson.mp4, lesson.uz.srt, lesson.ru.m4a;
+// or -map names them (copied into a temporary directory), as `make docs-e2e` does:
+//
+//	-map lesson.mp4=testdata/docs_lesson.mp4,lesson.uz.srt=testdata/docs_lesson.uz.srt,…
+//
 // Development and CI stacks only: the examples create and delete data.
 package main
 
@@ -53,33 +57,47 @@ func main() {
 	pagePath := flag.String("page", "docs-site/integration.html", "generated page")
 	files := flag.String("files", ".", "directory with lesson.mp4, lesson.uz.srt, lesson.ru.m4a")
 	only := flag.String("only", "", "run only examples whose id starts with this prefix (native., compat.)")
+	mapping := flag.String("map", "", "name=path,… files copied into a temporary -files directory")
 	flag.Parse()
-	page, err := os.ReadFile(*pagePath)
+	if *mapping != "" {
+		tmp, err := mapFiles(*mapping)
+		if err != nil {
+			os.Exit(fail("%v", err))
+		}
+		code := run(*pagePath, tmp, *only)
+		_ = os.RemoveAll(tmp)
+		os.Exit(code)
+	}
+	os.Exit(run(*pagePath, *files, *only))
+}
+
+func run(pagePath, files, only string) int {
+	page, err := os.ReadFile(pagePath) // #nosec G304 -- operator-chosen page
 	if err != nil {
-		fail("%v", err)
+		return fail("%v", err)
 	}
 	var exs []example
 	for _, m := range blockRe.FindAllStringSubmatch(string(page), -1) {
 		var e example
 		if err := json.Unmarshal([]byte(html.UnescapeString(m[1])), &e); err != nil {
-			fail("bad data-run: %v", err)
+			return fail("bad data-run: %v", err)
 		}
 		e.cmd = html.UnescapeString(m[2])
-		if *only == "" || strings.HasPrefix(e.ID, *only) || (strings.HasPrefix(*only, "native") && strings.HasPrefix(e.ID, "audio.")) {
+		if only == "" || strings.HasPrefix(e.ID, only) || (strings.HasPrefix(only, "native") && strings.HasPrefix(e.ID, "audio.")) {
 			exs = append(exs, e)
 		}
 	}
 	if len(exs) == 0 {
-		fail("no runnable examples found in %s", *pagePath)
+		return fail("no runnable examples found in %s", pagePath)
 	}
 	sort.SliceStable(exs, func(i, j int) bool { return exs[i].Order < exs[j].Order })
 	vars := map[string]string{}
 	for _, k := range []string{"BASE_URL", "API_KEY", "COMPAT_API", "COMPAT_UPLOADER", "PLAYER", "COMPAT_TOKEN"} {
 		vars[k] = strings.TrimRight(os.Getenv(k), "/")
 	}
-	dir, err := filepath.Abs(*files)
+	dir, err := filepath.Abs(files)
 	if err != nil {
-		fail("%v", err)
+		return fail("%v", err)
 	}
 	failed := 0
 	for i, e := range exs {
@@ -111,13 +129,39 @@ func main() {
 	}
 	fmt.Printf("%d examples, %d failed\n", len(exs), failed)
 	if failed > 0 {
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
-func fail(format string, a ...any) {
+// mapFiles copies name=path pairs into a new temporary directory and returns it.
+func mapFiles(spec string) (string, error) {
+	dir, err := os.MkdirTemp("", "docsrun-files-")
+	if err != nil {
+		return "", err
+	}
+	for _, pair := range strings.Split(spec, ",") {
+		name, src, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		if !ok || name == "" || name != filepath.Base(name) {
+			_ = os.RemoveAll(dir)
+			return "", fmt.Errorf("-map: bad entry %q (want name=path)", pair)
+		}
+		b, err := os.ReadFile(src) // #nosec G304 -- operator-provided test file
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, name), b, 0o600) // #nosec G703 -- name is a bare file name (checked above)
+		}
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			return "", fmt.Errorf("-map %s: %w", name, err)
+		}
+	}
+	return dir, nil
+}
+
+// fail reports a usage or input error; the exit code is 2.
+func fail(format string, a ...any) int {
 	fmt.Fprintf(os.Stderr, "docsrun: "+format+"\n", a...)
-	os.Exit(2)
+	return 2
 }
 
 // runOne substitutes the variables and runs the command (repeating it while a wait condition
