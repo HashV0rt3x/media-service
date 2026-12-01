@@ -7,7 +7,7 @@
 
 - **Current phase:** 14 — Kinescope-compatible API (VOD core) + importer (branch
   `feat/kinescope-compat`, from `main`, which already holds Phase 13; the `feat/multilang` branch
-  no longer exists). Plan approved 2026-12-01; Parts 1–4 done; next Part 5 — player host (see "Phase 14" at the end).
+  no longer exists). Plan approved 2026-12-01; Parts 1–4 done; Part 5 waits for owner decisions D7–D8 (see "Phase 14" at the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -29,7 +29,7 @@
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
-| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–4 done; next Part 5) |
+| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–4 done; Part 5 waits for D7–D8) |
 
 ## Environment (Phase 0)
 
@@ -1447,4 +1447,14 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
   renditions kept until the grace period, `done` status webhook). Coverage: only the 7 player
   operations are still pending.
 - `go test -race -p 1 ./...` with Postgres: all packages ok; `make lint` 0 issues.
+
+### Waiting for the owner — Part 5 decisions (2026-12-02)
+Kinescope's `embed_link` / `play_link` carry no token, so the compat player host must serve
+token-less pages. Our native embed requires a signed playback token. Not covered by D1–D6:
+- **D7** which tenants' videos the player host may serve token-less (recommended: an explicit
+  per-tenant switch, default off — a native tenant's videos never become token-less by accident);
+- **D8** whether a player page opened directly (not inside an iframe on an allowed domain) plays
+  (recommended: no — only framed by an allowed domain, checked by CSP frame-ancestors plus
+  `Sec-Fetch-Dest`/`Referer`; direct share links are a documented difference).
+Parts 6–7 do not depend on this.
 
