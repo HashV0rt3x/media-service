@@ -97,67 +97,6 @@ var themes = map[string]bool{"system": true, "light": true, "dark": true}
 // sidebarCookie remembers a collapsed desktop sidebar (a UI preference, not security data).
 const sidebarCookie = "admin_sb"
 
-// ---- design preview (dev only) -------------------------------------------------------------
-
-// palettes are the colour options compared on /admin/_design. The page and the palette cookie
-// exist only when Config.DesignPreview is on (ADMIN_DESIGN_PREVIEW, local dev).
-var palettes = []string{"a", "b", "c"}
-
-const paletteCookie = "admin_palette"
-
-func validPalette(p string) bool {
-	for _, v := range palettes {
-		if v == p {
-			return true
-		}
-	}
-	return false
-}
-
-var designNav = navItem{Key: "design", Href: "/admin/_design", Icon: "design", Section: "nav.sec_manage"}
-
-type designView struct {
-	Ov       overviewView
-	Videos   []db.AdminSearchVideosRow
-	Palettes []string
-	Themes   []string
-	Current  string
-}
-
-// designPage shows the same Overview + Videos content in every palette, light and dark.
-// Only registered when DesignPreview is on; in Part 2 it is restricted to platform_admin.
-func (s *Server) designPage(w http.ResponseWriter, r *http.Request) {
-	ov, err := s.overviewData(r.Context())
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	vs, err := s.q.AdminSearchVideos(r.Context(), db.AdminSearchVideosParams{Lim: 5})
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	pd := s.base(r, "design", "design.title")
-	pd.Data = designView{Ov: ov, Videos: vs, Palettes: palettes, Themes: []string{"light", "dark"}, Current: pd.Palette}
-	s.render(w, r, http.StatusOK, "design", pd)
-}
-
-// setPalette applies a palette (or "" = the current placeholder) to the whole panel for this
-// browser, so each option can be judged on every page.
-func (s *Server) setPalette(w http.ResponseWriter, r *http.Request) {
-	p := r.PostFormValue("palette")
-	if p != "" && !validPalette(p) {
-		http.Error(w, "invalid palette", http.StatusBadRequest)
-		return
-	}
-	c := &http.Cookie{Name: paletteCookie, Value: p, Path: "/admin", MaxAge: 30 * 24 * 3600, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
-	if p == "" {
-		c.MaxAge = -1
-	}
-	http.SetCookie(w, c)
-	http.Redirect(w, r, "/admin/_design", http.StatusSeeOther)
-}
-
 func themeOf(a *db.Admin) string {
 	if a != nil && themes[a.Theme] {
 		return a.Theme

@@ -71,7 +71,7 @@ func run() error {
 			Config: admin.Config{
 				SessionIdle: cfg.AdminSessionIdle, SessionMax: cfg.AdminSessionMax, Require2FA: cfg.AdminRequire2FA,
 				LockoutFailures: cfg.AdminLockoutFailures, LockoutDuration: cfg.AdminLockoutDuration,
-				GrafanaURL: cfg.GrafanaURL, TokenSecret: cfg.TokenSecret, DesignPreview: cfg.AdminDesignPreview,
+				GrafanaURL: cfg.GrafanaURL, TokenSecret: cfg.TokenSecret,
 			},
 			Pool: pool, Videos: videos, Store: store, Sealer: sealer,
 			Signer: auth.NewSigner(cfg.TokenSecret), Links: auth.NewSecureLinker(cfg.SecureLinkSecret),

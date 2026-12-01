@@ -1,65 +1,11 @@
 /* media-service admin — v2 design (Phase 12). No inline styles anywhere: strict CSP.
    Theme: <html data-theme="system|light|dark">, colours via light-dark() + color-scheme.
-   Palette: optional data-palette="a|b|c" (dev design preview) overrides the colour tokens; any
-   element can carry data-palette / data-theme (the /admin/_design comparison panels do). */
+   Any element can carry data-theme to force light or dark for its subtree. */
 
-/* ---- colour tokens: default palette (placeholder until A, B or C is chosen) --------------- */
+/* ---- colour tokens (palette B "modern blue", chosen 2026-12-01): crisp white, deep navy sidebar,
+   bright blue accent; the primary button is the only gradient --------------------------------- */
 :root {
   color-scheme: light dark;
-  --bg:            light-dark(#f6f7f9, #1c1f26);
-  --surface:       light-dark(#ffffff, #23272f);
-  --surface-2:     light-dark(#f8f9fb, #2a2f38);
-  --border:        light-dark(#dde1e7, #3a404b);
-  --border-strong: light-dark(#c5ccd6, #4a5260);
-  --text:          light-dark(#0b1220, #f3f5f8);
-  --muted:         light-dark(#44505f, #c3cad4);
-  --primary:       light-dark(#2563eb, #8ab0ff);
-  --btn-solid:     light-dark(#2563eb, #2563eb);
-  --btn-hover:     light-dark(#1d4ed8, #1d4ed8);
-  --btn-bg:        var(--btn-solid);
-  --btn-text:      #ffffff;
-  --sb-bg:         light-dark(#ffffff, #20242b);
-  --sb-text:       light-dark(#0b1220, #f3f5f8);
-  --sb-muted:      light-dark(#44505f, #c3cad4);
-  --sb-border:     light-dark(#dde1e7, #3a404b);
-  --sb-hover:      light-dark(#f1f4f8, #2a2f38);
-  --sb-active-bg:  light-dark(#e8effd, #2b3a5c);
-  --sb-active-text: light-dark(#1d4ed8, #b3ccff);
-  --sb-bar:        light-dark(#2563eb, #8ab0ff);
-
-  --ok:     light-dark(#15803d, #4ade80);
-  --warn:   light-dark(#8f5500, #fbbf24);
-  --danger: light-dark(#b91c1c, #fc8b8b);
-  --info:   light-dark(#0369a1, #7dd3fc);
-  --raised-shadow: 0 8px 24px light-dark(rgba(15, 23, 42, .12), rgba(0, 0, 0, .45));
-}
-
-/* A — clean neutral: white / light gray, slate text, one indigo accent, no gradients */
-[data-palette="a"] {
-  --bg:            light-dark(#f8fafc, #1e2128);
-  --surface:       light-dark(#ffffff, #262a32);
-  --surface-2:     light-dark(#f8fafc, #2c3039);
-  --border:        light-dark(#e2e8f0, #3b404a);
-  --border-strong: light-dark(#cbd5e1, #4b515d);
-  --text:          light-dark(#0f172a, #f8fafc);
-  --muted:         light-dark(#475569, #cbd5e1);
-  --primary:       light-dark(#4f46e5, #a5b4fc);
-  --btn-solid:     #4f46e5;
-  --btn-hover:     #4338ca;
-  --btn-bg:        var(--btn-solid);
-  --btn-text:      #ffffff;
-  --sb-bg:         light-dark(#ffffff, #22262d);
-  --sb-text:       light-dark(#0f172a, #f8fafc);
-  --sb-muted:      light-dark(#475569, #cbd5e1);
-  --sb-border:     light-dark(#e2e8f0, #3b404a);
-  --sb-hover:      light-dark(#f1f5f9, #2c3039);
-  --sb-active-bg:  light-dark(#eef2ff, #33365a);
-  --sb-active-text: light-dark(#4338ca, #c7d2fe);
-  --sb-bar:        light-dark(#4f46e5, #a5b4fc);
-}
-/* B — modern blue: crisp white, deep navy sidebar, bright blue accent; the primary button is
-   the only gradient */
-[data-palette="b"] {
   --bg:            light-dark(#ffffff, #171c26);
   --surface:       light-dark(#ffffff, #1e2431);
   --surface-2:     light-dark(#f5f8fc, #252c3b);
@@ -80,29 +26,12 @@
   --sb-active-bg:  light-dark(#1a3a73, #1a3566);
   --sb-active-text: #ffffff;
   --sb-bar:        #4d9bff;
-}
-/* C — dark-first premium: dark sidebar in both themes, emerald accent, high-contrast content */
-[data-palette="c"] {
-  --bg:            light-dark(#f3f5f4, #1a1f1e);
-  --surface:       light-dark(#ffffff, #212726);
-  --surface-2:     light-dark(#f6f8f7, #283030);
-  --border:        light-dark(#d8dfdc, #364240);
-  --border-strong: light-dark(#bcc7c2, #465350);
-  --text:          light-dark(#07110d, #f4f7f6);
-  --muted:         light-dark(#3b4843, #c4cec9);
-  --primary:       light-dark(#047857, #34d399);
-  --btn-solid:     light-dark(#047857, #34d399);
-  --btn-hover:     light-dark(#065f46, #6ee7b7);
-  --btn-bg:        var(--btn-solid);
-  --btn-text:      light-dark(#ffffff, #04130d);
-  --sb-bg:         light-dark(#111816, #0e1413);
-  --sb-text:       #f1f5f3;
-  --sb-muted:      #a9b7b1;
-  --sb-border:     light-dark(#22302b, #1f2b28);
-  --sb-hover:      light-dark(#1a2622, #17211e);
-  --sb-active-bg:  light-dark(#173a2e, #153429);
-  --sb-active-text: #6ee7b7;
-  --sb-bar:        #34d399;
+
+  --ok:     light-dark(#15803d, #4ade80);
+  --warn:   light-dark(#8f5500, #fbbf24);
+  --danger: light-dark(#b91c1c, #fc8b8b);
+  --info:   light-dark(#0369a1, #7dd3fc);
+  --raised-shadow: 0 8px 24px light-dark(rgba(15, 23, 42, .12), rgba(0, 0, 0, .45));
 }
 
 [data-theme="light"] { color-scheme: light; }
@@ -383,36 +312,10 @@ progress.bar-processing, progress.bar-uploading { color: var(--warn); } progress
 .admin-player .msg[hidden] { display: none; }
 .admin-player.pseudo-fs { position: fixed; inset: 0; z-index: 1000; border-radius: 0; aspect-ratio: auto; }
 
-/* ---- design preview (/admin/_design, dev only) --------------------------------------------- */
-.pal-option { margin-bottom: var(--sp-6); }
-.pal-option-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-3); }
-.pal-option-head h2 { margin: 0; font-size: 18px; }
-.pal-option-head p { margin: var(--sp-1) 0 0; color: var(--muted); max-width: 60rem; }
-.pal-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
-.pal { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
-.pal-label { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); font-size: 12px; font-weight: 600; color: var(--muted);
-  background: var(--surface); border-bottom: 1px solid var(--border); }
-.content:has(.design-page) { max-width: none; }
-.mini { display: grid; grid-template-columns: 192px 1fr; min-height: 420px; }
-.mini-sb { background: var(--sb-bg); color: var(--sb-text); border-right: 1px solid var(--sb-border); padding: var(--sp-3) var(--sp-2); display: flex; flex-direction: column; gap: 2px; }
-.mini-sb .brand { padding: 0 var(--sp-2) var(--sp-3); }
-.mini-sb .sb-link { min-height: 32px; font-size: 13px; }
-.mini-main { padding: var(--sp-4); min-width: 0; display: grid; gap: var(--sp-3); align-content: start; }
-.mini-main .page-head { margin: 0; }
-.mini-main h1 { font-size: 18px; line-height: 24px; }
-.mini-main .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); margin: 0; }
-.mini-main .stat { padding: var(--sp-3); gap: var(--sp-1); }
-.mini-main .stat-value { font-size: 20px; line-height: 28px; }
-.mini-main .card { padding: var(--sp-3); margin: 0; }
-.mini-main .table th, .mini-main .table td { padding: 6px var(--sp-2); font-size: 13px; }
-.mini-main .bars li { grid-template-columns: 112px 1fr 32px; }
-.mini-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
-
 /* ---- responsive ---------------------------------------------------------------------------- */
 @media (max-width: 1100px) {
   .filters.wide { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
   .filters .search-field { grid-column: 1 / -1; }
-  .pal-pair { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
   /* off-canvas drawer */
@@ -431,11 +334,6 @@ progress.bar-processing, progress.bar-uploading { color: var(--warn); } progress
   .topbar { padding: 0 var(--sp-3); }
   .content { padding: var(--sp-4) var(--sp-3); }
   body.drawer-open { overflow: hidden; }
-  .mini { grid-template-columns: 1fr; }
-  .mini-sb { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--sb-border); }
-  .mini-sb .brand { width: 100%; }
-  .mini-sb .sb-link { width: auto; }
-  .mini-main .stats { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 720px) {
   h1 { font-size: 20px; line-height: 28px; }

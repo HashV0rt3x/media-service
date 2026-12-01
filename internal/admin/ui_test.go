@@ -74,13 +74,6 @@ func TestTemplateIconsVendored(t *testing.T) {
 			t.Errorf("nav %s has no label", n.Key)
 		}
 	}
-	for _, p := range palettes {
-		for _, k := range []string{"design." + p + "_name", "design." + p + "_desc"} {
-			if _, ok := messages["en"][k]; !ok {
-				t.Errorf("missing %s", k)
-			}
-		}
-	}
 	for _, f := range []string{"static/icons3d/LICENSE", "static/lucide.LICENSE.txt"} {
 		if _, err := fs.Stat(adminassets.Static, f); err != nil {
 			t.Errorf("licence file %s missing", f)

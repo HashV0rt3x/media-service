@@ -39,7 +39,6 @@ type Config struct {
 	GrafanaURL      string        // link target for dashboards
 	Issuer          string        // shown in authenticator apps
 	TokenSecret     string        // key material for login CSRF (derived, not used directly)
-	DesignPreview   bool          // dev only: palette comparison page /admin/_design
 }
 
 // Deps are the admin UI's dependencies.
@@ -156,10 +155,6 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/webhooks/{id}", s.webhookPage)
 			r.Post("/webhooks/deliveries/{id}/resend", s.resendDelivery)
 			r.Get("/audit", s.auditPage)
-			if s.Config.DesignPreview { // dev only; absent (404) otherwise
-				r.Get("/_design", s.designPage)
-				r.Post("/_design/palette", s.setPalette)
-			}
 		})
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) { s.errorPage(w, r, http.StatusNotFound, "err.not_found") })
@@ -228,7 +223,6 @@ type pageData struct {
 	Theme            string // system | light | dark (per user)
 	SidebarCollapsed bool
 	NavItems         []navItem
-	Palette          string // dev design preview only ("" = default palette)
 }
 
 func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
@@ -239,16 +233,10 @@ func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
 			pd.Admin = &sess.Admin
 			pd.Theme = themeOf(pd.Admin)
 			pd.NavItems = navItems
-			if s.Config.DesignPreview {
-				pd.NavItems = append(append([]navItem{}, navItems...), designNav)
-			}
 		}
 	}
 	if c, err := r.Cookie(sidebarCookie); err == nil && c.Value == "1" {
 		pd.SidebarCollapsed = true
-	}
-	if c, err := r.Cookie(paletteCookie); err == nil && s.Config.DesignPreview && validPalette(c.Value) {
-		pd.Palette = c.Value
 	}
 	if m := r.URL.Query().Get("msg"); flashKeys[m] {
 		pd.Msg = m

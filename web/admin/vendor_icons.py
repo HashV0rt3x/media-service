@@ -39,7 +39,6 @@ FLUENT = {  # slug -> Fluent Emoji name
     "login": "Locked with key",
     "empty-search": "Magnifying glass tilted left",
     "all-good": "Check mark button",
-    "design": "Artist palette",
 }
 
 LUCIDE_VERSION = "1.84.0"
