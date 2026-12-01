@@ -12,6 +12,7 @@ import (
 	"media-service/internal/auth"
 	"media-service/internal/config"
 	"media-service/internal/db"
+	"media-service/internal/tracks"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 )
@@ -30,6 +31,8 @@ type Deps struct {
 	Pool     *pgxpool.Pool
 	Sealer   *webhook.Sealer
 	Webhooks *webhook.Publisher
+	// Tracks manages audio and subtitle tracks (optional in tests without track routes).
+	Tracks *tracks.Service
 	// Admin is the /admin UI handler (optional).
 	Admin http.Handler
 }
@@ -48,6 +51,7 @@ type server struct {
 	q        *db.Queries
 	sealer   *webhook.Sealer
 	webhooks *webhook.Publisher
+	tracks   *tracks.Service
 }
 
 func rateOr(v, def float64) float64 {
@@ -80,7 +84,7 @@ func NewRouter(d Deps) (http.Handler, error) {
 	}
 
 	s := &server{cfg: d.Config, log: d.Log, videos: d.Videos, apiKeys: d.APIKeys, signer: d.Signer, links: d.Links,
-		pool: d.Pool, sealer: d.Sealer, webhooks: d.Webhooks,
+		pool: d.Pool, sealer: d.Sealer, webhooks: d.Webhooks, tracks: d.Tracks,
 		authFail: newLimiter(rateOr(d.Config.AuthFailRateRPS, 0.2), burstOr(d.Config.AuthFailRateBurst, 10))}
 	apiLimit := newLimiter(rateOr(d.Config.RateLimitRPS, 20), burstOr(d.Config.RateLimitBurst, 40))
 	playbackLimit := newLimiter(rateOr(d.Config.PlaybackRateRPS, 50), burstOr(d.Config.PlaybackRateBurst, 200))
@@ -111,6 +115,16 @@ func NewRouter(d Deps) (http.Handler, error) {
 			r.Get("/videos", s.listVideos)
 			r.Get("/videos/{id}", s.getVideo)
 			r.Delete("/videos/{id}", s.deleteVideo)
+			if s.tracks != nil {
+				r.Get("/videos/{id}/tracks", s.listTracks)
+				r.Post("/videos/{id}/subtitles", s.addSubtitle)
+				r.Patch("/videos/{id}/subtitles/{sid}", s.patchSubtitle)
+				r.Put("/videos/{id}/subtitles/{sid}/file", s.replaceSubtitle)
+				r.Delete("/videos/{id}/subtitles/{sid}", s.deleteSubtitle)
+				r.Post("/videos/{id}/audio-tracks", s.createAudioTrack)
+				r.Patch("/videos/{id}/audio-tracks/{aid}", s.patchAudioTrack)
+				r.Delete("/videos/{id}/audio-tracks/{aid}", s.deleteAudioTrack)
+			}
 			if s.webhooks != nil {
 				r.Post("/webhooks", s.createWebhook)
 				r.Get("/webhooks", s.listWebhooks)

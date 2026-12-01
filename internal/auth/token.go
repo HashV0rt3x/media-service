@@ -26,7 +26,9 @@ type Claims struct {
 	VideoID  string `json:"vid"`
 	TenantID string `json:"tid"`
 	ViewerID string `json:"vw,omitempty"`
-	Expires  int64  `json:"exp"`
+	// TrackID scopes an upload token to one extra audio track of the video (Phase 13).
+	TrackID string `json:"trk,omitempty"`
+	Expires int64  `json:"exp"`
 }
 
 // ExpiresAt returns the expiry as time.Time.

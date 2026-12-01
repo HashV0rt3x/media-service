@@ -14,6 +14,7 @@ import (
 
 	"media-service/internal/auth"
 	"media-service/internal/logx"
+	"media-service/internal/tracks"
 	"media-service/internal/video"
 )
 
@@ -95,7 +96,7 @@ func (s *server) uploadAuth(next http.Handler) http.Handler {
 				unauthorized(w, r)
 				return
 			}
-			p = auth.Principal{TenantID: c.TenantID, VideoID: c.VideoID}
+			p = auth.Principal{TenantID: c.TenantID, VideoID: c.VideoID, TrackID: c.TrackID}
 		default:
 			unauthorized(w, r)
 			return
@@ -103,12 +104,8 @@ func (s *server) uploadAuth(next http.Handler) http.Handler {
 
 		// Requests on an existing upload: /<id>
 		if id := strings.Trim(r.URL.Path, "/"); id != "" {
-			if !validUUID(id) || (p.VideoID != "" && p.VideoID != id) {
+			if !s.uploadVisible(r, p, id) {
 				writeError(w, r, http.StatusNotFound, "not_found", "upload not found")
-				return
-			}
-			if _, err := s.videos.Get(r.Context(), p.TenantID, id); err != nil {
-				serviceError(w, r, err)
 				return
 			}
 		}
@@ -116,6 +113,33 @@ func (s *server) uploadAuth(next http.Handler) http.Handler {
 		ctx = logx.With(ctx, logx.From(ctx).With("tenant_id", p.TenantID))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// uploadVisible reports whether upload id (a video, or an audio track of a video) belongs to
+// the principal: a track token reaches only its track, a video token only its video, an API
+// key any video or track of its tenant.
+func (s *server) uploadVisible(r *http.Request, p auth.Principal, id string) bool {
+	if !validUUID(id) {
+		return false
+	}
+	switch {
+	case p.TrackID != "":
+		return id == p.TrackID
+	case p.VideoID != "":
+		if id != p.VideoID {
+			return false
+		}
+		_, err := s.videos.Get(r.Context(), p.TenantID, id)
+		return err == nil
+	}
+	if _, err := s.videos.Get(r.Context(), p.TenantID, id); err == nil {
+		return true
+	}
+	if s.q == nil {
+		return false
+	}
+	t, err := s.q.GetAudioTrack(r.Context(), id)
+	return err == nil && t.TenantID == p.TenantID
 }
 
 func tusError(err error) error {
@@ -140,6 +164,9 @@ func (s *server) preUploadCreate(hook tusd.HookEvent) (tusd.HTTPResponse, tusd.F
 	p, ok := auth.PrincipalFrom(ctx)
 	if !ok {
 		return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, tusd.NewError("ERR_UNAUTHORIZED", "unauthorized", http.StatusUnauthorized)
+	}
+	if p.TrackID != "" || isTrackUpload(hook.Upload.MetaData) {
+		return s.preTrackUploadCreate(hook, p)
 	}
 	videoID := hook.Upload.MetaData["video_id"]
 	if p.VideoID != "" {
@@ -166,8 +193,58 @@ func (s *server) preUploadCreate(hook tusd.HookEvent) (tusd.HTTPResponse, tusd.F
 	return tusd.HTTPResponse{}, tusd.FileInfoChanges{ID: videoID, MetaData: meta}, nil
 }
 
+// preTrackUploadCreate starts the upload of an extra audio language; the tus upload ID is the
+// track ID, so the file lands at uploads/<trackID>.
+func (s *server) preTrackUploadCreate(hook tusd.HookEvent, p auth.Principal) (tusd.HTTPResponse, tusd.FileInfoChanges, error) {
+	ctx := hook.Context
+	trackID := hook.Upload.MetaData["track_id"]
+	if p.TrackID != "" {
+		if trackID != "" && trackID != p.TrackID {
+			return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, tusd.NewError("ERR_TOKEN_SCOPE", "upload token is for a different track", http.StatusForbidden)
+		}
+		trackID = p.TrackID
+	}
+	if !validUUID(trackID) || s.tracks == nil {
+		return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, tusd.NewError("ERR_TRACK_ID", "Upload-Metadata must contain a valid track_id", http.StatusBadRequest)
+	}
+	if hook.Upload.SizeIsDeferred || hook.Upload.Size <= 0 {
+		return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, tusd.NewError("ERR_LENGTH_REQUIRED", "Upload-Length is required", http.StatusBadRequest)
+	}
+	t, err := s.tracks.BeginAudioUpload(ctx, p.TenantID, trackID, hook.Upload.Size)
+	if err != nil {
+		logx.From(ctx).Warn("audio upload rejected", "track_id", trackID, "size", hook.Upload.Size, "err", err)
+		var ie *tracks.InputError
+		switch {
+		case errors.Is(err, tracks.ErrNotFound):
+			return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, tusd.NewError("ERR_TRACK_NOT_FOUND", "track not found", http.StatusNotFound)
+		case errors.As(err, &ie):
+			return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, tusd.NewError("ERR_INVALID_ARGUMENT", ie.Error(), http.StatusBadRequest)
+		case errors.Is(err, tracks.ErrUploadState), errors.Is(err, tracks.ErrVideoState):
+			return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, tusd.NewError("ERR_UPLOAD_STARTED", err.Error(), http.StatusConflict)
+		}
+		return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, tusError(err)
+	}
+	if p.VideoID != "" && t.VideoID != p.VideoID {
+		return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, tusd.NewError("ERR_TOKEN_SCOPE", "upload token is for a different video", http.StatusForbidden)
+	}
+	logx.From(ctx).Info("audio upload started", "track_id", trackID, "video_id", t.VideoID, "size", hook.Upload.Size)
+	meta := tusd.MetaData{"track_id": trackID, "video_id": t.VideoID}
+	if fn := sanitizeFilename(hook.Upload.MetaData["filename"]); fn != "" {
+		meta["filename"] = fn
+	}
+	return tusd.HTTPResponse{}, tusd.FileInfoChanges{ID: trackID, MetaData: meta}, nil
+}
+
 func (s *server) preFinishResponse(hook tusd.HookEvent) (tusd.HTTPResponse, error) {
 	ctx := hook.Context
+	if isTrackUpload(hook.Upload.MetaData) && s.tracks != nil {
+		if err := s.tracks.CompleteAudioUpload(ctx, hook.Upload.ID); err != nil {
+			logx.From(ctx).Error("complete audio upload", "track_id", hook.Upload.ID, "err", err)
+			return tusd.HTTPResponse{}, tusd.NewError("ERR_INTERNAL", "internal server error", http.StatusInternalServerError)
+		}
+		logx.From(ctx).Info("audio upload finished", "track_id", hook.Upload.ID, "size", hook.Upload.Size)
+		return tusd.HTTPResponse{}, nil
+	}
 	if _, err := s.videos.CompleteUpload(ctx, hook.Upload.ID, hook.Upload.Size); err != nil {
 		// The bytes are safely stored; the worker's reconciler will retry the transition.
 		logx.From(ctx).Error("complete upload", "video_id", hook.Upload.ID, "err", err)
