@@ -3,6 +3,7 @@ package admin
 import (
 	"io/fs"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,8 +16,10 @@ func TestIconHelpers(t *testing.T) {
 		got  string
 		want []string // substrings; empty = must render nothing
 	}{
-		{"3d small uses 48 + 2x 96", string(icon3d("videos", 24, false)), []string{`videos-48.webp`, `videos-96.webp`, ` 2x"`, `width="24" height="24"`, `alt=""`}},
-		{"3d large uses 96", string(icon3d("dropzone", 80, true)), []string{`dropzone-96.webp`, `width="80"`, `loading="lazy"`}},
+		{"3d 24px: width descriptors so 2x screens pick the 48 px file", string(icon3d("videos", 24, false)),
+			[]string{`src="/admin/static/icons3d/videos-48.webp`, `-48.webp?v=` + adminassets.Version + ` 48w`, `-96.webp?v=` + adminassets.Version + ` 96w"`, `sizes="24px"`, `width="24" height="24"`, `alt=""`}},
+		{"3d 48px lazy", string(icon3d("dropzone", 48, true)), []string{`sizes="48px"`, `width="48"`, `loading="lazy"`}},
+		{"3d above 48px would upscale the 96 px source on 2x screens", string(icon3d("dropzone", 49, false)), nil},
 		{"3d unknown slug", string(icon3d("../../etc/passwd", 24, false)), nil},
 		{"3d bad size", string(icon3d("videos", 0, false)), nil},
 		{"line icon", string(icon("upload")), []string{`<use href="#i-upload">`, `aria-hidden="true"`}},
@@ -41,7 +44,7 @@ func TestIconHelpers(t *testing.T) {
 
 // Every icon a template or the nav uses is vendored (a missing icon would silently render nothing).
 func TestTemplateIconsVendored(t *testing.T) {
-	re3d := regexp.MustCompile(`\{\{i3dl? "([a-z0-9-]+)"`)
+	re3d := regexp.MustCompile(`\{\{i3dl? "([a-z0-9-]+)" ([0-9]+)\}\}`)
 	reLine := regexp.MustCompile(`\{\{icon "([a-z0-9-]+)"`)
 	_ = fs.WalkDir(adminassets.Templates, "templates", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -51,6 +54,9 @@ func TestTemplateIconsVendored(t *testing.T) {
 		for _, m := range re3d.FindAllSubmatch(b, -1) {
 			if !icons3d[string(m[1])] {
 				t.Errorf("%s: 3D icon %q is not vendored", p, m[1])
+			}
+			if px, _ := strconv.Atoi(string(m[2])); px > maxIcon3D {
+				t.Errorf("%s: 3D icon %q at %d px would be upscaled (max %d)", p, m[1], px, maxIcon3D)
 			}
 		}
 		for _, m := range reLine.FindAllSubmatch(b, -1) {
@@ -66,6 +72,13 @@ func TestTemplateIconsVendored(t *testing.T) {
 		}
 		if _, ok := messages["uz"]["nav."+n.Key]; !ok {
 			t.Errorf("nav %s has no label", n.Key)
+		}
+	}
+	for _, p := range palettes {
+		for _, k := range []string{"design." + p + "_name", "design." + p + "_desc"} {
+			if _, ok := messages["en"][k]; !ok {
+				t.Errorf("missing %s", k)
+			}
 		}
 	}
 	for _, f := range []string{"static/icons3d/LICENSE", "static/lucide.LICENSE.txt"} {

@@ -1,7 +1,8 @@
 {{define "content"}}
-<section class="card">
+<section class="card auth-card">
+  {{i3d "failures" 48}}
   <h1>{{t "err.title"}}</h1>
   <p>{{t .Data}}</p>
-  <p><a href="/admin/">{{t "err.back"}}</a></p>
+  <a class="btn" href="/admin/">{{t "err.back"}}</a>
 </section>
 {{end}}

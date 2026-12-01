@@ -1,21 +1,25 @@
 {{define "content"}}
 {{with .Data}}
-<p class="crumbs"><a href="/admin/webhooks">{{t "nav.webhooks"}}</a> / {{.TenantName}}</p>
-<h1 class="mono break">{{.Endpoint.Url}}</h1>
-<p class="muted">{{.TenantName}} · {{join .Endpoint.Events ", "}}</p>
+<p class="crumbs"><a href="/admin/webhooks">{{t "nav.webhooks"}}</a>{{icon "chevron-right"}}<span>{{.TenantName}}</span></p>
+<div class="page-head"><div><h1 class="mono break">{{.Endpoint.Url}}</h1><p class="subtitle">{{.TenantName}} · {{join .Endpoint.Events ", "}}</p></div></div>
 <section class="card">
   <h2>{{t "webhooks.deliveries"}}</h2>
-  <div class="table-wrap"><table class="table">
-    <thead><tr><th>{{t "col.created"}}</th><th>{{t "webhooks.event"}}</th><th>{{t "col.status"}}</th><th class="num">{{t "webhooks.attempts"}}</th><th>{{t "webhooks.last"}}</th><th></th></tr></thead>
+  {{if .Deliveries}}
+  <div class="table-wrap"><table class="table stack">
+    <thead><tr><th>{{t "webhooks.event"}}</th><th>{{t "col.created"}}</th><th>{{t "col.status"}}</th><th class="num">{{t "webhooks.attempts"}}</th><th>{{t "webhooks.last"}}</th><th></th></tr></thead>
     <tbody>{{range .Deliveries}}<tr>
-      <td>{{ts .CreatedAt}}</td><td>{{.EventType}}<div class="mono small muted">{{.EventID}}</div></td>
-      <td><span class="badge badge-{{.Status}}">{{t (print "wh." .Status)}}</span></td>
-      <td class="num">{{.Attempts}}</td>
-      <td class="small">{{if .LastStatusCode}}HTTP {{derefi .LastStatusCode}}{{end}} {{derefs .LastError}}<div class="muted">{{tsp .LastAttemptAt}}</div></td>
-      <td><form method="post" action="/admin/webhooks/deliveries/{{.ID}}/resend" hx-post="/admin/webhooks/deliveries/{{.ID}}/resend" hx-confirm="{{t "webhooks.resend_confirm"}}" class="inline">
-        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-sm" type="submit">{{t "webhooks.resend"}}</button></form></td>
-    </tr>{{else}}<tr><td colspan="6" class="muted">{{t "common.none"}}</td></tr>{{end}}</tbody>
+      <td class="title-cell"><strong>{{.EventType}}</strong><span class="mono">{{.EventID}}</span></td>
+      <td data-label="{{t "col.created"}}" class="nowrap">{{ts .CreatedAt}}</td>
+      <td data-label="{{t "col.status"}}"><span class="badge badge-{{.Status}}">{{t (print "wh." .Status)}}</span></td>
+      <td data-label="{{t "webhooks.attempts"}}" class="num">{{.Attempts}}</td>
+      <td data-label="{{t "webhooks.last"}}" class="small block">{{if .LastStatusCode}}HTTP {{derefi .LastStatusCode}}{{end}} {{derefs .LastError}}<div class="muted">{{tsp .LastAttemptAt}}</div></td>
+      <td class="actions-cell"><form method="post" action="/admin/webhooks/deliveries/{{.ID}}/resend" hx-post="/admin/webhooks/deliveries/{{.ID}}/resend" hx-confirm="{{t "webhooks.resend_confirm"}}" class="inline">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-sm" type="submit">{{icon "refresh-cw"}}<span>{{t "webhooks.resend"}}</span></button></form></td>
+    </tr>{{end}}</tbody>
   </table></div>
+  {{else}}
+  <div class="empty">{{i3dl "webhooks" 48}}<p><strong>{{t "common.none"}}</strong></p></div>
+  {{end}}
 </section>
 {{end}}
 {{end}}

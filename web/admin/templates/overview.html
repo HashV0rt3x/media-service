@@ -74,7 +74,7 @@
     </tbody>
   </table></div>
   {{else}}
-  <div class="empty">{{i3dl "all-good" 64}}<p>{{t "ov.no_failures"}}</p></div>
+  <div class="empty">{{i3dl "all-good" 48}}<p>{{t "ov.no_failures"}}</p></div>
   {{end}}
 </section>
 
@@ -82,9 +82,9 @@
 <section class="card">
   <h2>{{t "ov.dashboards"}}</h2>
   <div class="link-tiles">
-    <a href="{{.GrafanaURL}}/d/media-service-pilot" rel="noopener noreferrer" target="_blank">{{i3dl "overview" 28}}<span>{{t "ov.grafana_pilot"}}</span>{{icon "external-link"}}</a>
-    <a href="{{.GrafanaURL}}/alerting/list" rel="noopener noreferrer" target="_blank">{{i3dl "failures" 28}}<span>{{t "ov.grafana_alerts"}}</span>{{icon "external-link"}}</a>
-    <a href="{{.GrafanaURL}}/explore" rel="noopener noreferrer" target="_blank">{{i3dl "audit" 28}}<span>{{t "ov.grafana_logs"}}</span>{{icon "external-link"}}</a>
+    <a href="{{.GrafanaURL}}/d/media-service-pilot" rel="noopener noreferrer" target="_blank">{{i3dl "overview" 24}}<span>{{t "ov.grafana_pilot"}}</span>{{icon "external-link"}}</a>
+    <a href="{{.GrafanaURL}}/alerting/list" rel="noopener noreferrer" target="_blank">{{i3dl "failures" 24}}<span>{{t "ov.grafana_alerts"}}</span>{{icon "external-link"}}</a>
+    <a href="{{.GrafanaURL}}/explore" rel="noopener noreferrer" target="_blank">{{i3dl "audit" 24}}<span>{{t "ov.grafana_logs"}}</span>{{icon "external-link"}}</a>
   </div>
 </section>
 {{end}}
