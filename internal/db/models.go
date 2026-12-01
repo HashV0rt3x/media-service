@@ -136,6 +136,27 @@ type Folder struct {
 	PrivacyDomains []string
 }
 
+type ImportItem struct {
+	TenantID  string
+	Source    string
+	Kind      string
+	SourceID  string
+	TargetID  *string
+	Status    string
+	Detail    string
+	UpdatedAt time.Time
+}
+
+type ImportRun struct {
+	ID         string
+	TenantID   string
+	Source     string
+	DryRun     bool
+	StartedAt  time.Time
+	FinishedAt *time.Time
+	Report     json.RawMessage
+}
+
 type Poster struct {
 	ID            string
 	TenantID      string

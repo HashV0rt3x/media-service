@@ -110,6 +110,7 @@ const (
 // CreateParams describe a new video. FolderID must belong to TenantID (the database enforces
 // it with a composite foreign key).
 type CreateParams struct {
+	ID          *string // optional: keep an existing id (importer); nil = new random id
 	TenantID    string
 	FolderID    *string
 	Title       string
@@ -165,7 +166,7 @@ func (s *Service) CreateIn(ctx context.Context, p CreateParams) (db.Video, []str
 			}
 		}
 		var err error
-		v, err = q.CreateVideo(ctx, db.CreateVideoParams{TenantID: tenantID, Title: title, UploadSizeBytes: sizeBytes, FolderID: p.FolderID})
+		v, err = q.CreateVideo(ctx, db.CreateVideoParams{ID: p.ID, TenantID: tenantID, Title: title, UploadSizeBytes: sizeBytes, FolderID: p.FolderID})
 		if err != nil {
 			return fmt.Errorf("create video: %w", err)
 		}

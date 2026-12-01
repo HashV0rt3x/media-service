@@ -77,8 +77,8 @@ WHERE tenant_id = @tenant_id AND folder_id IS NOT DISTINCT FROM sqlc.narg(folder
 
 -- name: CreateFolderOfKind :one
 -- Phase 14: projects (D1) are root folders with kind = 'project' and privacy settings.
-INSERT INTO folders (tenant_id, parent_id, name, kind, privacy_type, privacy_domains)
-VALUES (@tenant_id, sqlc.narg(parent_id), @name, @kind, @privacy_type, @privacy_domains)
+INSERT INTO folders (id, tenant_id, parent_id, name, kind, privacy_type, privacy_domains)
+VALUES (COALESCE(sqlc.narg(id)::uuid, gen_random_uuid()), @tenant_id, sqlc.narg(parent_id), @name, @kind, @privacy_type, @privacy_domains)
 RETURNING *;
 
 -- name: SetProjectPrivacy :one

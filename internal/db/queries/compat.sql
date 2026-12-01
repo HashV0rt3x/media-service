@@ -195,3 +195,26 @@ DELETE FROM audio_tracks WHERE video_id = @video_id AND source = 'stream' RETURN
 -- name: DropStaleReplacement :exec
 -- A replacement whose upload never arrived (24 h) no longer blocks a new one.
 DELETE FROM video_replacements WHERE video_id = @video_id AND status = 'uploading' AND updated_at < now() - interval '24 hours';
+
+-- name: CreateImportRun :one
+INSERT INTO import_runs (tenant_id, source, dry_run) VALUES (@tenant_id, @source, @dry_run) RETURNING *;
+
+-- name: FinishImportRun :exec
+UPDATE import_runs SET finished_at = now(), report = @report WHERE id = @id;
+
+-- name: GetImportItem :one
+SELECT * FROM import_items WHERE tenant_id = @tenant_id AND source = @source AND kind = @kind AND source_id = @source_id;
+
+-- name: SetImportItem :exec
+INSERT INTO import_items (tenant_id, source, kind, source_id, target_id, status, detail)
+VALUES (@tenant_id, @source, @kind, @source_id, sqlc.narg(target_id), @status, @detail)
+ON CONFLICT (tenant_id, source, kind, source_id) DO UPDATE
+SET target_id = EXCLUDED.target_id, status = EXCLUDED.status, detail = EXCLUDED.detail, updated_at = now();
+
+-- name: CreateImportedPoster :one
+INSERT INTO posters (id, tenant_id, video_id, source, status, active, storage_key)
+VALUES (@id, @tenant_id, @video_id, 'import', 'done', @active, @storage_key)
+RETURNING *;
+
+-- name: FolderOwner :one
+SELECT tenant_id, kind FROM folders WHERE id = @id;

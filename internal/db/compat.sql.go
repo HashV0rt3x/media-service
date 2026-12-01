@@ -526,6 +526,71 @@ func (q *Queries) CreateCompatUpload(ctx context.Context, arg CreateCompatUpload
 	return i, err
 }
 
+const createImportRun = `-- name: CreateImportRun :one
+INSERT INTO import_runs (tenant_id, source, dry_run) VALUES ($1, $2, $3) RETURNING id, tenant_id, source, dry_run, started_at, finished_at, report
+`
+
+type CreateImportRunParams struct {
+	TenantID string
+	Source   string
+	DryRun   bool
+}
+
+func (q *Queries) CreateImportRun(ctx context.Context, arg CreateImportRunParams) (ImportRun, error) {
+	row := q.db.QueryRow(ctx, createImportRun, arg.TenantID, arg.Source, arg.DryRun)
+	var i ImportRun
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Source,
+		&i.DryRun,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.Report,
+	)
+	return i, err
+}
+
+const createImportedPoster = `-- name: CreateImportedPoster :one
+INSERT INTO posters (id, tenant_id, video_id, source, status, active, storage_key)
+VALUES ($1, $2, $3, 'import', 'done', $4, $5)
+RETURNING id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at, source_url
+`
+
+type CreateImportedPosterParams struct {
+	ID         string
+	TenantID   string
+	VideoID    string
+	Active     bool
+	StorageKey *string
+}
+
+func (q *Queries) CreateImportedPoster(ctx context.Context, arg CreateImportedPosterParams) (Poster, error) {
+	row := q.db.QueryRow(ctx, createImportedPoster,
+		arg.ID,
+		arg.TenantID,
+		arg.VideoID,
+		arg.Active,
+		arg.StorageKey,
+	)
+	var i Poster
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.VideoID,
+		&i.Source,
+		&i.FromTime,
+		&i.Status,
+		&i.Active,
+		&i.StorageKey,
+		&i.FailureReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SourceUrl,
+	)
+	return i, err
+}
+
 const createPoster = `-- name: CreatePoster :one
 INSERT INTO posters (tenant_id, video_id, source, from_time) VALUES ($1, $2, $3, $4)
 RETURNING id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at, source_url
@@ -691,6 +756,20 @@ func (q *Queries) FailPoster(ctx context.Context, arg FailPosterParams) error {
 	return err
 }
 
+const finishImportRun = `-- name: FinishImportRun :exec
+UPDATE import_runs SET finished_at = now(), report = $1 WHERE id = $2
+`
+
+type FinishImportRunParams struct {
+	Report json.RawMessage
+	ID     string
+}
+
+func (q *Queries) FinishImportRun(ctx context.Context, arg FinishImportRunParams) error {
+	_, err := q.db.Exec(ctx, finishImportRun, arg.Report, arg.ID)
+	return err
+}
+
 const finishPoster = `-- name: FinishPoster :exec
 UPDATE posters SET status = 'done', storage_key = $1, failure_reason = NULL, updated_at = now()
 WHERE id = $2
@@ -704,6 +783,22 @@ type FinishPosterParams struct {
 func (q *Queries) FinishPoster(ctx context.Context, arg FinishPosterParams) error {
 	_, err := q.db.Exec(ctx, finishPoster, arg.StorageKey, arg.ID)
 	return err
+}
+
+const folderOwner = `-- name: FolderOwner :one
+SELECT tenant_id, kind FROM folders WHERE id = $1
+`
+
+type FolderOwnerRow struct {
+	TenantID string
+	Kind     string
+}
+
+func (q *Queries) FolderOwner(ctx context.Context, id string) (FolderOwnerRow, error) {
+	row := q.db.QueryRow(ctx, folderOwner, id)
+	var i FolderOwnerRow
+	err := row.Scan(&i.TenantID, &i.Kind)
+	return i, err
 }
 
 const getCompatToken = `-- name: GetCompatToken :one
@@ -781,6 +876,38 @@ func (q *Queries) GetCompatUpload(ctx context.Context, id string) (CompatUpload,
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.CompletedAt,
+	)
+	return i, err
+}
+
+const getImportItem = `-- name: GetImportItem :one
+SELECT tenant_id, source, kind, source_id, target_id, status, detail, updated_at FROM import_items WHERE tenant_id = $1 AND source = $2 AND kind = $3 AND source_id = $4
+`
+
+type GetImportItemParams struct {
+	TenantID string
+	Source   string
+	Kind     string
+	SourceID string
+}
+
+func (q *Queries) GetImportItem(ctx context.Context, arg GetImportItemParams) (ImportItem, error) {
+	row := q.db.QueryRow(ctx, getImportItem,
+		arg.TenantID,
+		arg.Source,
+		arg.Kind,
+		arg.SourceID,
+	)
+	var i ImportItem
+	err := row.Scan(
+		&i.TenantID,
+		&i.Source,
+		&i.Kind,
+		&i.SourceID,
+		&i.TargetID,
+		&i.Status,
+		&i.Detail,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -1185,6 +1312,36 @@ func (q *Queries) RevokeCompatToken(ctx context.Context, id string) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setImportItem = `-- name: SetImportItem :exec
+INSERT INTO import_items (tenant_id, source, kind, source_id, target_id, status, detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (tenant_id, source, kind, source_id) DO UPDATE
+SET target_id = EXCLUDED.target_id, status = EXCLUDED.status, detail = EXCLUDED.detail, updated_at = now()
+`
+
+type SetImportItemParams struct {
+	TenantID string
+	Source   string
+	Kind     string
+	SourceID string
+	TargetID *string
+	Status   string
+	Detail   string
+}
+
+func (q *Queries) SetImportItem(ctx context.Context, arg SetImportItemParams) error {
+	_, err := q.db.Exec(ctx, setImportItem,
+		arg.TenantID,
+		arg.Source,
+		arg.Kind,
+		arg.SourceID,
+		arg.TargetID,
+		arg.Status,
+		arg.Detail,
+	)
+	return err
 }
 
 const setPrivacyDomainCreatedBy = `-- name: SetPrivacyDomainCreatedBy :exec

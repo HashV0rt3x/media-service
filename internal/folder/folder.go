@@ -103,6 +103,7 @@ func (s *Service) Depth(ctx context.Context, id *string) (int, error) {
 
 // CreateParams describes a new folder or project.
 type CreateParams struct {
+	ID       *string // optional: keep an existing id (importer); nil = new random id
 	TenantID string
 	ParentID *string // must belong to TenantID
 	Name     string
@@ -145,7 +146,7 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (db.Folder, error)
 		return db.Folder{}, ErrDepth
 	}
 	f, err := s.q.CreateFolderOfKind(ctx, db.CreateFolderOfKindParams{
-		TenantID: p.TenantID, ParentID: p.ParentID, Name: name, Kind: kind, PrivacyType: privacy, PrivacyDomains: domains,
+		ID: p.ID, TenantID: p.TenantID, ParentID: p.ParentID, Name: name, Kind: kind, PrivacyType: privacy, PrivacyDomains: domains,
 	})
 	if IsUnique(err) {
 		return db.Folder{}, ErrExists
