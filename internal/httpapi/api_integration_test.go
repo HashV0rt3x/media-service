@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -322,5 +323,35 @@ func TestUploadLimitsAndTokenScope(t *testing.T) {
 	}
 	if resp, _ := e.call(t, http.MethodGet, "/v1/videos/not-a-uuid", key, nil); resp.StatusCode != 404 {
 		t.Fatalf("bad id: %d", resp.StatusCode)
+	}
+}
+
+// The tus Location follows the origin the client used (several origins can serve one
+// deployment, e.g. http and https listeners); forwarded headers count only when the proxy is
+// trusted (TRUST_PROXY_HEADERS, off here).
+func TestUploadLocationFollowsRequestOrigin(t *testing.T) {
+	e := newEnv(t)
+	_, key := e.tenantWithKey(t, 1<<30)
+	resp, body := e.call(t, http.MethodPost, "/v1/videos", key, map[string]any{"title": "x", "size_bytes": 10})
+	if resp.StatusCode != 201 {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	var cr createResp
+	_ = json.Unmarshal(body, &cr)
+	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/v1/uploads/", nil)
+	req.Host = "media.example:8443"
+	req.Header.Set("Tus-Resumable", "1.0.0")
+	req.Header.Set("Upload-Length", "10")
+	req.Header.Set("Upload-Metadata", "video_id "+base64.StdEncoding.EncodeToString([]byte(cr.Video.ID)))
+	req.Header.Set("Authorization", "Bearer "+cr.Upload.Token)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("X-Forwarded-Host", "evil.example")
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Body.Close()
+	if want := "http://media.example:8443/v1/uploads/" + cr.Video.ID; r.StatusCode != http.StatusCreated || r.Header.Get("Location") != want {
+		t.Fatalf("Location = %q (%d), want %q", r.Header.Get("Location"), r.StatusCode, want)
 	}
 }
