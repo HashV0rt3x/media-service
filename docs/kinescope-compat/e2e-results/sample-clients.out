@@ -1,0 +1,29 @@
+== curl walkthrough
+• listed 1 projects
+• created project 5ff12f26-3514-4d6b-a0ba-693286343720
+• created folder 76c65e22-1afe-41ef-8c2a-721afcabcf58
+• uploaded 76838eba-52d6-4925-95d4-f1b40f0145cc in one request
+• uploaded 90b6c112-3433-437e-a467-dade61d10be0 with tus in two chunks
+• video 76838eba-52d6-4925-95d4-f1b40f0145cc is done (4 s); embed_link http://127.0.0.4:18080/embed/76838eba-52d6-4925-95d4-f1b40f0145cc
+• updated a title and listed 2 done videos
+• moved 90b6c112-3433-437e-a467-dade61d10be0 into the folder
+• added and renamed subtitle 4ee9b2d0-4922-4ce5-8890-952adc9ea973
+• made frame poster 255448d9-1d89-4efc-891b-4de13fd8954b active
+• created and deleted a webhook
+OK
+• cleaned up
+== Go sample client
+• listed 1 projects
+• created project 71c2244c-2fac-48a5-ad9b-f9fb43ebd995
+• created folder 83fb2a38-b9d5-48c0-9ed9-ff10d7786400
+• uploaded f8af94c4-ca62-4eda-b512-e6897e568203 in one request (status pre-processing)
+• uploaded 6029830d-262d-4199-a7ad-01d3a512568b with tus in two chunks
+• video f8af94c4-ca62-4eda-b512-e6897e568203 is done (4.0 s), play_link http://127.0.0.4:18080/f8af94c4-ca62-4eda-b512-e6897e568203
+• listed 2 done videos of the project
+• moved 6029830d-262d-4199-a7ad-01d3a512568b into the folder
+• added and renamed a subtitle
+• made a frame poster active
+• created and deleted a webhook
+• cleaned up
+OK: 12 steps; embed_link http://127.0.0.4:18080/embed/f8af94c4-ca62-4eda-b512-e6897e568203
+curl=0 go=0
