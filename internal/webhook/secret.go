@@ -106,3 +106,18 @@ func Verify(secret, signature, timestamp string, body []byte, now time.Time, tol
 	}
 	return nil
 }
+
+// basicAuthAAD binds a sealed Basic-auth password to its tenant and purpose, so it can never be
+// swapped with a signing secret (sealed with the bare tenant id) or another tenant's value.
+func basicAuthAAD(tenantID string) string { return "webhook-basic-auth:" + tenantID }
+
+// SealBasicPassword encrypts the HTTP Basic password of a Kinescope-format webhook (Phase 14).
+// We must send it on every delivery, so it is encrypted (not hashed) and never stored in clear.
+func (s *Sealer) SealBasicPassword(password, tenantID string) ([]byte, error) {
+	return s.Seal(password, basicAuthAAD(tenantID))
+}
+
+// OpenBasicPassword decrypts a value sealed by SealBasicPassword.
+func (s *Sealer) OpenBasicPassword(sealed []byte, tenantID string) (string, error) {
+	return s.Open(sealed, basicAuthAAD(tenantID))
+}
