@@ -1,0 +1,9 @@
+# gitleaks: the default rules plus reviewed false positives (matched by content, so the
+# allowlist survives history rewrites; fingerprints in .gitleaksignore embed commit hashes).
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Deliberately fake, well-formed API key in a test that checks unknown keys are rejected"
+regexTarget = "line"
+regexes = ['''"msk_0123456789ab_" \+ strings\.Repeat\("A", 43\)''']

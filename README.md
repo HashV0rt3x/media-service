@@ -40,6 +40,29 @@ drag-and-drop it in the admin UI.
 (starts Postgres), `make lint`, `make e2e` (browsers), `make loadtest` (k6), `make security`
 (govulncheck + Trivy), `make migrate`, `make sqlc`, `make image`.
 
+## CI and images
+
+`.github/workflows/ci.yml` runs on pushes to `main`, `v*` tags, pull requests and manual runs:
+
+1. **test** — `go vet`, `go test -race` against Postgres, golangci-lint, govulncheck;
+   **gitleaks** scans the full history (reviewed false positives: `.gitleaks.toml`).
+2. **build** — every image that `docker-compose.yml` builds (discovered at run time: today
+   `api`, `worker`, `nginx`, `postgres`, `loki`), for `linux/amd64` and `linux/arm64`. Each image
+   must pass Trivy (no *fixable* HIGH/CRITICAL vulnerabilities — unfixed ones cannot be removed
+   by a rebuild and are tracked through base-image updates) and `.github/scripts/image-secret-check.sh`
+   (no `.env`, dumps, private keys or backup folders in the image).
+3. **push** — only on `main`, `v*` tags and manual runs: the scanned bytes are pushed by digest
+   and joined into a multi-arch image `ghcr.io/hashv0rt3x/media-service/<image>`, with build
+   provenance and SBOM attestations. Pull requests build and scan but never push and never get
+   write permissions.
+4. **summary** — one table of all job results.
+
+Tags: `sha-<short>`, the branch name, `X.Y.Z` and `X.Y` for `vX.Y.Z` tags, `latest` on `main` only.
+arm64 builds use QEMU unless the repository variable `ARM64_RUNNER` names a native runner
+(`ubuntu-24.04-arm` is free for public repositories). Actions are pinned to commit SHAs and
+kept current by Dependabot (`.github/dependabot.yml`, also Go modules). Deploying the images:
+`docs/deploy.md`.
+
 ## Documentation
 
 - `docs/ARCHITECTURE.md` — architecture and rules · `docs/ROADMAP.md` — phases

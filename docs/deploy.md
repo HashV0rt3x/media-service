@@ -31,15 +31,29 @@ available while building) — see "Needs Jaloliddin" in `docs/PROGRESS.md`.
 
 ## 1. Images (multi-arch)
 
-CI (`.github/workflows/ci.yml`) builds `linux/amd64,linux/arm64` images on every push to main.
-The stack also needs the thin postgres and nginx images:
+CI (`.github/workflows/ci.yml`, see the README section "CI and images") builds every image of
+`docker-compose.yml` for `linux/amd64` and `linux/arm64`, scans it and pushes it to GitHub
+Container Registry on pushes to `main`, on `v*` tags and on manual runs:
+
+| image | used by |
+|---|---|
+| `ghcr.io/hashv0rt3x/media-service/api` | api, migrate (also `mediactl`) |
+| `ghcr.io/hashv0rt3x/media-service/worker` | worker |
+| `ghcr.io/hashv0rt3x/media-service/nginx` | nginx (config template baked in) |
+| `ghcr.io/hashv0rt3x/media-service/postgres` | postgres, pg-backup |
+| `ghcr.io/hashv0rt3x/media-service/loki` | monitoring profile (not in the stack) |
+
+Tags: `sha-<short commit>` (every push), the branch name (`main`), `1.2.0` and `1.2` for a `v1.2.0`
+tag, and `latest` for `main` only. Deploy an immutable tag — a release or `sha-…` — not `latest`.
+Every image has a build provenance and an SBOM attestation; verify before deploying:
 
 ```sh
-docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile --target api    -t $REGISTRY/media-service-api:$TAG    --push .
-docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile --target worker -t $REGISTRY/media-service-worker:$TAG --push .
-docker buildx build --platform linux/amd64,linux/arm64 -t $REGISTRY/media-service-nginx:$TAG    --push deploy/nginx
-docker buildx build --platform linux/amd64,linux/arm64 -t $REGISTRY/media-service-postgres:$TAG --push deploy/postgres
+gh attestation verify oci://ghcr.io/hashv0rt3x/media-service/api:1.2.0 --repo HashV0rt3x/media-service
 ```
+
+If the packages are private, the Swarm nodes need a read-only login
+(`docker login ghcr.io` with a token that has `read:packages`) and `docker stack deploy
+--with-registry-auth`.
 
 ## 2. Node preparation
 
@@ -70,8 +84,9 @@ Store copies of all of them in the password manager: backups are useless without
 ## 4. Deploy
 
 ```sh
-export REGISTRY=ghcr.io/<org> TAG=<git sha> PUBLIC_BASE_URL=https://media.<domain>
-docker stack deploy -c deploy/stack.yml media
+export IMAGE_TAG=1.2.0 PUBLIC_BASE_URL=https://media.<domain>   # or IMAGE_TAG=sha-<short commit>
+# export IMAGE_PREFIX=ghcr.io/<owner>/<repo>   # only for a fork; default ghcr.io/hashv0rt3x/media-service
+docker stack deploy --with-registry-auth -c deploy/stack.yml media
 docker service logs -f media_migrate        # "app: …" / "nothing to do", then it exits
 curl -fsS http://<media-node>:8080/readyz
 ```
