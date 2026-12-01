@@ -7,7 +7,7 @@
 
 - **Current phase:** 14 — Kinescope-compatible API (VOD core) + importer (branch
   `feat/kinescope-compat`, from `main`, which already holds Phase 13; the `feat/multilang` branch
-  no longer exists). Plan approved 2026-12-01; Part 1 done; next Part 2 — data and auth (see "Phase 14" at the end).
+  no longer exists). Plan approved 2026-12-01; Parts 1–2 done; next Part 3 — API host (see "Phase 14" at the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -29,7 +29,7 @@
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
-| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Part 1 done; next Part 2) |
+| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–2 done; next Part 3) |
 
 ## Environment (Phase 0)
 
@@ -1315,4 +1315,56 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
 - `github.com/getkin/kin-openapi v0.153.0` (released 2026-11-07), marked test-only in go.mod;
   `TestNotLinkedIntoCommands` fails if any `cmd/...` binary depends on it or on `contracttest`.
 - `make test` ok, `make lint` 0 issues, govulncheck: no vulnerabilities.
+
+### Evidence — Part 2: data and auth (2026-12-01)
+- Migration `00009_kinescope_compat.sql` (additive; Down removes exactly what Up adds):
+  tenant switches `compat_strict_done` / `compat_stable_hls_link` (default off); `folders.kind`
+  (`project` only at the root, privacy only on projects, both CHECKed); video `description`,
+  `subtitle`, `tags`, `version`, `privacy_type` (NULL = inherit), `privacy_domains`;
+  `subtitle_tracks.position`; `posters` (tenant-scoped composite FK, one active per video by partial
+  unique index, active ⇒ done; backfilled from `has_poster`, and the worker's poster is recorded
+  through `video.Service.SetPoster` in the same transaction); `compat_tokens` (SHA-256 only,
+  32-byte CHECK, unique hash, scopes ⊂ read/write/delete); `video_public_ids` (every video id —
+  registered by an AFTER INSERT trigger — and every alias share **one primary key**, so an alias
+  can never equal another video's id or alias in any tenant, and a new video can never take an
+  aliased id; soft-deleted videos keep theirs; alias must point at a video of its own tenant);
+  `privacy_domains` (stable ids for the tenant's allowed domains, kept in step by a trigger on
+  `tenants.allowed_domains`: new → row, removed → archived, re-added → same row un-archived; the
+  embed CSP still reads `allowed_domains`, so existing code is unchanged); webhook `format`,
+  `name`, `basic_login`, `basic_password_enc` (Basic auth only on `compat` endpoints, CHECKed).
+- Basic-auth passwords: `Sealer.SealBasicPassword` — AES-256-GCM with WEBHOOK_ENCRYPTION_KEY and
+  associated data `webhook-basic-auth:<tenant>` (cannot be opened as a signing secret or for
+  another tenant). Never returned after creation (enforced in Part 3 handlers).
+- Compat tokens (`internal/auth/compattoken.go`): random v4 UUID, shown once, SHA-256 stored,
+  lookup by hash + constant-time compare (dummy compare on miss), revoked → 401, scopes, tenant
+  from the token only, `last_used_at` (throttled to once a minute). Issued/revoked with
+  `mediactl compat-token create|list|revoke` and on the admin API keys page ("Compatibility API
+  tokens" — no third-party name in the UI); `mediactl tenant set-compat` and a tenant-page form
+  for the two switches. Every create/revoke/switch change is in the audit log (panel: the admin;
+  CLI: `mediactl (cli: <os user>)`). Plan change: a separate `compat-token` command instead of
+  `apikey create --compat` (clearer; no new decision).
+- Tests: `internal/db/compat_integration_test.go` (alias collisions: same alias in another tenant,
+  same tenant/other video, alias = another tenant's video id, alias = own-tenant video id, new
+  video with an aliased id, malformed alias, cross-tenant alias FK, soft-deleted ids stay
+  reserved; privacy-domain sync incl. case-insensitive re-add keeping the id; posters one-active,
+  active⇒done, cross-tenant FK, idempotent auto poster; nested project and privacy-on-folder
+  rejected; token hash/scopes CHECKs and uniqueness; Basic auth only on compat webhooks);
+  `internal/auth/compattoken_test.go`; `TestSealBasicPassword`; admin role matrix + IDOR extended
+  (`POST /admin/apikeys/compat`, `/apikeys/compat/{id}/revoke`, `/tenants/{id}/compat`; a tenant
+  admin cannot create a token in another tenant or touch B's token/settings); admin lifecycle test
+  (token shown once, works with its scopes, only the hash in the table, revoked → rejected, both
+  actions audited with the tenant).
+- **Up → down → up on a copy of the dev database** (`pg_dump | pg_restore` into
+  `media_migcopy`: 3 tenants, 483 videos of which 116 live / 115 ready, 489 renditions, 89 audio
+  and 24 subtitle tracks, 51 folders, 449 webhook deliveries, 800 audit rows). For each stage a
+  local API (main binary at v8, branch binary at v9) served a playback fingerprint of every live
+  video: native `GET /v1/videos/{id}`, `/tracks`, `POST /playback-token`, the embed page (status,
+  CSP, body with tokens scrubbed) and the signed master + first variant playlist **through the
+  running dev nginx**. Results: v8 → up → down → up all **115/115 played**; fingerprints A = B = C = D;
+  row counts of all 19 existing tables unchanged at every stage; schema after down identical to
+  before (pg_dump `-s`, ignoring its random `\restrict` line); after up: 459 posters = 459 videos
+  with `has_poster`, 483 public ids = 483 videos, 7 privacy domains = 7 allowed domains. The copy
+  database was dropped afterwards; the real dev database was not touched.
+- `make test-integration` equivalent (`go test -race -p 1 ./...` with Postgres): all packages ok;
+  `make lint` 0 issues; govulncheck: no vulnerabilities.
 
