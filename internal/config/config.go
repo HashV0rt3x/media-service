@@ -85,6 +85,21 @@ type Config struct {
 	WebhookTimeout       time.Duration
 	WebhookMaxAttempts   int
 	WebhookRetryBase     time.Duration
+
+	// Kinescope-compatible API (Phase 14, docs/kinescope-compat). Each is a host name (optionally
+	// with :port) the API answers on; empty disables that part. URLs use PUBLIC_BASE_URL's scheme.
+	CompatAPIHost          string
+	CompatUploaderHost     string
+	CompatPlayerHost       string
+	CompatPlayerScriptHost string // defaults to CompatPlayerHost
+}
+
+// CompatURL returns scheme://host for a compat host ("" when host is empty).
+func (c *Config) CompatURL(host string) string {
+	if host == "" || c.PublicBaseURL == nil {
+		return ""
+	}
+	return c.PublicBaseURL.Scheme + "://" + host
 }
 
 // Load reads the environment and validates the settings required for role.
@@ -152,6 +167,19 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 		WebhookTimeout:         e.duration("WEBHOOK_TIMEOUT", 10*time.Second),
 		WebhookMaxAttempts:     e.integer("WEBHOOK_MAX_ATTEMPTS", 15),
 		WebhookRetryBase:       e.duration("WEBHOOK_RETRY_BASE", 30*time.Second),
+	}
+	c.CompatAPIHost = strings.ToLower(e.str("COMPAT_API_HOST", ""))
+	c.CompatUploaderHost = strings.ToLower(e.str("COMPAT_UPLOADER_HOST", ""))
+	c.CompatPlayerHost = strings.ToLower(e.str("COMPAT_PLAYER_HOST", ""))
+	c.CompatPlayerScriptHost = strings.ToLower(e.str("COMPAT_PLAYER_SCRIPT_HOST", c.CompatPlayerHost))
+	for name, h := range map[string]string{"COMPAT_API_HOST": c.CompatAPIHost, "COMPAT_UPLOADER_HOST": c.CompatUploaderHost,
+		"COMPAT_PLAYER_HOST": c.CompatPlayerHost, "COMPAT_PLAYER_SCRIPT_HOST": c.CompatPlayerScriptHost} {
+		if h != "" && !validHostPort(h) {
+			e.errs = append(e.errs, fmt.Errorf("%s: want a host name with an optional :port, got %q", name, h))
+		}
+	}
+	if c.CompatAPIHost != "" && c.CompatPlayerHost == "" {
+		e.errs = append(e.errs, errors.New("COMPAT_PLAYER_HOST is required with COMPAT_API_HOST (play and embed links)"))
 	}
 	if raw := e.str("PUBLIC_BASE_URL", "http://localhost:8080"); raw != "" {
 		u, err := url.Parse(strings.TrimRight(raw, "/"))
@@ -325,4 +353,28 @@ func (e *envReader) duration(key string, def time.Duration) time.Duration {
 		return def
 	}
 	return d
+}
+
+// validHostPort accepts "name", "name:port" (DNS-like names, no scheme or path).
+func validHostPort(h string) bool {
+	host, port, hasPort := strings.Cut(h, ":")
+	if hasPort {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return false
+		}
+	}
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }

@@ -49,3 +49,95 @@ SELECT v.tenant_id, v.id, 'auto', 'done', NOT EXISTS (SELECT 1 FROM posters p WH
 FROM videos v
 WHERE v.id = @video_id
   AND NOT EXISTS (SELECT 1 FROM posters p WHERE p.video_id = v.id AND p.source = 'auto');
+
+-- name: CreatePoster :one
+INSERT INTO posters (tenant_id, video_id, source, from_time) VALUES (@tenant_id, @video_id, @source, @from_time)
+RETURNING *;
+
+-- name: GetPoster :one
+SELECT * FROM posters WHERE id = @id;
+
+-- name: GetVideoPoster :one
+SELECT * FROM posters WHERE id = @id AND video_id = @video_id;
+
+-- name: ListVideoPosters :many
+SELECT *, count(*) OVER ()::bigint AS total FROM posters WHERE video_id = @video_id
+ORDER BY CASE WHEN @oldest_first::bool THEN created_at END ASC,
+         CASE WHEN NOT @oldest_first::bool THEN created_at END DESC, id
+LIMIT @lim OFFSET @off;
+
+-- name: FinishPoster :exec
+UPDATE posters SET status = 'done', storage_key = @storage_key, failure_reason = NULL, updated_at = now()
+WHERE id = @id;
+
+-- name: FailPoster :exec
+UPDATE posters SET status = 'error', failure_reason = @failure_reason, updated_at = now() WHERE id = @id;
+
+-- name: ClearActivePoster :exec
+UPDATE posters SET active = false, updated_at = now() WHERE video_id = @video_id AND active;
+
+-- name: ActivatePoster :one
+UPDATE posters SET active = true, updated_at = now() WHERE id = @id AND status = 'done' RETURNING *;
+
+-- name: DeletePoster :execrows
+DELETE FROM posters WHERE id = @id AND video_id = @video_id;
+
+
+-- name: CompatTenantFolders :many
+-- The tenant's whole folder forest (small); projects and subtrees are computed in Go.
+SELECT * FROM folders WHERE tenant_id = @tenant_id ORDER BY created_at, id;
+
+-- name: CompatFolderStats :many
+SELECT folder_id, count(*)::bigint AS items,
+       COALESCE(sum(COALESCE(source_size_bytes, upload_size_bytes, 0)), 0)::bigint AS size
+FROM videos WHERE tenant_id = @tenant_id AND deleted_at IS NULL
+GROUP BY folder_id;
+
+-- name: CompatVideosByIDs :many
+SELECT * FROM videos WHERE tenant_id = @tenant_id AND id = ANY(@ids::uuid[]) AND deleted_at IS NULL;
+
+-- name: CompatRenditionsByVideos :many
+SELECT * FROM renditions WHERE video_id = ANY(@ids::uuid[]) ORDER BY video_id, height, name;
+
+-- name: CompatActivePostersByVideos :many
+SELECT * FROM posters WHERE video_id = ANY(@ids::uuid[]) AND active;
+
+-- name: CompatSubtitlesByVideos :many
+SELECT * FROM subtitle_tracks WHERE video_id = ANY(@ids::uuid[]) ORDER BY video_id, position, created_at, id;
+
+-- name: CompatAudioByVideos :many
+SELECT * FROM audio_tracks WHERE video_id = ANY(@ids::uuid[])
+ORDER BY video_id, (source = 'upload'), stream_index, position, created_at, id;
+
+-- name: CompatAliasesByVideos :many
+SELECT * FROM video_public_ids WHERE video_id = ANY(@ids::uuid[]) AND kind = 'alias' ORDER BY created_at, public_id;
+
+-- name: CompatInheritPrivacyInFolders :execrows
+-- Project "apply_to_videos": every video of the project inherits the project's privacy again.
+UPDATE videos SET privacy_type = NULL, privacy_domains = '{}', updated_at = now()
+WHERE tenant_id = @tenant_id AND folder_id = ANY(@folder_ids::uuid[]) AND deleted_at IS NULL;
+
+-- name: CompatInheritPrivacyAtRoot :execrows
+UPDATE videos SET privacy_type = NULL, privacy_domains = '{}', updated_at = now()
+WHERE tenant_id = @tenant_id AND folder_id IS NULL AND deleted_at IS NULL;
+
+-- name: ListPrivacyDomains :many
+SELECT p.*, (SELECT count(*) FROM videos v WHERE v.tenant_id = p.tenant_id AND v.deleted_at IS NULL
+             AND EXISTS (SELECT 1 FROM unnest(v.privacy_domains) d WHERE lower(d) = lower(p.domain)))::bigint AS media_count,
+       count(*) OVER ()::bigint AS total
+FROM privacy_domains p WHERE p.tenant_id = @tenant_id
+ORDER BY p.created_at, p.id LIMIT @lim OFFSET @off;
+
+-- name: GetPrivacyDomain :one
+SELECT p.*, (SELECT count(*) FROM videos v WHERE v.tenant_id = p.tenant_id AND v.deleted_at IS NULL
+             AND EXISTS (SELECT 1 FROM unnest(v.privacy_domains) d WHERE lower(d) = lower(p.domain)))::bigint AS media_count
+FROM privacy_domains p WHERE p.id = @id AND p.tenant_id = @tenant_id;
+
+-- name: RenamePrivacyDomain :exec
+UPDATE privacy_domains SET domain = @domain, updated_at = now() WHERE id = @id AND tenant_id = @tenant_id;
+
+-- name: SetPrivacyDomainCreatedBy :exec
+UPDATE privacy_domains SET created_by = @created_by WHERE tenant_id = @tenant_id AND lower(domain) = lower(@domain) AND created_by = '';
+
+-- name: DeletePrivacyDomainRow :exec
+DELETE FROM privacy_domains WHERE id = @id AND tenant_id = @tenant_id;
