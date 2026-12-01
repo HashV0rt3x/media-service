@@ -266,6 +266,22 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
 
 ---
 
+## 15-bosqich. Mijozlar uchun hujjat sahifasi
+
+**Maqsad:** mijoz dasturchilari uchun bitta, mustaqil, oflayn ishlaydigan HTML hujjat sahifasi (o'zbekcha, inglizcha almashtirish bilan), spetsifikatsiyalardan avtomatik yaratiladi va API hostlarida `/docs` manzilida ham ochiladi.
+
+**Vazifalar:**
+- Asosiy API uchun `docs/api/openapi.yaml` (barcha ommaviy endpointlar) va uning contract testlari (Kinescope-mos API'dagi kabi harness bilan).
+- Generator (`go run ./tools/gendocs`, `make docs-html`): `openapi.yaml`, `kinescope-compat.yaml` va bir nechta Markdown bo'limlaridan `docs-site/integration.html` ni yaratadi; CI commit qilingan fayl generator natijasidan farq qilsa yiqiladi. Markdown faqat hujjatlashtirilgan kichik to'plam, hammasi sukut bo'yicha escape qilinadi, faqat http/https/mailto/#anchor havolalar.
+- Mazmun: tezkor boshlash (har qadam uchun bitta curl), autentifikatsiya, barcha endpointlar uchun to'liq ma'lumotnoma (curl misollari bilan), yuklash (tus, bitta so'rov, URL, papka nomlash qoidalari), ijro (playback token, iframe parametrlari, IFrame JS API, HLS havola, domen cheklovlari, watermark, tokensiz rejim), audio va subtitrlar, webhook'lar (HMAC tekshirish misollari: curl/openssl, Go, Python, Node, PHP; Basic auth), Kinescope'dan ko'chish (farqlar jadvali, import), xatolar, rate limitlar, sahifalash, saralash, holatlar diagrammasi, FAQ, o'zgarishlar tarixi.
+- UI: tasdiqlangan B palitrasi, qidiruvli chap navigatsiya, yorug'/qorong'i mavzu, har bir kod blokida nusxa olish tugmasi, sahifa yuqorisida "Sinab ko'rish" o'zgaruvchilari (BASE_URL, API_KEY, VIDEO_ID — faqat brauzerda, sessionStorage, hech qayerga yuborilmaydi, DEV-ONLY ogohlantirish), har bir endpoint uchun anchor, moslashuvchan va qulay (accessibility).
+- `/docs` asosiy va Kinescope-mos API hostlarida: bitta fayl, CSP faqat bitta `<style>` va bitta `<script>` uchun SHA-256 xeshlar bilan (`unsafe-inline` yo'q).
+- Xavfsizlik: faylda faqat namunaviy qiymatlar (YOUR_API_KEY, media.example.com), ichki hostlar, portlar, yo'llar va deploy/backup/xavfsizlik tafsilotlari yo'q; CI natijani gitleaks bilan tekshiradi.
+
+**Tayyor mezoni:** generator natijasi commit qilingan fayl bilan bir xil (CI); CI dev stackni ishga tushiradi, sahifadagi har bir curl misolini ajratib, test qiymatlari bilan ishga tushiradi — har biri hujjatdagi status kodini qaytaradi; asosiy API contract testlari o'tadi; Markdown konvertorining zararli kirish testlari o'tadi; gitleaks toza; skrinshotlar (desktop/mobil, yorug'/qorong'i) `docs/admin-screenshots/docs-html/` da; qarorlar ADR da.
+
+---
+
 ## Claude Code bilan ishlash bo'yicha maslahatlar
 
 1. Repo ildizida `claude` ni ishga tushiring; u `CLAUDE.md` ni avtomatik o'qiydi.
