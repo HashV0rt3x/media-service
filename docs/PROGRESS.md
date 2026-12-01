@@ -7,7 +7,7 @@
 
 - **Current phase:** 14 — Kinescope-compatible API (VOD core) + importer (branch
   `feat/kinescope-compat`, from `main`, which already holds Phase 13; the `feat/multilang` branch
-  no longer exists). Plan approved 2026-12-01; Parts 1–3 done; next Part 4 — uploader host (see "Phase 14" at the end).
+  no longer exists). Plan approved 2026-12-01; Parts 1–4 done; next Part 5 — player host (see "Phase 14" at the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -29,7 +29,7 @@
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
-| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–3 done; next Part 4) |
+| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–4 done; next Part 5) |
 
 ## Environment (Phase 0)
 
@@ -1412,5 +1412,39 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
   400301/400302, other tenant's alias); `TestCompatStatusWebhook` (full lifecycle in both modes,
   error message, no cross-format deliveries); `TestCompatDeliveryBasicAuth`; `TestFramePoster`
   (real ffmpeg, source deleted first); `TestHostSwitch`; `kstatus` unit tests.
+- `go test -race -p 1 ./...` with Postgres: all packages ok; `make lint` 0 issues.
+
+### Evidence — Part 4: uploader host (2026-12-02)
+- `kinescopecompat.NewUploader` on `COMPAT_UPLOADER_HOST`: `/v2/init` (types video/replace;
+  attachment and preview → 501), `/v2/upload/<id>` (tus HEAD/PATCH/OPTIONS through a second tusd
+  instance on the same upload store, or one plain POST; no token — the endpoint id is a random
+  capability, 24 h, single use, rate-limited per IP; expired/finished/unknown → 404),
+  `/v2/video` (raw body with `Content-Length`, `X-Video-URL`, `X-Replace-Video-ID`; `X-Video-Trim`
+  and YouTube links → 501), `/v2/poster` (`X-Video-ID` + `X-Poster-URL`), `/additional-material`
+  → 501. Every new upload ends in `video.Service.BeginUpload/CompleteUpload`, i.e. the native
+  pipeline (limits, quota, ffprobe validation, transcode).
+- Migration `00010_compat_uploads.sql` (additive, reversible): `compat_uploads`,
+  `video_replacements` (one per video → 409322), `posters.source_url`.
+- `internal/fetch`: SSRF-safe downloads (http/https only, no credentials, YouTube refused,
+  non-public addresses refused at dial time after DNS — also on each of at most 5 redirects —,
+  header timeout, size limit while streaming); images re-encoded to JPEG (≤ 10 MB, ≤ 8192 px).
+- New jobs: `url_import` (`ImportWorker`: download → upload key → BeginUpload/CompleteUpload, or
+  → replace), `replace` (`ReplaceWorker`: probe/validate, encode the ladder into `v<N>/…` with
+  muxed audio, then `tracks.FinishReplace` switches renditions, version, master, subtitles in one
+  transaction and schedules the old directories for removal; `AbortReplace` on failure),
+  `poster` gained the URL source. Rendition directories are versioned
+  (`storage.RenditionDir`; version 0 = the existing layout, so nothing changes for existing
+  videos); nginx accepts `v<N>/` prefixes.
+- Tests: `TestContractUploaderHost` (all 6 uploader operations against the contract: tus in two
+  chunks with resume offset and a wrong-offset 409, finished endpoint 404, plain POST once, init
+  errors 400/413/501, raw body, URL import job, YouTube/trim 501, bad URL 400, replace 200 and
+  409322, tus replace, poster by URL, auth/read-only/cross-tenant, uploader out-of-scope list);
+  `TestUploadEndpointExpires`; `fetch` unit tests (validation table incl. metadata IP, DNS name
+  pointing at loopback, redirect to a private address, declared and streamed size limits, HTML
+  as image, trailing bytes dropped by re-encoding); `TestURLImport` and `TestReplace` with real
+  ffmpeg (import → ready; 404 source → error with reason; corrupt replacement → video unchanged,
+  `error` status webhook; good replacement → version 1, muxed, master points at `v1/`, old
+  renditions kept until the grace period, `done` status webhook). Coverage: only the 7 player
+  operations are still pending.
 - `go test -race -p 1 ./...` with Postgres: all packages ok; `make lint` 0 issues.
 

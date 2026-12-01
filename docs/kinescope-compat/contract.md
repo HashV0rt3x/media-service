@@ -384,7 +384,10 @@ DRM (`/v1/drm/*`) → 501501.
 | `preview` | {`start`, `length`, `quality`} | → 501501 if present |
 
 Response: `{"data": {"id": "<uuid>", "endpoint": "https://<uploader>/v2/upload/<uuid>"}}`.
-Status: VC says 200, TU says 201 — **conflict, verify**; we return 200.
+Status: VC says 200, TU says 201 — **conflict, verify**; we return 200. `data.id` is the video id;
+the endpoint id is a separate random id (the capability), valid 24 h and for one upload.
+With `filesize`, the video goes to `uploading` at once and the endpoint accepts tus; without it,
+only one plain POST (sized by `Content-Length`) is possible.
 
 Step 2 on `endpoint`, **no token** [VC]:
 - plain `POST` with the raw file as body (not resumable), or
@@ -392,6 +395,8 @@ Step 2 on `endpoint`, **no token** [VC]:
   `Upload-Offset`. [TU, VC] `Tus-Resumable` version is not documented; we speak tus 1.0.0
   (tusd v2). Chunk size and maximum file size: not documented; ours are per-tenant limits.
 - Endpoint lifetime: **unknown — verify**; ours is 24 h, single video, unguessable 122-bit ID.
+  Expired, finished or unknown endpoints answer 404. tus errors from the tus server (409 offset
+  mismatch, 413) have a plain-text body (Kinescope's format is not documented).
 
 ### 11.2 Single request
 `POST https://<uploader>/v2/video`, raw body (an older doc version described multipart — doc-unverified):
@@ -408,11 +413,25 @@ Step 2 on `endpoint`, **no token** [VC]:
 | `Content-Type` | e.g. `video/mp4` |
 
 Response 200: `{"data": {"id", "project_id", "title", "status" ("uploading"), "progress" (0), "play_link"}}`. [VC]
+Ours: after a body upload the status is already `pre-processing` (the file is complete); with
+`X-Video-URL` it is `pending` until the download starts (a background job downloads the file
+through the SSRF-safe fetcher, then the usual pipeline runs; failures end in `error` with the
+reason). Header values are taken as sent (UTF-8).
 
 ### 11.3 Replace semantics [UP, VC]
 ID, links, player and stats stay; chapters/subtitles/annotations untouched; status stays `done`
 and the old version plays while the new one processes; title always overwritten; description only
 if non-empty; `version` +1. A second replace while one runs → 409 / 409322.
+
+Ours: the new file is encoded into `v<N>/<rendition>/` (never over files players may have cached);
+when every quality is ready the video switches in one transaction (renditions, master playlist,
+duration; subtitles re-cut to the new duration; uploaded posters kept), the old directories are
+removed after the track grace period, and `media.update.status` `done` is sent; a failed
+replacement sends `error` with the reason and the old version keeps playing. Limits (documented
+differences): the replaced version carries its audio inside the video renditions, and a video
+with separately uploaded audio languages cannot be replaced (409409) — they would not match the
+new file. Only a `done` video can be replaced. A replace upload that never arrives stops blocking
+new ones after 24 h.
 
 ### 11.4 Our security on upload
 Per-tenant max size and max duration, `ffprobe` validation, and for `X-Video-URL` / `X-Poster-URL`
@@ -544,6 +563,8 @@ auto subtitles, `/v1/access-tokens*` (tokens are issued with `mediactl`/admin), 
 | 12 | Upload endpoint | regional host, lifetime unknown | `COMPAT_UPLOADER_HOST`, 24 h |
 | 13 | `X-Video-URL` | any URL incl. YouTube | public direct links only (SSRF-safe); YouTube → 501 |
 | 14 | Access tokens | `/v1/access-tokens` API | issued with `mediactl`/admin; API → 501 |
+| 15 | Replace | any video | only a `done` video; refused when it has uploaded audio languages; new version has muxed audio |
+| 16 | `X-Video-URL` status | `uploading` | `pending` until the download job starts |
 
 ## 16. Open items — verify with a real account (owner)
 
