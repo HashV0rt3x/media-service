@@ -5,8 +5,8 @@
 
 ## Status
 
-- **Current phase:** 10 finished (admin dashboard, branch `feat/admin-ui`) + single-command
-  local stack (root `docker-compose.yml`). Next roadmap step (11) is the pilot decision — no code.
+- **Current phase:** 12 — Admin v2 (branch `feat/admin-v2`, from `feat/admin-ui`). Part 1
+  (design preview) in progress; Parts 2–3 wait for the design approval gate.
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -25,6 +25,8 @@
 | 8 | Observability & pilot metrics | done |
 | 9 | Hardening | done (Swarm deploy untested on a real cluster) |
 | 10 | Admin dashboard | done |
+| 11 | Pilot decision | not a code phase (owner) |
+| 12 | Admin v2: design, roles, folder upload | in progress (design gate) |
 
 ## Environment (Phase 0)
 
@@ -793,3 +795,32 @@ Issues found and fixed on the way:
   rebuffering / player-error panels fall back to 0.
 - Docker CE appeared mid-session without access for this user → `make` uses docker only if its
   daemon answers, otherwise podman (see Needs Jaloliddin #11).
+
+---
+
+## Phase 12 — Admin v2: modern UI, multi-user roles, folder upload
+
+### Plan
+**Part 1 — design (gate).** New layout template with a left sidebar (3D icons + labels,
+collapsible on desktop, off-canvas drawer with a hamburger on mobile), design tokens (colors,
+radius, spacing, shadows) in CSS variables, light/dark themes with a toggle stored per user
+(`admins.theme`, migration) and rendered server-side (`<html data-theme>`), transitions disabled
+under `prefers-reduced-motion`. Icons: Microsoft Fluent Emoji **3D** (MIT) — only the used ones,
+downloaded from the official repository, converted to WebP 48/96 px (`srcset`), licence vendored
+and credited; Lucide (ISC) line icons for small buttons as an inline SVG sprite (no external
+requests, CSP-safe). Strict CSP unchanged (no inline script/style), uz/en, `aria-label` on
+icon-only buttons, visible focus rings, explicit width/height on images, `loading="lazy"` below
+the fold. Only Overview, Videos and Upload use the new layout until approved; screenshots
+(desktop + mobile, light + dark) → `docs/admin-screenshots/v2-preview/`, then **stop**.
+
+**Part 2 — roles** (after approval): `admins` → users with `role` (`platform_admin`,
+`tenant_admin`, `tenant_editor`, `tenant_viewer`) and `tenant_id`; permission table + middleware;
+every query scoped by the session's tenant; invites (48 h, single use, sets password + forces 2FA);
+last-admin protections; audit with tenant; matrix/IDOR/invite tests.
+
+**Part 3 — folder upload** (after approval): `folders` table (per tenant, nested), folder UI,
+directory picker + drag-and-drop of folders, upload queue (3 parallel tus, pause/resume/retry,
+reload-safe), duplicate handling, role checks; Playwright in Chrome/Firefox/WebKit.
+
+### Done when
+- See docs/ROADMAP.md, 12-bosqich.

@@ -213,6 +213,22 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
 
 ---
 
+## 12-bosqich. Admin v2: zamonaviy dizayn, ko'p foydalanuvchi va rollar, papka yuklash
+
+**Maqsad:** admin panel bir nechta kompaniya va xodimlar uchun xavfsiz ishlaydi, zamonaviy ko'rinishga ega va butun papkalarni yuklay oladi.
+
+**Vazifalar:**
+- Dizayn: chap sidebar (ikonka + nom, yig'iladigan; mobilda hamburger tugmali drawer), dizayn tokenlari (CSS o'zgaruvchilari), yorug' va qorong'i mavzu (foydalanuvchi bo'yicha eslab qolinadi), silliq o'tishlar (`prefers-reduced-motion` hurmat qilinadi). Microsoft Fluent Emoji 3D ikonkalari (MIT) — faqat ishlatilganlari, WebP 48 va 96 px, litsenziya bilan; kichik tugmalar uchun bitta chiziqli SVG ikonka to'plami (MIT/ISC). Server tomonida render + htmx, qat'iy CSP, o'zbekcha va inglizcha, kontrast, fokus holatlari, `aria-label`lar.
+- Dizaynni tasdiqlash bosqichi: avval faqat Umumiy ko'rinish, Videolar va Yuklash sahifalari; skrinshotlar `docs/admin-screenshots/v2-preview/` da, egasining tasdig'idan keyin qolgan sahifalar.
+- Rollar: `platform_admin` (hamma narsa), `tenant_admin` (o'z kompaniyasi: foydalanuvchilar, kalitlar, domenlar, logotip, webhook'lar, videolar, papkalar), `tenant_editor` (videolar va papkalar), `tenant_viewer` (faqat ko'rish). Har bir foydalanuvchi bitta tenantga tegishli (platform_admin dan tashqari); ruxsatlar har bir yo'l va har bir so'rovda serverda tekshiriladi; tenant_id faqat sessiyadan olinadi.
+- Foydalanuvchilarni boshqarish: ro'yxat, yaratish (48 soatlik bir martalik taklif havolasi, foydalanuvchi parolni o'zi qo'yadi va 2FA ni yoqadi), rolni o'zgartirish, o'chirish/yoqish, 2FA ni tiklash. Oxirgi platform_admin yoki tenant_admin ni o'chirib/pasaytirib bo'lmaydi; o'z rolini o'zgartirib bo'lmaydi; audit jurnalida tenant ham yoziladi.
+- Papka yuklash: bitta fayl, ko'p fayl va butun papka (ichki papkalar bilan); `folders` jadvali (tenant bo'yicha, ichma-ich); papkalarni ko'rish, yaratish, nomini o'zgartirish, ko'chirish, o'chirish; faqat video fayllar navbatga qo'yiladi, qolganlari "O'tkazib yuborildi" ro'yxatida; navbat: har bir fayl va umumiy progress, bir vaqtda 3 ta tus yuklash, to'xtatish/davom ettirish, xatolarni qayta urinish, sahifa yangilansa ham davom etadi; bir xil nomli video bo'lsa: o'tkazib yuborish / almashtirish / ikkalasini saqlash.
+- Testlar: har bir admin yo'li × har bir rol × boshqa tenant foydalanuvchisi matritsasi (boshqa tenantga kirish har doim 403/404), URL va formalardagi har bir ID uchun IDOR testlari, taklif havolasi (bir martalik, muddati o'tadi, o'chirilgan foydalanuvchi uchun ishlamaydi); Playwright: papka yuklash Chrome, Firefox va WebKit'da.
+
+**Tayyor mezoni:** yangi dizayn egasi tomonidan tasdiqlangan va barcha sahifalarga qo'llangan; sidebar desktop va mobilda ishlaydi, ikkala mavzu to'g'ri; rol matritsasi, tenantlararo, IDOR va taklif testlari, lint, govulncheck va Trivy (HIGH/CRITICAL yo'q) o'tadi; kamida 20 ta video va video bo'lmagan fayllar aralash ichma-ich papka Chrome, Firefox va WebKit'da yuklanadi (tuzilma saqlanadi, sarlavha = fayl nomi, boshqa fayllar o'tkazib yuboriladi, uzilgan yuklash sahifa yangilangandan keyin davom etadi); barcha sahifalarning yangi skrinshotlari (desktop + mobil, yorug' + qorong'i); qarorlar yangi ADR da, dalillar `docs/PROGRESS.md` da.
+
+---
+
 ## Claude Code bilan ishlash bo'yicha maslahatlar
 
 1. Repo ildizida `claude` ni ishga tushiring; u `CLAUDE.md` ni avtomatik o'qiydi.
