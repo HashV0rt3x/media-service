@@ -243,21 +243,26 @@ func (q *Queries) AdminRecentFailures(ctx context.Context, arg AdminRecentFailur
 }
 
 const adminSearchVideos = `-- name: AdminSearchVideos :many
-SELECT v.id, v.tenant_id, v.title, v.status, v.partial, v.failure_reason, v.upload_size_bytes, v.source_size_bytes, v.duration_seconds, v.width, v.height, v.source_metadata, v.has_poster, v.created_at, v.updated_at, v.ready_at, v.deleted_at, v.source_purged_at, t.name AS tenant_name FROM videos v JOIN tenants t ON t.id = v.tenant_id
+SELECT v.id, v.tenant_id, v.title, v.status, v.partial, v.failure_reason, v.upload_size_bytes, v.source_size_bytes, v.duration_seconds, v.width, v.height, v.source_metadata, v.has_poster, v.created_at, v.updated_at, v.ready_at, v.deleted_at, v.source_purged_at, v.folder_id, t.name AS tenant_name, f.name AS folder_name FROM videos v
+JOIN tenants t ON t.id = v.tenant_id
+LEFT JOIN folders f ON f.id = v.folder_id
 WHERE ($1::uuid IS NULL OR v.tenant_id = $1)
-  AND ($2::text IS NULL OR v.status = $2)
-  AND ($3::timestamptz IS NULL OR v.created_at >= $3)
-  AND ($4::timestamptz IS NULL OR v.created_at < $4)
-  AND ($5::text IS NULL OR v.title ILIKE '%' || $5 || '%' OR v.id::text LIKE $5 || '%')
-  AND ($6::bool OR v.deleted_at IS NULL)
-  AND ($7::timestamptz IS NULL
-       OR (v.created_at, v.id) < ($7::timestamptz, $8::uuid))
+  AND (NOT $2::bool OR v.folder_id IS NOT DISTINCT FROM $3)
+  AND ($4::text IS NULL OR v.status = $4)
+  AND ($5::timestamptz IS NULL OR v.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR v.created_at < $6)
+  AND ($7::text IS NULL OR v.title ILIKE '%' || $7 || '%' OR v.id::text LIKE $7 || '%')
+  AND ($8::bool OR v.deleted_at IS NULL)
+  AND ($9::timestamptz IS NULL
+       OR (v.created_at, v.id) < ($9::timestamptz, $10::uuid))
 ORDER BY v.created_at DESC, v.id DESC
-LIMIT $9
+LIMIT $11
 `
 
 type AdminSearchVideosParams struct {
 	TenantID        *string
+	InFolder        bool
+	FolderID        *string
 	Status          *string
 	Since           *time.Time
 	Until           *time.Time
@@ -287,12 +292,17 @@ type AdminSearchVideosRow struct {
 	ReadyAt         *time.Time
 	DeletedAt       *time.Time
 	SourcePurgedAt  *time.Time
+	FolderID        *string
 	TenantName      string
+	FolderName      *string
 }
 
+// in_folder limits the list to one folder (folder_id NULL = the root) when browsing.
 func (q *Queries) AdminSearchVideos(ctx context.Context, arg AdminSearchVideosParams) ([]AdminSearchVideosRow, error) {
 	rows, err := q.db.Query(ctx, adminSearchVideos,
 		arg.TenantID,
+		arg.InFolder,
+		arg.FolderID,
 		arg.Status,
 		arg.Since,
 		arg.Until,
@@ -328,7 +338,9 @@ func (q *Queries) AdminSearchVideos(ctx context.Context, arg AdminSearchVideosPa
 			&i.ReadyAt,
 			&i.DeletedAt,
 			&i.SourcePurgedAt,
+			&i.FolderID,
 			&i.TenantName,
+			&i.FolderName,
 		); err != nil {
 			return nil, err
 		}

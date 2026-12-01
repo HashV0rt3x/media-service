@@ -77,6 +77,15 @@ type ApiKey struct {
 	RevokedAt  *time.Time
 }
 
+type Folder struct {
+	ID        string
+	TenantID  string
+	ParentID  *string
+	Name      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type Rendition struct {
 	ID         string
 	VideoID    string
@@ -126,6 +135,7 @@ type Video struct {
 	ReadyAt         *time.Time
 	DeletedAt       *time.Time
 	SourcePurgedAt  *time.Time
+	FolderID        *string
 }
 
 type WebhookDelivery struct {

@@ -25,6 +25,7 @@ var (
 	ErrUploadStarted   = errors.New("upload already started for this video")
 	ErrInvalidCursor   = errors.New("invalid pagination cursor")
 	ErrInvalidArgument = errors.New("invalid argument")
+	ErrDuplicate       = errors.New("a video with this title already exists in the folder")
 )
 
 // Webhook event types emitted on lifecycle changes.
@@ -76,13 +77,43 @@ func notFound(err error) error {
 // Create registers a new video for tenantID. sizeBytes is the declared upload size, if known;
 // it is checked against the per-file limit and the tenant's storage quota.
 func (s *Service) Create(ctx context.Context, tenantID, title string, sizeBytes *int64) (db.Video, error) {
+	v, _, err := s.CreateIn(ctx, CreateParams{TenantID: tenantID, Title: title, SizeBytes: sizeBytes})
+	return v, err
+}
+
+// OnDuplicate says what CreateIn does when the folder already has a video with the same title.
+type OnDuplicate string
+
+const (
+	DuplicateAllow   OnDuplicate = ""        // no check (public API: titles need not be unique)
+	DuplicateReject  OnDuplicate = "reject"  // ErrDuplicate
+	DuplicateReplace OnDuplicate = "replace" // soft-delete the existing video(s), then create
+	DuplicateKeep    OnDuplicate = "keep"    // create with a free title: "name (2)", "name (3)", …
+)
+
+// CreateParams describe a new video. FolderID must belong to TenantID (the database enforces
+// it with a composite foreign key).
+type CreateParams struct {
+	TenantID    string
+	FolderID    *string
+	Title       string
+	SizeBytes   *int64
+	OnDuplicate OnDuplicate
+}
+
+// CreateIn registers a new video, optionally in a folder, with duplicate-title handling. The
+// duplicate check runs after the tenant row is locked (checkLimits), so concurrent uploads of
+// the same name into a folder are serialised. It returns the IDs of replaced videos.
+func (s *Service) CreateIn(ctx context.Context, p CreateParams) (db.Video, []string, error) {
+	title, tenantID, sizeBytes := p.Title, p.TenantID, p.SizeBytes
 	if len(title) > 500 {
-		return db.Video{}, fmt.Errorf("%w: title longer than 500 bytes", ErrInvalidArgument)
+		return db.Video{}, nil, fmt.Errorf("%w: title longer than 500 bytes", ErrInvalidArgument)
 	}
 	if sizeBytes != nil && *sizeBytes <= 0 {
-		return db.Video{}, fmt.Errorf("%w: size_bytes must be positive", ErrInvalidArgument)
+		return db.Video{}, nil, fmt.Errorf("%w: size_bytes must be positive", ErrInvalidArgument)
 	}
 	var v db.Video
+	var replaced []string
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		var size int64
@@ -92,14 +123,59 @@ func (s *Service) Create(ctx context.Context, tenantID, title string, sizeBytes 
 		if err := s.checkLimits(ctx, q, tenantID, size, 0); err != nil {
 			return err
 		}
+		if p.OnDuplicate != DuplicateAllow {
+			dups, err := q.FindVideosByTitle(ctx, db.FindVideosByTitleParams{TenantID: tenantID, FolderID: p.FolderID, Title: title})
+			if err != nil {
+				return err
+			}
+			if len(dups) > 0 {
+				switch p.OnDuplicate {
+				case DuplicateReject:
+					return ErrDuplicate
+				case DuplicateReplace:
+					for _, id := range dups {
+						if err := s.deleteTx(ctx, tx, tenantID, id); err != nil {
+							return err
+						}
+						replaced = append(replaced, id)
+					}
+				case DuplicateKeep:
+					if title, err = freeTitle(ctx, q, tenantID, p.FolderID, title); err != nil {
+						return err
+					}
+				default:
+					return fmt.Errorf("%w: on_duplicate %q", ErrInvalidArgument, p.OnDuplicate)
+				}
+			}
+		}
 		var err error
-		v, err = q.CreateVideo(ctx, db.CreateVideoParams{TenantID: tenantID, Title: title, UploadSizeBytes: sizeBytes})
+		v, err = q.CreateVideo(ctx, db.CreateVideoParams{TenantID: tenantID, Title: title, UploadSizeBytes: sizeBytes, FolderID: p.FolderID})
 		if err != nil {
 			return fmt.Errorf("create video: %w", err)
 		}
 		return nil
 	})
-	return v, err
+	return v, replaced, err
+}
+
+// freeTitle returns "title (n)" with the smallest n ≥ 2 not used in the folder.
+func freeTitle(ctx context.Context, q *db.Queries, tenantID string, folderID *string, title string) (string, error) {
+	taken, err := q.TitlesLike(ctx, db.TitlesLikeParams{TenantID: tenantID, FolderID: folderID, Prefix: title + " ("})
+	if err != nil {
+		return "", err
+	}
+	used := map[string]bool{}
+	for _, t := range taken {
+		used[t] = true
+	}
+	for n := 2; ; n++ {
+		if c := fmt.Sprintf("%s (%d)", title, n); !used[c] {
+			if len(c) > 500 {
+				return "", fmt.Errorf("%w: title too long", ErrInvalidArgument)
+			}
+			return c, nil
+		}
+	}
 }
 
 // checkLimits locks the tenant row (serialising concurrent quota checks) and verifies that
@@ -273,23 +349,25 @@ func (s *Service) Fail(ctx context.Context, videoID, reason string) (db.Video, e
 
 // Delete soft-deletes a tenant's video, emits video.deleted and schedules media removal.
 func (s *Service) Delete(ctx context.Context, tenantID, videoID string) error {
-	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		v, err := s.q.WithTx(tx).SoftDeleteVideo(ctx, db.SoftDeleteVideoParams{ID: videoID, TenantID: tenantID})
-		if err != nil {
-			return notFound(err)
+	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error { return s.deleteTx(ctx, tx, tenantID, videoID) })
+}
+
+func (s *Service) deleteTx(ctx context.Context, tx pgx.Tx, tenantID, videoID string) error {
+	v, err := s.q.WithTx(tx).SoftDeleteVideo(ctx, db.SoftDeleteVideoParams{ID: videoID, TenantID: tenantID})
+	if err != nil {
+		return notFound(err)
+	}
+	if s.events != nil {
+		if err := s.events.Publish(ctx, tx, v.TenantID, Event{Type: EventDeleted, Video: v}); err != nil {
+			return fmt.Errorf("publish event: %w", err)
 		}
-		if s.events != nil {
-			if err := s.events.Publish(ctx, tx, v.TenantID, Event{Type: EventDeleted, Video: v}); err != nil {
-				return fmt.Errorf("publish event: %w", err)
-			}
+	}
+	if s.jobs != nil {
+		if err := s.jobs.EnqueuePurge(ctx, tx, v.ID); err != nil {
+			return fmt.Errorf("enqueue purge: %w", err)
 		}
-		if s.jobs != nil {
-			if err := s.jobs.EnqueuePurge(ctx, tx, v.ID); err != nil {
-				return fmt.Errorf("enqueue purge: %w", err)
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // SetSourceInfo records probe results for the source file.

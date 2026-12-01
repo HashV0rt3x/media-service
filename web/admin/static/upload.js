@@ -1,129 +1,401 @@
-/* Drag-and-drop resumable upload with tus-js-client. The page asks the admin API for a
-   per-video upload token (CSRF-protected POST), then uploads straight to /v1/uploads/.
-   Interrupted uploads resume when the same file is chosen again (state in localStorage). */
+/* Upload queue: files, multiple files and whole (nested) folders, resumable with tus-js-client.
+ *
+ * - Only video files are queued (extension + MIME); everything else is listed as skipped. The
+ *   server checks every upload with ffprobe anyway.
+ * - Folder structure is recreated below the chosen destination folder (POST /admin/upload/folders),
+ *   titles are the file names without extension (the server derives them).
+ * - At most MAX_PARALLEL uploads run at once; pause/resume all, retry failed.
+ * - The queue is kept in localStorage. Browsers do not keep file handles across a reload, so after
+ *   a reload unfinished items wait until the same files are chosen or dropped again; they are
+ *   matched by path, size and modification time and continue from the server's offset (tus).
+ * - A file whose name already exists in the target folder asks: skip, replace or keep both.
+ * No inline handlers or styles (strict CSP).
+ */
 (function () {
   "use strict";
-  var form = document.getElementById("upload-form");
-  var zone = document.getElementById("dropzone");
-  var input = document.getElementById("file-input");
-  var list = document.getElementById("uploads");
-  if (!form || !zone || !window.tus) return;
+  var app = document.getElementById("upload-app");
+  if (!app || !window.tus) return;
+  var M = app.dataset;
   var csrf = document.querySelector('meta[name="csrf-token"]').getAttribute("content");
-  var msg = form.dataset;
+  var STORE = "admin-upload-queue:v1";
+  var MAX_PARALLEL = 3;
+  var CHUNK = 8 * 1024 * 1024;
   var STATE_TTL = 23 * 3600 * 1000; // upload tokens live 24 h
+  var VIDEO_EXT = ["mp4", "m4v", "mov", "mkv", "webm", "avi", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "wmv", "flv", "ogv"];
+  var OK_MIME = /^(video\/|application\/(x-matroska|mp4|vnd\.rn-realmedia|octet-stream)$)/;
 
-  function fingerprint(file, tenant) {
-    return ["admin-upload", tenant, file.name, file.size, file.lastModified].join(":");
-  }
-  function loadState(key) {
-    try {
-      var s = JSON.parse(localStorage.getItem(key) || "null");
-      if (s && Date.now() - s.created < STATE_TTL) return s;
-    } catch (e) { /* ignore */ }
-    return null;
-  }
-  function saveState(key, s) { try { localStorage.setItem(key, JSON.stringify(s)); } catch (e) { /* ignore */ } }
-  function dropState(key) { try { localStorage.removeItem(key); } catch (e) { /* ignore */ } }
+  var zone = document.getElementById("dropzone");
+  var fileInput = document.getElementById("file-input");
+  var dirInput = document.getElementById("dir-input");
+  var folderSelect = document.getElementById("target-folder");
+  var queueCard = document.getElementById("queue");
+  var list = document.getElementById("queue-list");
+  var summary = document.getElementById("queue-summary");
+  var overall = document.getElementById("queue-overall");
+  var waitingNote = document.getElementById("waiting-note");
+  var dialog = document.getElementById("dup-dialog");
 
-  function row(file) {
-    var li = document.createElement("li");
-    var head = document.createElement("div");
-    head.className = "up-head";
-    var name = document.createElement("strong");
-    name.textContent = file.name;
-    var status = document.createElement("span");
-    status.className = "muted";
-    head.appendChild(name);
-    head.appendChild(status);
-    var bar = document.createElement("progress");
-    bar.max = 100;
-    bar.value = 0;
-    li.appendChild(head);
-    li.appendChild(bar);
-    list.prepend(li);
-    return { li: li, status: status, bar: bar };
-  }
+  var items = load();
+  var files = {};   // item id -> File (memory only)
+  var uploads = {}; // item id -> active tus.Upload
+  var paused = false;
+  var dupAll = "";  // decision applied to all remaining duplicates
+  var dupOpen = null;
 
-  function createVideo(file, tenant, title) {
-    var body = new URLSearchParams();
-    body.set("tenant_id", tenant);
-    body.set("title", title || file.name.replace(/\.[^.]+$/, ""));
-    body.set("size", String(file.size));
-    return fetch("/admin/upload/create", {
-      method: "POST", credentials: "same-origin",
-      headers: { "X-CSRF-Token": csrf, "Content-Type": "application/x-www-form-urlencoded" },
-      body: body
-    }).then(function (r) {
-      return r.json().then(function (j) {
-        if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
-        return j;
-      });
+  // ---- persistence ----------------------------------------------------------------------------
+  function load() {
+    var arr = [];
+    try { arr = JSON.parse(localStorage.getItem(STORE) || "[]"); } catch (e) { arr = []; }
+    if (!Array.isArray(arr)) arr = [];
+    arr.forEach(function (it) {
+      if (it.status === "done" || it.status === "skipped") return;
+      if (it.videoId && Date.now() - it.created > STATE_TTL) { // token expired: start over
+        it.videoId = it.token = ""; it.progress = 0;
+      }
+      it.status = it.status === "failed" ? "failed" : "waiting"; // no File object after a reload
     });
+    return arr;
+  }
+  function save() {
+    try { localStorage.setItem(STORE, JSON.stringify(items)); } catch (e) { /* quota or private mode */ }
   }
 
-  function start(file) {
-    var tenant = form.elements.tenant_id.value;
-    var title = form.elements.title.value.trim();
-    var ui = row(file);
-    var key = fingerprint(file, tenant);
-    var prev = loadState(key);
-    var ready = prev ? Promise.resolve(prev) : createVideo(file, tenant, title).then(function (j) {
-      var s = { video_id: j.video_id, token: j.upload_token, endpoint: j.upload_url, video_url: j.video_url, created: Date.now() };
-      saveState(key, s);
-      return s;
-    });
-    ui.status.textContent = prev ? msg.msgResuming : msg.msgUploading;
-    ready.then(function (s) {
-      var upload = new window.tus.Upload(file, {
-        endpoint: s.endpoint,
-        headers: { Authorization: "Bearer " + s.token },
-        metadata: { video_id: s.video_id, filename: file.name },
-        chunkSize: 32 * 1024 * 1024,
-        retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
-        storeFingerprintForResuming: true,
-        removeFingerprintOnSuccess: true,
-        fingerprint: function () { return Promise.resolve(key); },
-        onProgress: function (sent, total) {
-          var p = Math.floor((sent / total) * 100);
-          ui.bar.value = p;
-          ui.status.textContent = p + "%";
-        },
-        onError: function (err) {
-          ui.status.textContent = msg.msgError + ": " + (err && err.message ? err.message.split("\n")[0] : err);
-          ui.li.dataset.result = "error";
-        },
-        onSuccess: function () {
-          dropState(key);
-          ui.bar.value = 100;
-          ui.status.textContent = msg.msgDone + " ";
-          var a = document.createElement("a");
-          a.href = s.video_url;
-          a.textContent = msg.msgOpen;
-          ui.status.appendChild(a);
-          ui.li.dataset.result = "ok";
-          ui.li.dataset.videoId = s.video_id;
+  // ---- helpers ---------------------------------------------------------------------------------
+  function ext(name) { var i = name.lastIndexOf("."); return i > 0 ? name.slice(i + 1).toLowerCase() : ""; }
+  function isVideo(file) {
+    return VIDEO_EXT.indexOf(ext(file.name)) >= 0 && (file.type === "" || OK_MIME.test(file.type));
+  }
+  function dirOf(path) { var i = path.lastIndexOf("/"); return i > 0 ? path.slice(0, i) : ""; }
+  function humanBytes(n) {
+    var u = ["B", "KiB", "MiB", "GiB", "TiB"], i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(1) : n) + " " + u[i];
+  }
+  function fmt(tpl, vals) { return tpl.replace(/\{(\w+)\}/g, function (_, k) { return vals[k] !== undefined ? vals[k] : ""; }); }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+  function tenant() { return app.dataset.tenant; }
+  function baseFolder() { return folderSelect ? folderSelect.value : ""; }
+  function find(id) { for (var i = 0; i < items.length; i++) if (items[i].id === id) return items[i]; return null; }
+  function active() { return items.filter(function (it) { return it.status === "creating" || it.status === "uploading"; }).length; }
+
+  function post(url, body, json) {
+    var headers = { "X-CSRF-Token": csrf };
+    if (json) headers["Content-Type"] = "application/json";
+    else headers["Content-Type"] = "application/x-www-form-urlencoded";
+    return fetch(url, { method: "POST", credentials: "same-origin", headers: headers, body: json ? JSON.stringify(body) : new URLSearchParams(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, body: j }; }); });
+  }
+
+  // ---- adding files ----------------------------------------------------------------------------
+  // entries: [{file, path}] where path is relative ("Course/Week 1/intro.mp4" or "intro.mp4").
+  function addEntries(entries) {
+    var t = tenant(), base = baseFolder(), fresh = [];
+    entries.forEach(function (e) {
+      var key = [t, base, e.path, e.file.size, e.file.lastModified].join("|");
+      var existing = items.filter(function (it) { return it.key === key; })[0];
+      if (existing) {
+        if (existing.status === "waiting" || existing.status === "failed" || existing.status === "paused") {
+          files[existing.id] = e.file; // the same file again: continue where it stopped
+          existing.status = "queued";
+          existing.error = "";
+          if (existing.folderId === undefined) fresh.push(existing); // its folders were never created
         }
+        return; // done, skipped or running: nothing to do
+      }
+      var it = { id: uid(), key: key, tenant: t, base: base, path: e.path, dir: dirOf(e.path), name: e.file.name,
+        size: e.file.size, progress: 0, created: Date.now(), status: "queued", error: "", videoId: "", token: "" };
+      if (!isVideo(e.file)) {
+        it.status = "skipped"; it.error = M.msgNotVideo;
+      } else {
+        files[it.id] = e.file;
+        fresh.push(it);
+      }
+      items.push(it);
+    });
+    save(); render();
+    ensureFolders(fresh).then(pump);
+  }
+
+  // Creates the folder paths of the new items on the server, then maps each item to its folder.
+  function ensureFolders(fresh) {
+    var byBase = {};
+    fresh.forEach(function (it) {
+      if (!it.dir) { it.folderId = it.base; return; }
+      (byBase[it.base] = byBase[it.base] || {})[it.dir] = true;
+    });
+    var jobs = Object.keys(byBase).map(function (base) {
+      var paths = Object.keys(byBase[base]);
+      return post("/admin/upload/folders", { tenant_id: tenant(), parent_id: base, paths: paths }, true).then(function (res) {
+        fresh.forEach(function (it) {
+          if (it.base !== base || !it.dir) return;
+          if (res.status === 200 && res.body.folders && res.body.folders[it.dir]) {
+            it.folderId = res.body.folders[it.dir];
+          } else {
+            it.status = "failed"; it.error = (res.body && res.body.error) || M.msgError;
+          }
+        });
       });
-      upload.findPreviousUploads().then(function (found) {
-        if (found.length) upload.resumeFromPreviousUpload(found[0]);
-        upload.start();
-      });
+    });
+    return Promise.all(jobs).then(function () { save(); render(); });
+  }
+
+  // ---- the queue -------------------------------------------------------------------------------
+  function pump() {
+    if (paused) return;
+    for (var i = 0; i < items.length && active() < MAX_PARALLEL; i++) {
+      var it = items[i];
+      if (it.status === "queued" && files[it.id] && it.folderId !== undefined) start(it);
+    }
+    render();
+  }
+
+  function start(it) {
+    if (it.videoId) { upload(it); return; }
+    it.status = "creating";
+    post("/admin/upload/create", { tenant_id: it.tenant, folder_id: it.folderId || "", filename: it.name, size: String(it.size),
+      on_duplicate: it.dup || "" }).then(function (res) {
+      if (res.status === 201) {
+        it.videoId = res.body.video_id; it.token = res.body.upload_token; it.endpoint = res.body.upload_url;
+        it.title = res.body.title; it.created = Date.now();
+        save();
+        if (paused) { it.status = "paused"; render(); return; }
+        upload(it);
+      } else if (res.status === 409) {
+        if (dupAll) { decide(it, dupAll); return; }
+        it.status = "duplicate"; save(); render(); askDuplicate();
+      } else {
+        it.status = "failed"; it.error = (res.body && res.body.error) || ("HTTP " + res.status); save();
+      }
+      pump();
     }).catch(function (err) {
-      ui.status.textContent = msg.msgError + ": " + err.message;
-      ui.li.dataset.result = "error";
+      it.status = "failed"; it.error = err.message; save(); pump();
     });
   }
 
-  zone.addEventListener("click", function () { input.click(); });
-  zone.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
-  input.addEventListener("change", function () { Array.prototype.forEach.call(input.files, start); input.value = ""; });
+  function upload(it) {
+    var file = files[it.id];
+    it.status = "uploading";
+    var up = new window.tus.Upload(file, {
+      endpoint: it.endpoint || "/v1/uploads/",
+      headers: { Authorization: "Bearer " + it.token },
+      metadata: { video_id: it.videoId, filename: it.name },
+      chunkSize: CHUNK,
+      retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
+      storeFingerprintForResuming: true,
+      removeFingerprintOnSuccess: true,
+      fingerprint: function () { return Promise.resolve("admin-upload:" + it.key + ":" + it.videoId); },
+      onProgress: function (sent) { it.progress = sent; scheduleRender(); },
+      onError: function (err) {
+        delete uploads[it.id];
+        it.status = "failed"; it.error = err && err.message ? err.message.split("\n")[0] : String(err);
+        save(); pump();
+      },
+      onSuccess: function () {
+        delete uploads[it.id];
+        it.status = "done"; it.progress = it.size; it.error = "";
+        save(); pump();
+      }
+    });
+    uploads[it.id] = up;
+    up.findPreviousUploads().then(function (prev) {
+      if (prev.length) up.resumeFromPreviousUpload(prev[0]);
+      if (it.status === "uploading") up.start();
+    });
+    save(); render();
+  }
+
+  // ---- duplicates ------------------------------------------------------------------------------
+  function decide(it, choice) {
+    if (choice === "skip") { it.status = "skipped"; it.error = M.msgDupSkipped; }
+    else { it.dup = choice; it.status = "queued"; }
+    save();
+  }
+  function askDuplicate() {
+    if (dupOpen || !dialog) return;
+    var it = items.filter(function (x) { return x.status === "duplicate"; })[0];
+    if (!it) return;
+    dupOpen = it;
+    document.getElementById("dup-text").textContent = fmt(M.msgDupText, { name: it.name.replace(/\.[^.]+$/, "") });
+    document.getElementById("dup-all").checked = false;
+    dialog.showModal();
+  }
+  if (dialog) {
+    dialog.addEventListener("close", function () {
+      var choice = dialog.returnValue || "skip", it = dupOpen;
+      dupOpen = null;
+      if (document.getElementById("dup-all").checked) {
+        dupAll = choice;
+        items.forEach(function (x) { if (x.status === "duplicate") decide(x, choice); });
+      } else if (it) {
+        decide(it, choice);
+      }
+      render(); pump(); askDuplicate();
+    });
+  }
+
+  // ---- toolbar ---------------------------------------------------------------------------------
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-q]");
+    if (b) {
+      var q = b.getAttribute("data-q");
+      if (q === "pause") {
+        paused = true;
+        Object.keys(uploads).forEach(function (id) { uploads[id].abort(false); delete uploads[id]; var it = find(id); if (it) it.status = "paused"; });
+        items.forEach(function (it) { if (it.status === "queued") it.status = "paused"; });
+      } else if (q === "resume") {
+        paused = false;
+        items.forEach(function (it) { if (it.status === "paused") it.status = files[it.id] ? "queued" : "waiting"; });
+      } else if (q === "retry") {
+        items.forEach(function (it) { if (it.status === "failed") { it.status = files[it.id] ? "queued" : "waiting"; it.error = ""; } });
+      } else if (q === "clear") {
+        items = items.filter(function (it) { return it.status !== "done" && it.status !== "skipped"; });
+      }
+      save(); render(); pump();
+      return;
+    }
+    var r = e.target.closest("[data-retry]");
+    if (r) {
+      var it = find(r.getAttribute("data-retry"));
+      if (it) { it.status = files[it.id] ? "queued" : "waiting"; it.error = ""; save(); pump(); }
+    }
+  });
+
+  // ---- rendering -------------------------------------------------------------------------------
+  var renderPending = false;
+  function scheduleRender() {
+    if (renderPending) return;
+    renderPending = true;
+    window.requestAnimationFrame(function () { renderPending = false; render(); });
+  }
+
+  function row(it) {
+    var li = document.createElement("li");
+    li.id = "q-" + it.id;
+    // built with DOM APIs only: file names never become HTML
+    var head = document.createElement("div"); head.className = "up-head";
+    var name = document.createElement("span"); name.className = "up-name";
+    var strong = document.createElement("strong"); name.appendChild(strong);
+    var path = document.createElement("span"); path.className = "up-path muted small"; name.appendChild(path);
+    var right = document.createElement("span"); right.className = "up-right";
+    var status = document.createElement("span"); status.className = "badge up-status";
+    var size = document.createElement("span"); size.className = "muted small up-size";
+    right.appendChild(size); right.appendChild(status);
+    head.appendChild(name); head.appendChild(right);
+    var bar = document.createElement("progress"); bar.max = 100; bar.value = 0;
+    var foot = document.createElement("div"); foot.className = "up-foot small";
+    li.appendChild(head); li.appendChild(bar); li.appendChild(foot);
+    list.appendChild(li);
+    return li;
+  }
+
+  function render() {
+    queueCard.hidden = items.length === 0;
+    var done = 0, skipped = 0, failed = 0, total = 0, bytes = 0, sent = 0, waiting = 0;
+    items.forEach(function (it) {
+      var li = document.getElementById("q-" + it.id) || row(it);
+      li.dataset.status = it.status;
+      li.dataset.path = it.path;
+      if (it.videoId) li.dataset.videoId = it.videoId;
+      li.querySelector("strong").textContent = it.name;
+      li.querySelector(".up-path").textContent = it.dir ? " · " + it.dir : "";
+      li.querySelector(".up-size").textContent = humanBytes(it.size);
+      var st = li.querySelector(".up-status");
+      st.textContent = M["msgSt" + it.status.charAt(0).toUpperCase() + it.status.slice(1)] || it.status;
+      st.className = "badge up-status st-" + it.status;
+      var pct = it.size ? Math.floor((it.progress / it.size) * 100) : 0;
+      li.querySelector("progress").value = it.status === "done" ? 100 : pct;
+      li.querySelector("progress").hidden = it.status === "skipped";
+      var foot = li.querySelector(".up-foot");
+      foot.textContent = "";
+      if (it.error) { var er = document.createElement("span"); er.className = "reason"; er.textContent = it.error + " "; foot.appendChild(er); }
+      if (it.status === "failed") {
+        var rb = document.createElement("button"); rb.type = "button"; rb.className = "btn btn-sm"; rb.textContent = M.msgRetry;
+        rb.setAttribute("data-retry", it.id); foot.appendChild(rb);
+      }
+      if (it.status === "done" && it.videoId) {
+        var a = document.createElement("a"); a.href = "/admin/videos/" + it.videoId; a.textContent = M.msgOpen; foot.appendChild(a);
+      }
+      if (it.status === "skipped") { skipped++; return; }
+      total++; bytes += it.size; sent += it.status === "done" ? it.size : it.progress;
+      if (it.status === "done") done++;
+      if (it.status === "failed") failed++;
+      if (it.status === "waiting") waiting++;
+    });
+    // remove rows of cleared items
+    Array.prototype.slice.call(list.children).forEach(function (li) { if (!find(li.id.slice(2))) li.remove(); });
+    summary.textContent = fmt(M.msgSummary, { done: done, total: total, skipped: skipped, failed: failed });
+    overall.value = bytes ? Math.floor((sent / bytes) * 100) : 0;
+    waitingNote.hidden = waiting === 0;
+    waitingNote.querySelector("span").textContent = fmt(M.msgWaitingNote, { n: waiting });
+    app.dataset.state = JSON.stringify({ done: done, total: total, skipped: skipped, failed: failed, waiting: waiting, active: active() });
+  }
+
+  // ---- inputs: picker, folder picker, drag and drop --------------------------------------------
+  function fromInput(input) {
+    var out = Array.prototype.map.call(input.files, function (f) { return { file: f, path: f.webkitRelativePath || f.name }; });
+    input.value = "";
+    if (out.length) addEntries(out);
+  }
+  document.getElementById("pick-files").addEventListener("click", function (e) { e.stopPropagation(); fileInput.click(); });
+  document.getElementById("pick-folder").addEventListener("click", function (e) { e.stopPropagation(); dirInput.click(); });
+  fileInput.addEventListener("change", function () { fromInput(fileInput); });
+  dirInput.addEventListener("change", function () { fromInput(dirInput); });
+  zone.addEventListener("click", function (e) { if (e.target === zone || e.target.closest(".drop-main, .i3d")) fileInput.click(); });
+  zone.addEventListener("keydown", function (e) {
+    if ((e.key === "Enter" || e.key === " ") && e.target === zone) { e.preventDefault(); fileInput.click(); }
+  });
   ["dragenter", "dragover"].forEach(function (ev) {
     zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.add("over"); });
   });
   ["dragleave", "drop"].forEach(function (ev) {
     zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.remove("over"); });
   });
+
+  // Walks a dropped directory; readEntries returns batches, so it is called until empty.
+  function walk(entry, out) {
+    if (entry.isFile) {
+      return new Promise(function (resolve) {
+        entry.file(function (f) { out.push({ file: f, path: entry.fullPath.replace(/^\//, "") }); resolve(); }, function () { resolve(); });
+      });
+    }
+    if (!entry.isDirectory) return Promise.resolve();
+    var reader = entry.createReader();
+    return new Promise(function (resolve) {
+      var all = [];
+      (function next() {
+        reader.readEntries(function (batch) {
+          if (!batch.length) {
+            Promise.all(all.map(function (e) { return walk(e, out); })).then(resolve);
+            return;
+          }
+          all = all.concat(Array.prototype.slice.call(batch));
+          next();
+        }, function () { resolve(); });
+      })();
+    });
+  }
+
   zone.addEventListener("drop", function (e) {
-    Array.prototype.forEach.call(e.dataTransfer.files, start);
+    var dt = e.dataTransfer;
+    var entries = [];
+    if (dt.items && dt.items.length && dt.items[0].webkitGetAsEntry) {
+      // Take all entries synchronously: the item list is only valid during the event.
+      for (var i = 0; i < dt.items.length; i++) {
+        var en = dt.items[i].kind === "file" ? dt.items[i].webkitGetAsEntry() : null;
+        if (en) entries.push(en);
+      }
+    }
+    if (!entries.length) {
+      addEntries(Array.prototype.map.call(dt.files, function (f) { return { file: f, path: f.name }; }));
+      return;
+    }
+    var out = [];
+    Promise.all(entries.map(function (en) { return walk(en, out); })).then(function () { addEntries(out); });
   });
+
+  window.addEventListener("beforeunload", function (e) {
+    if (active() > 0) { e.preventDefault(); e.returnValue = ""; }
+  });
+
+  render();
 })();

@@ -153,10 +153,16 @@ func (s *Server) Handler() http.Handler {
 			r.With(s.require(permUpload)).Group(func(r chi.Router) {
 				r.Get("/upload", s.uploadPage)
 				r.Post("/upload/create", s.uploadCreate)
+				r.Post("/upload/folders", s.ensureFolders)
 			})
 			r.With(s.require(permEditContent)).Group(func(r chi.Router) {
 				r.Post("/videos/{id}/retry", s.retryVideo)
 				r.Post("/videos/{id}/delete", s.deleteVideo)
+				r.Post("/folders", s.createFolder)
+				r.Post("/folders/{id}/rename", s.renameFolder)
+				r.Post("/folders/{id}/move", s.moveFolder)
+				r.Get("/folders/{id}/delete", s.deleteFolderPage)
+				r.Post("/folders/{id}/delete", s.deleteFolder)
 			})
 			r.With(s.require(permManageKeys)).Group(func(r chi.Router) {
 				r.Get("/apikeys", s.apiKeysPage)
@@ -290,6 +296,7 @@ var flashKeys = map[string]bool{
 	"ok.resent": true, "ok.logo_set": true, "ok.logo_cleared": true, "ok.password": true,
 	"ok.2fa_on": true, "ok.2fa_off": true, "ok.logged_out": true,
 	"ok.invite_accepted": true, "err.email_taken": true, "err.last_admin": true, "err.self": true,
+	"err.folder_name": true, "err.folder_exists": true, "err.folder_depth": true, "err.folder_cycle": true,
 	"err.invalid": true, "err.source_missing": true, "err.state": true, "err.session_expired": true,
 	"err.2fa_required": true, "err.logo": true, "err.password": true, "err.totp": true,
 }
