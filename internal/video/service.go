@@ -44,6 +44,13 @@ const (
 	EventStatusChanged = "video.status_changed"
 )
 
+// Data keys of an EventStatusChanged that reports the outcome of a file replacement: the compat
+// status to send regardless of the (unchanged) video state, and an optional message.
+const (
+	DataCompatStatus  = "compat_status"
+	DataCompatMessage = "compat_message"
+)
+
 // Event is a lifecycle event published inside the transaction that caused it.
 type Event struct {
 	Type  string
@@ -495,6 +502,7 @@ func (s *Service) Move(ctx context.Context, tenantID, videoID string, folderID *
 type DetailsPatch struct {
 	Title          *string
 	Description    *string
+	Subtitle       *string
 	Tags           []string // nil = keep
 	SetPrivacy     bool     // apply PrivacyType (nil = inherit from the project)
 	PrivacyType    *string
@@ -506,6 +514,9 @@ func (s *Service) UpdateDetails(ctx context.Context, tenantID, videoID string, p
 	if p.Title != nil && (len(*p.Title) > 500 || strings.TrimSpace(*p.Title) == "") {
 		return db.Video{}, fmt.Errorf("%w: title must be 1-500 characters", ErrInvalidArgument)
 	}
+	if p.Subtitle != nil && len(*p.Subtitle) > 500 {
+		return db.Video{}, fmt.Errorf("%w: subtitle is longer than 500 characters", ErrInvalidArgument)
+	}
 	if p.Description != nil && len(*p.Description) > 10000 {
 		return db.Video{}, fmt.Errorf("%w: description is longer than 10000 characters", ErrInvalidArgument)
 	}
@@ -513,7 +524,7 @@ func (s *Service) UpdateDetails(ctx context.Context, tenantID, videoID string, p
 		return db.Video{}, fmt.Errorf("%w: at most 100 tags", ErrInvalidArgument)
 	}
 	v, err := s.q.UpdateVideoDetails(ctx, db.UpdateVideoDetailsParams{
-		ID: videoID, TenantID: tenantID, Title: p.Title, Description: p.Description, Tags: p.Tags,
+		ID: videoID, TenantID: tenantID, Title: p.Title, Description: p.Description, Subtitle: p.Subtitle, Tags: p.Tags,
 		SetPrivacy: p.SetPrivacy, PrivacyType: p.PrivacyType, PrivacyDomains: p.PrivacyDomains,
 	})
 	if err != nil {

@@ -593,17 +593,19 @@ const updateVideoDetails = `-- name: UpdateVideoDetails :one
 UPDATE videos SET
     title           = COALESCE($1, title),
     description     = COALESCE($2, description),
-    tags            = COALESCE($3::text[], tags),
-    privacy_type    = CASE WHEN $4::bool THEN $5 ELSE privacy_type END,
-    privacy_domains = COALESCE($6::text[], privacy_domains),
+    subtitle        = COALESCE($3, subtitle),
+    tags            = COALESCE($4::text[], tags),
+    privacy_type    = CASE WHEN $5::bool THEN $6 ELSE privacy_type END,
+    privacy_domains = COALESCE($7::text[], privacy_domains),
     updated_at      = now()
-WHERE id = $7 AND tenant_id = $8 AND deleted_at IS NULL
+WHERE id = $8 AND tenant_id = $9 AND deleted_at IS NULL
 RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains
 `
 
 type UpdateVideoDetailsParams struct {
 	Title          *string
 	Description    *string
+	Subtitle       *string
 	Tags           []string
 	SetPrivacy     bool
 	PrivacyType    *string
@@ -617,6 +619,7 @@ func (q *Queries) UpdateVideoDetails(ctx context.Context, arg UpdateVideoDetails
 	row := q.db.QueryRow(ctx, updateVideoDetails,
 		arg.Title,
 		arg.Description,
+		arg.Subtitle,
 		arg.Tags,
 		arg.SetPrivacy,
 		arg.PrivacyType,

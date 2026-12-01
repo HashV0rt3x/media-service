@@ -284,7 +284,7 @@ func (s *Service) writeMaster(ctx context.Context, q *db.Queries, videoID string
 		if len(audio) > 0 && !strings.Contains(codecs, "mp4a") {
 			codecs += ",mp4a.40.2"
 		}
-		vs = append(vs, Variant{Dir: r.Name, Width: int(r.Width), Height: int(r.Height), Bandwidth: int(r.BitrateBps) + maxAudio, Codecs: codecs})
+		vs = append(vs, Variant{Dir: storage.RenditionDir(v.Version, r.Name), Width: int(r.Width), Height: int(r.Height), Bandwidth: int(r.BitrateBps) + maxAudio, Codecs: codecs})
 	}
 	if err := s.store.Put(ctx, storage.MasterPlaylistKey(videoID), strings.NewReader(string(Master(vs, audio, subs)))); err != nil {
 		return fmt.Errorf("store master playlist: %w", err)
@@ -1142,4 +1142,118 @@ func (s *Service) ReorderSubtitles(ctx context.Context, v db.Video, ids []string
 		return err
 	})
 	return out, err
+}
+
+// ReplacedRendition is one finished rendition of a replacement version.
+type ReplacedRendition struct {
+	Name          string
+	Width, Height int32
+	BitrateBps    int32
+	Codecs        string
+	SizeBytes     int64
+}
+
+// ReplacedSource describes the probed replacement file.
+type ReplacedSource struct {
+	Duration      float64
+	Width, Height int32
+	Metadata      json.RawMessage
+}
+
+// FinishReplace switches a video to its replacement (compatibility API, contract §11.3) in one
+// transaction under the track lock: the renditions of the new version replace the old rows, the
+// old rendition directories and the old source's audio renditions go to the garbage list (players
+// holding the old master keep working until the grace period ends), subtitles are re-cut to the
+// new duration, the master playlist is rewritten, and a compat "done" status webhook is sent. The
+// video's id, links, subtitles, uploaded posters and status (ready) do not change.
+func (s *Service) FinishReplace(ctx context.Context, videoID string, version int32, rs []ReplacedRendition, src ReplacedSource) error {
+	return s.mutate(ctx, videoID, false, func(ctx context.Context, q *db.Queries, tx pgx.Tx) error {
+		v, err := q.GetVideoForUpdate(ctx, videoID)
+		if err != nil {
+			return fmt.Errorf("load video: %w", err)
+		}
+		if v.DeletedAt != nil {
+			return video.ErrDeleted
+		}
+		repl, err := q.GetReplacement(ctx, videoID)
+		if err != nil || repl.Version != version {
+			return fmt.Errorf("replacement %d of %s is no longer pending", version, videoID)
+		}
+		old, err := q.ListRenditions(ctx, videoID)
+		if err != nil {
+			return err
+		}
+		for _, r := range old {
+			if err := s.garbage(ctx, q, storage.VideoPrefix(videoID)+"/"+storage.RenditionDir(v.Version, r.Name)); err != nil {
+				return err
+			}
+		}
+		if err := q.DeleteRenditions(ctx, videoID); err != nil {
+			return err
+		}
+		for _, r := range rs {
+			size := r.SizeBytes
+			if err := q.InsertReadyRendition(ctx, db.InsertReadyRenditionParams{VideoID: videoID, Name: r.Name, Width: r.Width,
+				Height: r.Height, BitrateBps: r.BitrateBps, Codecs: r.Codecs, SizeBytes: &size}); err != nil {
+				return fmt.Errorf("insert rendition: %w", err)
+			}
+		}
+		dirs, err := q.DeleteStreamAudioTracks(ctx, videoID)
+		if err != nil {
+			return err
+		}
+		for _, d := range dirs {
+			if d != nil {
+				if err := s.garbage(ctx, q, storage.AudioPrefix(videoID, *d)); err != nil {
+					return err
+				}
+			}
+		}
+		dur := src.Duration
+		w, h := src.Width, src.Height
+		nv, err := q.SwitchVideoVersion(ctx, db.SwitchVideoVersionParams{ID: videoID, Version: version, DurationSeconds: &dur,
+			Width: &w, Height: &h, SourceMetadata: src.Metadata})
+		if err != nil {
+			return fmt.Errorf("switch version: %w", err)
+		}
+		if err := q.DeleteReplacement(ctx, videoID); err != nil {
+			return err
+		}
+		subs, err := q.ListSubtitleTracks(ctx, videoID)
+		if err != nil {
+			return err
+		}
+		for _, st := range subs {
+			if err := s.publishSubtitle(ctx, q, nv, st); err != nil {
+				return err
+			}
+		}
+		if s.events != nil {
+			return s.events.Publish(ctx, tx, nv.TenantID, video.Event{Type: video.EventStatusChanged, Video: nv,
+				Data: map[string]any{video.DataCompatStatus: "done"}})
+		}
+		return nil
+	})
+}
+
+// AbortReplace ends a failed replacement: the video keeps playing its current version, the
+// partial new version is discarded and a compat "error" status webhook carries the reason.
+func (s *Service) AbortReplace(ctx context.Context, videoID string, version int32, reason string) error {
+	return s.mutate(ctx, videoID, false, func(ctx context.Context, q *db.Queries, tx pgx.Tx) error {
+		if err := q.DeleteReplacement(ctx, videoID); err != nil {
+			return err
+		}
+		if err := s.garbage(ctx, q, storage.VersionPrefix(videoID, version)); err != nil {
+			return err
+		}
+		v, err := q.GetVideo(ctx, videoID)
+		if err != nil {
+			return err
+		}
+		if s.events != nil {
+			return s.events.Publish(ctx, tx, v.TenantID, video.Event{Type: video.EventStatusChanged, Video: v,
+				Data: map[string]any{video.DataCompatStatus: "error", video.DataCompatMessage: reason}})
+		}
+		return nil
+	})
 }

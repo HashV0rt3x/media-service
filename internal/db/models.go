@@ -112,6 +112,18 @@ type CompatToken struct {
 	RevokedAt  *time.Time
 }
 
+type CompatUpload struct {
+	ID          string
+	TenantID    string
+	VideoID     string
+	SizeBytes   *int64
+	Replace     bool
+	SourceUrl   *string
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	CompletedAt *time.Time
+}
+
 type Folder struct {
 	ID             string
 	TenantID       string
@@ -136,6 +148,7 @@ type Poster struct {
 	FailureReason *string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	SourceUrl     *string
 }
 
 type PrivacyDomain struct {
@@ -243,6 +256,15 @@ type VideoPublicID struct {
 	Kind      string
 	Source    string
 	CreatedAt time.Time
+}
+
+type VideoReplacement struct {
+	VideoID   string
+	TenantID  string
+	Version   int32
+	Status    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type WebhookDelivery struct {
