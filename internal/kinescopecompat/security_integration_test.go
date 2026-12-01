@@ -317,7 +317,7 @@ func TestIdentifierForms(t *testing.T) {
 	}
 }
 
-var _ kinescopecompat.PosterJobs = (*queue.River)(nil)
+var _ kinescopecompat.Jobs = (*queue.River)(nil)
 
 // encodeBase58UUID is the inverse of decodeBase58UUID (22 characters, zero-padded with '1').
 func encodeBase58UUID(id string) string {

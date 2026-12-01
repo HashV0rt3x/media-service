@@ -18,6 +18,7 @@ import (
 	"media-service/internal/auth"
 	"media-service/internal/db"
 	"media-service/internal/dbtest"
+	"media-service/internal/fetch"
 	"media-service/internal/kinescopecompat"
 	"media-service/internal/kinescopecompat/contracttest"
 	"media-service/internal/queue"
@@ -41,6 +42,7 @@ type env struct {
 	videos *video.Service
 	tracks *tracks.Service
 	srv    *httptest.Server
+	up     *httptest.Server // uploader host
 	spec   *contracttest.Spec
 	sealer *webhook.Sealer
 }
@@ -68,14 +70,22 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, pool: pool, q: db.New(pool), store: store, sealer: sealer,
 		videos: video.NewService(pool, jobs, pub, 1<<30), tracks: tracks.New(pool, store, pub, jobs),
 		spec: contracttest.MustLoad(t)}
-	h := kinescopecompat.NewAPI(kinescopecompat.Deps{
+	var uh http.Handler
+	e.up = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { uh.ServeHTTP(w, r) }))
+	t.Cleanup(e.up.Close)
+	d := kinescopecompat.Deps{
 		Pool: pool, Videos: e.videos, Tracks: e.tracks, Store: store, Links: auth.NewSecureLinker(strings.Repeat("s", 32)),
-		Sealer: sealer, Posters: jobs, Tokens: auth.NewCompatTokenAuthenticator(e.q),
-		PlayerBaseURL: playerBase, MediaBaseURL: mediaBase, LinkTTL: time.Hour, WebhookAllowPrivate: true,
-		TokenLimit: ratelimit.New(1000, 1000), AuthFailLimit: ratelimit.New(1000, 1000),
-	})
-	e.srv = httptest.NewServer(h)
+		Sealer: sealer, Jobs: jobs, Tokens: auth.NewCompatTokenAuthenticator(e.q), Fetch: fetch.New(true), Uploads: store,
+		PlayerBaseURL: playerBase, MediaBaseURL: mediaBase, UploaderBaseURL: e.up.URL, MaxUploadBytes: 1 << 30,
+		LinkTTL: time.Hour, WebhookAllowPrivate: true,
+		TokenLimit: ratelimit.New(1000, 1000), AuthFailLimit: ratelimit.New(1000, 1000), PublicLimit: ratelimit.New(1000, 1000),
+	}
+	e.srv = httptest.NewServer(kinescopecompat.NewAPI(d))
 	t.Cleanup(e.srv.Close)
+	var err2 error
+	if uh, err2 = kinescopecompat.NewUploader(d); err2 != nil {
+		t.Fatal(err2)
+	}
 	return e
 }
 
@@ -185,6 +195,31 @@ func (r resp) errCode(t *testing.T) int {
 		t.Fatalf("no error object in %s", r.Body)
 	}
 	return int(e["code"].(float64))
+}
+
+// callURL is call against an absolute URL with extra headers.
+func (e *env) callURL(method, url, token string, body []byte, hdr map[string]string) resp {
+	e.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	req, _ := http.NewRequestWithContext(context.Background(), method, url, rd)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	r, err := contracttest.FromHTTP(res)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return resp{Response: r, req: req}
 }
 
 // call sends a request; body is JSON-encoded unless it is []byte (sent as is with ct).

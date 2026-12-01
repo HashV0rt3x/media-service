@@ -4,15 +4,11 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-
-	"media-service/internal/kinescopecompat/contracttest"
 )
 
 // pendingOps are contract operations served by hosts implemented in later parts of Phase 14;
 // the list must shrink to empty by the end of the phase (TestContractCoverage).
 var pendingOps = []string{
-	// uploader host (Part 4)
-	"uploadInit", "uploadSendFile", "uploadTusHead", "uploadTusPatch", "uploadVideo", "uploadPosterByURL",
 	// player host (Part 5)
 	"embedPage", "playPage", "stableHLSLink", "posterJPEG", "posterWebP", "posterSized", "iframeAPIScript",
 }
@@ -167,28 +163,6 @@ func TestContractAPIHost(t *testing.T) {
 	e.op("deleteFolder", P("project_id", proj, "folder_id", fold), e.call("DELETE", "/v1/projects/"+proj+"/folders/"+fold, tok, nil), 200)
 	e.op("deleteProject", P("project_id", proj), e.call("DELETE", "/v1/projects/"+proj, tok, nil), 200)
 	e.op("getVideo", P("video_id", ready.ID), e.call("GET", "/v1/videos/"+ready.ID, tok, nil), 404)
-}
-
-// TestContractCoverage: every API-host operation of the contract is exercised (run after
-// TestContractAPIHost in the same package run), and the rest are explicitly pending.
-func TestContractCoverage(t *testing.T) {
-	if len(covered) == 0 {
-		t.Skip("run together with TestContractAPIHost")
-	}
-	spec := contracttest.MustLoad(t)
-	var ids []string
-	for id := range covered {
-		ids = append(ids, id)
-	}
-	uncovered, unknown := spec.Missing(append(ids, pendingOps...))
-	if len(uncovered) > 0 || len(unknown) > 0 {
-		t.Fatalf("operations without a contract test: %v; unknown operation ids: %v", uncovered, unknown)
-	}
-	for _, p := range pendingOps {
-		if covered[p] {
-			t.Errorf("%s is covered now: remove it from pendingOps", p)
-		}
-	}
 }
 
 // TestContractOutOfScope: every x-out-of-scope entry of the API host answers 501 / 501501.

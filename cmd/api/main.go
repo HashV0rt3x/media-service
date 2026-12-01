@@ -16,6 +16,7 @@ import (
 	"media-service/internal/auth"
 	"media-service/internal/config"
 	"media-service/internal/db"
+	"media-service/internal/fetch"
 	"media-service/internal/httpapi"
 	"media-service/internal/kinescopecompat"
 	"media-service/internal/logx"
@@ -88,16 +89,28 @@ func run() error {
 	}
 	compatHosts := map[string]http.Handler{}
 	if cfg.CompatAPIHost != "" {
-		compatHosts[cfg.CompatAPIHost] = kinescopecompat.NewAPI(kinescopecompat.Deps{
+		cd := kinescopecompat.Deps{
 			Pool: pool, Videos: videos, Tracks: trk, Store: store, Links: auth.NewSecureLinker(cfg.SecureLinkSecret),
-			Sealer: sealer, Posters: jobs, Tokens: auth.NewCompatTokenAuthenticator(db.New(pool)),
+			Sealer: sealer, Jobs: jobs, Tokens: auth.NewCompatTokenAuthenticator(db.New(pool)),
+			Fetch: fetch.New(cfg.WebhookAllowPrivate), Uploads: store,
 			PlayerBaseURL: cfg.CompatURL(cfg.CompatPlayerHost), MediaBaseURL: cfg.PublicBaseURL.String(),
+			UploaderBaseURL: cfg.CompatURL(cfg.CompatUploaderHost), MaxUploadBytes: cfg.MaxUploadBytes,
 			LinkTTL: cfg.PlaybackTTL, WebhookAllowPrivate: cfg.WebhookAllowPrivate,
 			TokenLimit:    ratelimit.New(cfg.RateLimitRPS, cfg.RateLimitBurst),
 			AuthFailLimit: ratelimit.New(cfg.AuthFailRateRPS, cfg.AuthFailRateBurst),
+			PublicLimit:   ratelimit.New(cfg.PublicRateRPS, cfg.PublicRateBurst),
 			ClientIP:      httpapi.ClientIPFrom,
-		})
-		log.Info("kinescope-compatible API enabled", "api_host", cfg.CompatAPIHost, "player_host", cfg.CompatPlayerHost)
+		}
+		compatHosts[cfg.CompatAPIHost] = kinescopecompat.NewAPI(cd)
+		if cfg.CompatUploaderHost != "" {
+			up, err := kinescopecompat.NewUploader(cd)
+			if err != nil {
+				return err
+			}
+			compatHosts[cfg.CompatUploaderHost] = up
+		}
+		log.Info("kinescope-compatible API enabled", "api_host", cfg.CompatAPIHost, "uploader_host", cfg.CompatUploaderHost,
+			"player_host", cfg.CompatPlayerHost)
 	}
 	handler, err := httpapi.NewRouter(httpapi.Deps{
 		Config:   cfg,
