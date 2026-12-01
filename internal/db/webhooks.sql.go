@@ -8,7 +8,52 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
+
+const createCompatWebhook = `-- name: CreateCompatWebhook :one
+INSERT INTO webhook_endpoints (tenant_id, url, secret_enc, events, format, name, basic_login, basic_password_enc)
+VALUES ($1, $2, $3, $4, 'compat', $5, $6, $7)
+RETURNING id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc
+`
+
+type CreateCompatWebhookParams struct {
+	TenantID         string
+	Url              string
+	SecretEnc        []byte
+	Events           []string
+	Name             string
+	BasicLogin       string
+	BasicPasswordEnc []byte
+}
+
+func (q *Queries) CreateCompatWebhook(ctx context.Context, arg CreateCompatWebhookParams) (WebhookEndpoint, error) {
+	row := q.db.QueryRow(ctx, createCompatWebhook,
+		arg.TenantID,
+		arg.Url,
+		arg.SecretEnc,
+		arg.Events,
+		arg.Name,
+		arg.BasicLogin,
+		arg.BasicPasswordEnc,
+	)
+	var i WebhookEndpoint
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Url,
+		&i.SecretEnc,
+		&i.Events,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Format,
+		&i.Name,
+		&i.BasicLogin,
+		&i.BasicPasswordEnc,
+	)
+	return i, err
+}
 
 const createWebhookDelivery = `-- name: CreateWebhookDelivery :one
 INSERT INTO webhook_deliveries (endpoint_id, tenant_id, event_id, event_type, payload)
@@ -89,8 +134,25 @@ func (q *Queries) CreateWebhookEndpoint(ctx context.Context, arg CreateWebhookEn
 	return i, err
 }
 
+const deleteCompatWebhook = `-- name: DeleteCompatWebhook :execrows
+DELETE FROM webhook_endpoints WHERE id = $1 AND tenant_id = $2 AND format = 'compat'
+`
+
+type DeleteCompatWebhookParams struct {
+	ID       string
+	TenantID string
+}
+
+func (q *Queries) DeleteCompatWebhook(ctx context.Context, arg DeleteCompatWebhookParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteCompatWebhook, arg.ID, arg.TenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteWebhookEndpoint = `-- name: DeleteWebhookEndpoint :execrows
-DELETE FROM webhook_endpoints WHERE id = $1 AND tenant_id = $2
+DELETE FROM webhook_endpoints WHERE id = $1 AND tenant_id = $2 AND format = 'native'
 `
 
 type DeleteWebhookEndpointParams struct {
@@ -106,8 +168,37 @@ func (q *Queries) DeleteWebhookEndpoint(ctx context.Context, arg DeleteWebhookEn
 	return result.RowsAffected(), nil
 }
 
+const getCompatWebhook = `-- name: GetCompatWebhook :one
+SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc FROM webhook_endpoints WHERE id = $1 AND tenant_id = $2 AND format = 'compat'
+`
+
+type GetCompatWebhookParams struct {
+	ID       string
+	TenantID string
+}
+
+func (q *Queries) GetCompatWebhook(ctx context.Context, arg GetCompatWebhookParams) (WebhookEndpoint, error) {
+	row := q.db.QueryRow(ctx, getCompatWebhook, arg.ID, arg.TenantID)
+	var i WebhookEndpoint
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Url,
+		&i.SecretEnc,
+		&i.Events,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Format,
+		&i.Name,
+		&i.BasicLogin,
+		&i.BasicPasswordEnc,
+	)
+	return i, err
+}
+
 const getTenantWebhookEndpoint = `-- name: GetTenantWebhookEndpoint :one
-SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc FROM webhook_endpoints WHERE id = $1 AND tenant_id = $2
+SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc FROM webhook_endpoints WHERE id = $1 AND tenant_id = $2 AND format = 'native'
 `
 
 type GetTenantWebhookEndpointParams struct {
@@ -184,9 +275,115 @@ func (q *Queries) GetWebhookEndpoint(ctx context.Context, id string) (WebhookEnd
 	return i, err
 }
 
+const listCompatEndpointsForEvent = `-- name: ListCompatEndpointsForEvent :many
+SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc FROM webhook_endpoints
+WHERE tenant_id = $1 AND enabled AND format = 'compat' AND $2::text = ANY (events)
+`
+
+type ListCompatEndpointsForEventParams struct {
+	TenantID  string
+	EventType string
+}
+
+func (q *Queries) ListCompatEndpointsForEvent(ctx context.Context, arg ListCompatEndpointsForEventParams) ([]WebhookEndpoint, error) {
+	rows, err := q.db.Query(ctx, listCompatEndpointsForEvent, arg.TenantID, arg.EventType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WebhookEndpoint
+	for rows.Next() {
+		var i WebhookEndpoint
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Url,
+			&i.SecretEnc,
+			&i.Events,
+			&i.Enabled,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Format,
+			&i.Name,
+			&i.BasicLogin,
+			&i.BasicPasswordEnc,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompatWebhooks = `-- name: ListCompatWebhooks :many
+SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc, count(*) OVER ()::bigint AS total FROM webhook_endpoints
+WHERE tenant_id = $1 AND format = 'compat'
+ORDER BY name, created_at, id
+LIMIT $3 OFFSET $2
+`
+
+type ListCompatWebhooksParams struct {
+	TenantID string
+	Off      int32
+	Lim      int32
+}
+
+type ListCompatWebhooksRow struct {
+	ID               string
+	TenantID         string
+	Url              string
+	SecretEnc        []byte
+	Events           []string
+	Enabled          bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	Format           string
+	Name             string
+	BasicLogin       string
+	BasicPasswordEnc []byte
+	Total            int64
+}
+
+func (q *Queries) ListCompatWebhooks(ctx context.Context, arg ListCompatWebhooksParams) ([]ListCompatWebhooksRow, error) {
+	rows, err := q.db.Query(ctx, listCompatWebhooks, arg.TenantID, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCompatWebhooksRow
+	for rows.Next() {
+		var i ListCompatWebhooksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Url,
+			&i.SecretEnc,
+			&i.Events,
+			&i.Enabled,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Format,
+			&i.Name,
+			&i.BasicLogin,
+			&i.BasicPasswordEnc,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEndpointsForEvent = `-- name: ListEndpointsForEvent :many
 SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc FROM webhook_endpoints
-WHERE tenant_id = $1 AND enabled AND $2::text = ANY (events)
+WHERE tenant_id = $1 AND enabled AND format = 'native' AND $2::text = ANY (events)
 `
 
 type ListEndpointsForEventParams struct {
@@ -194,6 +391,7 @@ type ListEndpointsForEventParams struct {
 	EventType string
 }
 
+// Native-format endpoints only; Kinescope-format ones get their own payloads (ListCompatEndpointsForEvent).
 func (q *Queries) ListEndpointsForEvent(ctx context.Context, arg ListEndpointsForEventParams) ([]WebhookEndpoint, error) {
 	rows, err := q.db.Query(ctx, listEndpointsForEvent, arg.TenantID, arg.EventType)
 	if err != nil {
@@ -275,7 +473,7 @@ func (q *Queries) ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeli
 }
 
 const listWebhookEndpoints = `-- name: ListWebhookEndpoints :many
-SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc FROM webhook_endpoints WHERE tenant_id = $1 ORDER BY created_at
+SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc FROM webhook_endpoints WHERE tenant_id = $1 AND format = 'native' ORDER BY created_at
 `
 
 func (q *Queries) ListWebhookEndpoints(ctx context.Context, tenantID string) ([]WebhookEndpoint, error) {
@@ -352,6 +550,52 @@ func (q *Queries) RecordDeliveryAttempt(ctx context.Context, arg RecordDeliveryA
 		&i.LastAttemptAt,
 		&i.DeliveredAt,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateCompatWebhook = `-- name: UpdateCompatWebhook :one
+UPDATE webhook_endpoints
+SET url = $1, events = $2, name = $3, basic_login = $4,
+    basic_password_enc = $5, updated_at = now()
+WHERE id = $6 AND tenant_id = $7 AND format = 'compat'
+RETURNING id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc
+`
+
+type UpdateCompatWebhookParams struct {
+	Url              string
+	Events           []string
+	Name             string
+	BasicLogin       string
+	BasicPasswordEnc []byte
+	ID               string
+	TenantID         string
+}
+
+func (q *Queries) UpdateCompatWebhook(ctx context.Context, arg UpdateCompatWebhookParams) (WebhookEndpoint, error) {
+	row := q.db.QueryRow(ctx, updateCompatWebhook,
+		arg.Url,
+		arg.Events,
+		arg.Name,
+		arg.BasicLogin,
+		arg.BasicPasswordEnc,
+		arg.ID,
+		arg.TenantID,
+	)
+	var i WebhookEndpoint
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Url,
+		&i.SecretEnc,
+		&i.Events,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Format,
+		&i.Name,
+		&i.BasicLogin,
+		&i.BasicPasswordEnc,
 	)
 	return i, err
 }

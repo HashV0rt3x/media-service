@@ -38,6 +38,10 @@ func (s State) String() string {
 // ErrInvalidTransition is returned for transitions the state machine forbids.
 var ErrInvalidTransition = errors.New("invalid video state transition")
 
+// ReasonUploadExpired is the failure reason of an upload that was abandoned (not completed within
+// the incomplete-upload TTL). The compatibility API reports such videos as "aborted".
+const ReasonUploadExpired = "upload was not completed in time"
+
 // allowed maps each status to the statuses it may move to.
 //
 //	created → uploading → uploaded → processing → ready | failed

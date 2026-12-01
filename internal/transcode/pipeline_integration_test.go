@@ -3,6 +3,7 @@ package transcode_test
 import (
 	"context"
 	"errors"
+	"image/jpeg"
 	"io"
 	"log/slog"
 	"os"
@@ -33,6 +34,9 @@ type events struct {
 }
 
 func (e *events) Publish(_ context.Context, _ pgx.Tx, _ string, ev video.Event) error {
+	if ev.Type == video.EventStatusChanged { // internal (compat webhooks); native subscribers never see it
+		return nil
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.got[ev.Video.ID] = append(e.got[ev.Video.ID], ev.Type)
@@ -428,5 +432,51 @@ func TestMaintenancePurgesFailedSources(t *testing.T) {
 	v, _ := h.videos.GetAny(ctx, id)
 	if v.SourcePurgedAt == nil || v.Status != "failed" {
 		t.Fatalf("video %+v", v)
+	}
+}
+
+// TestFramePoster: a compat "poster by time" renders one frame from the best rendition without
+// touching the source, and a time past the end fails permanently (no retries).
+func TestFramePoster(t *testing.T) {
+	h := newHarness(t, 0)
+	ctx := context.Background()
+	id := h.upload(t, "sample_720p.mp4")
+	h.start(t)
+	v := h.waitFinal(t, []string{id}, 2*time.Minute)[id]
+	if v.Status != "ready" {
+		t.Fatalf("video %s", v.Status)
+	}
+	// the source may be gone: the frame comes from the HLS rendition
+	if err := h.store.Delete(ctx, storage.UploadKey(id)); err != nil {
+		t.Fatal(err)
+	}
+	q := db.New(h.pool)
+	w := &transcode.PosterWorker{Pool: h.pool, Store: h.store, Tools: h.tools, WorkDir: t.TempDir(), Log: h.log}
+	run := func(at float64) db.Poster {
+		p, err := q.CreatePoster(ctx, db.CreatePosterParams{TenantID: h.tenant.ID, VideoID: id, Source: transcode.PosterSourceFrame, FromTime: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = w.Work(ctx, &river.Job[queue.PosterArgs]{JobRow: &rivertype.JobRow{ID: 2, Kind: "poster", Attempt: 1, MaxAttempts: 3},
+			Args: queue.PosterArgs{PosterID: p.ID}})
+		p, _ = q.GetPoster(ctx, p.ID)
+		return p
+	}
+	ok := run(*v.DurationSeconds / 2)
+	if ok.Status != "done" || ok.StorageKey == nil || *ok.StorageKey != storage.ExtraPosterKey(id, ok.ID) {
+		t.Fatalf("poster: %+v", ok)
+	}
+	f, err := h.store.Open(ctx, *ok.StorageKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := jpeg.DecodeConfig(f)
+	_ = f.Close()
+	if err != nil || img.Width < 640 {
+		t.Fatalf("poster image: %+v %v", img, err)
+	}
+	bad := run(*v.DurationSeconds + 5)
+	if bad.Status != "error" || bad.FailureReason == nil || !strings.Contains(*bad.FailureReason, "beyond the video duration") {
+		t.Fatalf("poster past the end: %+v", bad)
 	}
 }

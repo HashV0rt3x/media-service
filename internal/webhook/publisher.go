@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"media-service/internal/db"
+	"media-service/internal/kinescopecompat/kstatus"
 	"media-service/internal/video"
 )
 
@@ -85,6 +86,9 @@ func payloadFor(v db.Video) map[string]any {
 
 // Publish implements video.Events.
 func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, tenantID string, ev video.Event) error {
+	if ev.Type == video.EventStatusChanged {
+		return p.publishCompatStatus(ctx, tx, tenantID, ev)
+	}
 	q := db.New(tx)
 	eps, err := q.ListEndpointsForEvent(ctx, db.ListEndpointsForEventParams{TenantID: tenantID, EventType: ev.Type})
 	if err != nil {
@@ -124,11 +128,16 @@ func (p *Publisher) insert(ctx context.Context, tx pgx.Tx, eps []db.WebhookEndpo
 	if err != nil {
 		return nil, fmt.Errorf("marshal event: %w", err)
 	}
+	return p.insertBody(ctx, tx, eps, env.ID, env.Type, body)
+}
+
+// insertBody stores one delivery per endpoint with body as the exact payload and enqueues it in tx.
+func (p *Publisher) insertBody(ctx context.Context, tx pgx.Tx, eps []db.WebhookEndpoint, eventID, eventType string, body []byte) ([]string, error) {
 	q := db.New(tx)
 	ids := make([]string, 0, len(eps))
 	for _, ep := range eps {
 		d, err := q.CreateWebhookDelivery(ctx, db.CreateWebhookDeliveryParams{
-			EndpointID: ep.ID, TenantID: ep.TenantID, EventID: env.ID, EventType: env.Type, Payload: body,
+			EndpointID: ep.ID, TenantID: ep.TenantID, EventID: eventID, EventType: eventType, Payload: body,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("create delivery: %w", err)
@@ -139,4 +148,53 @@ func (p *Publisher) insert(ctx context.Context, tx pgx.Tx, eps []db.WebhookEndpo
 		ids = append(ids, d.ID)
 	}
 	return ids, nil
+}
+
+// CompatStatusEvent is the Kinescope-format status webhook (contract §13).
+const CompatStatusEvent = "media.update.status"
+
+// CompatStatusPayload is its JSON body: {"event": ..., "data": {"id", "status", "message"?}}.
+type CompatStatusPayload struct {
+	Event string           `json:"event"`
+	Data  CompatStatusData `json:"data"`
+}
+
+// CompatStatusData is the "data" object of CompatStatusPayload.
+type CompatStatusData struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"`
+	Message string `json:"message,omitempty"`
+}
+
+// publishCompatStatus sends media.update.status to the tenant's Kinescope-format endpoints when
+// the mapped status changes (with the tenant's compat_strict_done setting, a ready-partial →
+// ready transition is processing → done; without it, nothing changes and nothing is sent).
+func (p *Publisher) publishCompatStatus(ctx context.Context, tx pgx.Tx, tenantID string, ev video.Event) error {
+	q := db.New(tx)
+	eps, err := q.ListCompatEndpointsForEvent(ctx, db.ListCompatEndpointsForEventParams{TenantID: tenantID, EventType: CompatStatusEvent})
+	if err != nil {
+		return fmt.Errorf("list compat endpoints: %w", err)
+	}
+	if len(eps) == 0 {
+		return nil
+	}
+	t, err := q.GetTenant(ctx, tenantID)
+	if err != nil {
+		return fmt.Errorf("tenant: %w", err)
+	}
+	v := ev.Video
+	now := kstatus.Of(video.State{Status: video.Status(v.Status), Partial: v.Partial}, v.FailureReason, t.CompatStrictDone)
+	if prev, ok := ev.Data["previous"].(video.State); ok && kstatus.Of(prev, nil, t.CompatStrictDone) == now {
+		return nil
+	}
+	body := CompatStatusPayload{Event: CompatStatusEvent, Data: CompatStatusData{ID: v.ID, Status: now}}
+	if (now == kstatus.Error || now == kstatus.Aborted) && v.FailureReason != nil {
+		body.Data.Message = *v.FailureReason
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("marshal event: %w", err)
+	}
+	_, err = p.insertBody(ctx, tx, eps, newUUID(), CompatStatusEvent, b)
+	return err
 }

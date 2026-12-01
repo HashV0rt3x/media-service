@@ -3,6 +3,8 @@ package video_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -14,15 +16,21 @@ import (
 )
 
 type recorder struct {
-	mu     sync.Mutex
-	events []string
-	jobs   []string
-	fail   bool
+	mu      sync.Mutex
+	events  []string // native events (what webhook subscribers can receive)
+	changes []string // internal video.status_changed: "previous→new"
+	jobs    []string
+	fail    bool
 }
 
 func (r *recorder) Publish(_ context.Context, _ pgx.Tx, _ string, ev video.Event) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if ev.Type == video.EventStatusChanged {
+		prev, _ := ev.Data["previous"].(video.State)
+		r.changes = append(r.changes, fmt.Sprintf("%s/%v→%s/%v", prev.Status, prev.Partial, ev.Video.Status, ev.Video.Partial))
+		return nil
+	}
 	r.events = append(r.events, ev.Type)
 	return nil
 }
@@ -117,6 +125,12 @@ func TestServiceLifecycle(t *testing.T) {
 	}
 	if err := svc.Delete(ctx, tn.ID, v.ID); !errors.Is(err, video.ErrNotFound) {
 		t.Fatalf("double delete: %v", err)
+	}
+	// every transition also emits the internal status change with the previous state (Phase 14)
+	wantChanges := []string{"created/false→uploading/false", "uploading/false→uploaded/false", "uploaded/false→processing/false",
+		"processing/false→ready/true", "ready/true→ready/false"}
+	if strings.Join(rec.changes, " ") != strings.Join(wantChanges, " ") {
+		t.Fatalf("status changes %v, want %v", rec.changes, wantChanges)
 	}
 	want := []string{video.EventPartialReady, video.EventReady, video.EventDeleted}
 	if len(rec.events) != len(want) {

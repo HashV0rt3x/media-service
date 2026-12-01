@@ -624,7 +624,7 @@ func (w *MaintenanceWorker) Work(ctx context.Context, job *river.Job[queue.Maint
 		return err
 	}
 	for _, v := range stale {
-		if _, err := w.Videos.Fail(ctx, v.ID, "upload was not completed in time"); err != nil {
+		if _, err := w.Videos.Fail(ctx, v.ID, video.ReasonUploadExpired); err != nil {
 			log.Warn("expire upload", "video_id", v.ID, "err", err)
 			continue
 		}
