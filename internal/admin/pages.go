@@ -74,7 +74,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "overview", pd)
 }
 
-// overviewData collects the dashboard numbers (also used by the design comparison page).
+// overviewData collects the dashboard numbers.
 func (s *Server) overviewData(ctx context.Context) (overviewView, error) {
 	v := overviewView{GrafanaURL: strings.TrimRight(s.Config.GrafanaURL, "/")}
 	var err error

@@ -1,18 +1,16 @@
-"""Admin v2 design preview: screenshots of every admin page (desktop + mobile, light + dark), the
-palette comparison page /admin/_design and each palette applied to the whole panel.
+"""Admin v2: screenshots of every admin page (desktop + mobile, light + dark) with design checks.
 
   ADMIN_EMAIL=… ADMIN_PASSWORD=… [TOTP_EMAIL=… TOTP_PASSWORD=…] E2E_SHOTS=/shots \
   E2E_STATE=/state [E2E_SEED=1] [E2E_DATA=/data] python3 e2e/admin_v2_shots.py
 
 TOTP_EMAIL is a separate throwaway dev account: the script enrols it in 2FA (secret kept in
 $E2E_STATE) to capture the second sign-in step. The main admin's account is never changed.
-Needs ADMIN_DESIGN_PREVIEW=true on the API.
 
 Checks: theme toggle saved per user, collapsed sidebar remembered, mobile drawer opens/closes,
 no horizontal page scroll, no console errors (CSP violations, 404s), every image loads and has
 width/height, every 3D icon is shown at most at its source's native size (never upscaled),
 icon-only controls have an accessible name, WCAG AA (4.5:1) for the text colour tokens on their
-surfaces — page tokens, sidebar, buttons — on every page and in every palette panel.
+surfaces — page tokens, sidebar, buttons — on every page.
 """
 
 import base64
@@ -90,12 +88,6 @@ def set_theme(page, want):
         check(f"theme toggle request ({want})", resp.value.status == 204, f"status={resp.value.status}")
         page.reload()
     check(f"theme {want} saved per user (after reload)", theme(page) == want, f"data-theme={theme(page)}")
-
-
-def set_palette(page, p):
-    page.goto(f"{BASE}/admin/_design")
-    page.click(f"form[action='/admin/_design/palette'] button[value='{p}']")
-    page.wait_for_load_state()
 
 
 def seed(page):
@@ -183,7 +175,7 @@ def first_href(page, path, sel):
 
 
 def main():
-    os.makedirs(os.path.join(SHOTS, "palettes"), exist_ok=True)
+    os.makedirs(SHOTS, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
         desk = browser.new_context(**DESK)
@@ -192,14 +184,13 @@ def main():
         check("admin signed in", "/admin/login" not in page.url, page.url)
         if SEED:
             seed(page)
-        set_palette(page, "")
         vid = first_href(page, "/admin/videos?status=ready", "a.row-link")
         tid = first_href(page, "/admin/tenants", "a.row-link")
         wid = first_href(page, "/admin/webhooks", "a.row-link")
         pages = [("overview", "/admin/"), ("videos", "/admin/videos"), ("video", vid), ("upload", "/admin/upload"),
                  ("tenants", "/admin/tenants"), ("tenant", tid), ("apikeys", "/admin/apikeys"), ("webhooks", "/admin/webhooks"),
                  ("webhook", wid), ("audit", "/admin/audit"), ("account", "/admin/account"),
-                 ("error-404", "/admin/videos/00000000-0000-4000-8000-000000000000"), ("design", "/admin/_design")]
+                 ("error-404", "/admin/videos/00000000-0000-4000-8000-000000000000")]
         check("detail pages found", all(x for _, x in pages), json.dumps(pages))
 
         mob = browser.new_context(**MOB)
@@ -243,7 +234,7 @@ def main():
                     pg.goto(BASE + path)
                     if ctx_name == "mobile":
                         check(f"mobile {th} {name}: theme from the server", theme(pg) == th)
-                    audit(pg, f"{ctx_name} {th} {name}", ".pal" if name == "design" else None)
+                    audit(pg, f"{ctx_name} {th} {name}")
                     shot(pg, f"{ctx_name}-{th}-{name}")
             # signed-out pages follow the browser's colour scheme
             for ctx_name, (ap, tp) in anon.items():
@@ -269,27 +260,6 @@ def main():
             check(f"mobile {th}: Escape closes the drawer",
                   mpage.evaluate("() => getComputedStyle(document.getElementById('sidebar')).visibility") == "hidden")
 
-            # palettes: comparison sections + each palette on the real Overview and Videos
-            if th == "light":
-                # side by side needs room: 1920 px wide, top bar not sticky for element shots
-                wide = watch(browser.new_context(viewport={"width": 1920, "height": 1080}, locale="uz-UZ").new_page())
-                wide.context.add_cookies([c for c in desk.cookies() if c["name"].startswith("__Host-ms_admin")])
-                wide.goto(f"{BASE}/admin/_design")
-                audit(wide, "design 1920", ".pal")
-                wide.evaluate("() => { document.querySelector('.topbar').style.position = 'static'; }")
-                for pal in ("a", "b", "c"):
-                    wide.locator(f"#palette-{pal}").screenshot(path=os.path.join(SHOTS, "palettes", f"compare-{pal}.png"))
-                shot(wide, "palettes/compare-all")
-                wide.context.close()
-                mpage.goto(f"{BASE}/admin/_design")
-                shot(mpage, "palettes/compare-all-mobile")
-            for pal in ("a", "b", "c"):
-                set_palette(page, pal)
-                for name, path in (("overview", "/admin/"), ("videos", "/admin/videos")):
-                    page.goto(BASE + path)
-                    audit(page, f"palette {pal} {th} {name}")
-                    shot(page, f"palettes/{pal}-{th}-{name}")
-            set_palette(page, "")
 
         page.goto(f"{BASE}/admin/")
         page.click("[data-sidebar-toggle]")

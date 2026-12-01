@@ -23,15 +23,9 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"nav.label": "Asosiy menyu", "nav.overview": "Umumiy ko'rinish", "nav.videos": "Videolar", "nav.upload": "Yuklash",
 		"nav.tenants": "Tenantlar", "nav.apikeys": "API kalitlar", "nav.webhooks": "Webhook'lar", "nav.audit": "Audit jurnali",
 		"nav.account": "Hisob", "nav.logout": "Chiqish",
-		"nav.design": "Dizayn", "common.actions": "Amallar",
+		"common.actions": "Amallar",
 		"login.subtitle": "media-service boshqaruv paneli", "tenants.subtitle": "Mijoz tizimlari, ularning cheklovlari va embed domenlari",
 		"keys.subtitle": "Tenantlar API orqali ulanadigan kalitlar (faqat xeshi saqlanadi)", "audit.subtitle": "Admin paneldagi barcha muhim amallar",
-		"design.title": "Dizayn variantlari", "design.subtitle": "Bir xil Umumiy ko'rinish va Videolar mazmuni uch xil palitrada, yorug' va qorong'i rejimda.",
-		"design.apply": "Butun panelni ko'rish:", "design.placeholder": "Joriy (vaqtinchalik)", "design.light": "Yorug'", "design.dark": "Qorong'i",
-		"design.link":   "Havola",
-		"design.a_name": "A — Toza neytral", "design.a_desc": "Oq va juda och kulrang fon, to'q slate matn, bitta kuchli indigo urg'u, gradientlarsiz.",
-		"design.b_name": "B — Zamonaviy ko'k", "design.b_desc": "Tiniq oq fon, to'q dengiz-ko'k yon panel, yorqin ko'k urg'u; gradient faqat asosiy tugmada.",
-		"design.c_name": "C — Premium qorong'i", "design.c_desc": "Har ikkala rejimda qorong'i yon panel, zumrad urg'u, yuqori kontrastli kontent.",
 		"nav.skip": "Asosiy qismga o'tish", "nav.open_menu": "Menyuni ochish", "nav.close_menu": "Menyuni yopish",
 		"nav.collapse": "Yon panelni yig'ish", "nav.sec_content": "Kontent", "nav.sec_manage": "Boshqaruv",
 		"theme.toggle": "Yorug'/qorong'i mavzu", "lang.label": "Til",
@@ -131,15 +125,9 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"nav.label": "Main menu", "nav.overview": "Overview", "nav.videos": "Videos", "nav.upload": "Upload",
 		"nav.tenants": "Tenants", "nav.apikeys": "API keys", "nav.webhooks": "Webhooks", "nav.audit": "Audit log",
 		"nav.account": "Account", "nav.logout": "Log out",
-		"nav.design": "Design", "common.actions": "Actions",
+		"common.actions": "Actions",
 		"login.subtitle": "media-service control panel", "tenants.subtitle": "Client systems, their limits and embed domains",
 		"keys.subtitle": "Keys tenants use for the API (only a hash is stored)", "audit.subtitle": "Every security-relevant action in the admin panel",
-		"design.title": "Design options", "design.subtitle": "The same Overview and Videos content in three palettes, light and dark.",
-		"design.apply": "Preview the whole panel:", "design.placeholder": "Current (placeholder)", "design.light": "Light", "design.dark": "Dark",
-		"design.link":   "Link",
-		"design.a_name": "A — Clean neutral", "design.a_desc": "White and very light gray background, dark slate text, one strong indigo accent, no gradients.",
-		"design.b_name": "B — Modern blue", "design.b_desc": "Crisp white background, deep navy sidebar, bright blue accent; the only gradient is on the primary button.",
-		"design.c_name": "C — Dark-first premium", "design.c_desc": "Dark sidebar in both themes, emerald accent, high-contrast content area.",
 		"nav.skip": "Skip to content", "nav.open_menu": "Open menu", "nav.close_menu": "Close menu",
 		"nav.collapse": "Collapse sidebar", "nav.sec_content": "Content", "nav.sec_manage": "Management",
 		"theme.toggle": "Light/dark theme", "lang.label": "Language",
@@ -374,7 +362,7 @@ func funcsFor(lang string) template.FuncMap {
 func parsePages() (map[string]*template.Template, error) {
 	pages := map[string]*template.Template{}
 	for _, p := range []string{"login", "totp", "error", "overview", "tenants", "tenant", "apikeys", "videos", "video",
-		"upload", "webhooks", "webhook", "audit", "account", "design"} {
+		"upload", "webhooks", "webhook", "audit", "account"} {
 		t, err := template.New(p).Funcs(baseFuncs).ParseFS(adminassets.Templates,
 			"templates/layout.html", "templates/sprite.html", "templates/"+p+".html")
 		if err != nil {

@@ -5,12 +5,9 @@
 
 ## Status
 
-- **Current phase:** 12 — Admin v2 (branch `feat/admin-v2`, from `feat/admin-ui`). Part 1
-  design **review round 2 done, waiting for Jaloliddin**: pick palette A, B or C and approve the
-  whole panel (all pages are on the new design; screenshots in
-  `docs/admin-screenshots/v2-preview/`, palettes in `…/palettes/`). Next after approval: make the
-  chosen palette the default and drop the other two and `/admin/_design`, then Part 2 (roles),
-  then Part 3 (folder upload). Nothing of Parts 2–3 is started.
+- **Current phase:** 12 — Admin v2 (branch `feat/admin-v2`). Part 1 design **approved**
+  (2026-12-01, palette B "modern blue"). Now: Part 2 (users, roles, tenant isolation), then Part 3
+  (folder upload).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -902,4 +899,10 @@ reload-safe), duplicate handling, role checks; Playwright in Chrome/Firefox/WebK
     on the Demo tenant (deliveries fail by design) and a throwaway admin `screens-2fa@media.local`
     with 2FA (to show the second sign-in step; password and TOTP secret only in the session
     scratchpad, not in the repo).
+- **Approved** (Jaloliddin, 2026-12-01): palette B + overall design. B is now the only token set in
+  `admin.css`; palettes A/C, `/admin/_design`, the palette cookie and `ADMIN_DESIGN_PREVIEW` are
+  removed. The throwaway admin `screens-2fa@media.local` was deleted from the dev database (its
+  12 sessions cascaded; audit rows keep the email) and its scratchpad password/TOTP files were
+  deleted. The failing demo webhook (`https://lms.example.invalid/hooks/media`, Demo tenant) stays
+  for now — **remove before the pilot** (listed under Needs Jaloliddin).
 
