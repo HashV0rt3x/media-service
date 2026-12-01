@@ -176,11 +176,15 @@
       }
     } catch (e) { /* ignore */ }
   };
+  var announceFS = function (type) {
+    try { root.dispatchEvent(new CustomEvent("ms-fullscreen", { detail: { active: !!fsElement() || isPseudo(), type: type } })); } catch (e) { /* old browsers */ }
+  };
   var setPseudo = function (on) {
     root.classList.toggle("pseudo-fs", on);
     document.documentElement.classList.toggle("pseudo-fs-active", on);
     fsBtn.setAttribute("aria-pressed", on ? "true" : "false");
     notifyParent(on);
+    announceFS("pseudo");
   };
   var isPseudo = function () { return root.classList.contains("pseudo-fs"); };
   var toggle = function () {
@@ -190,6 +194,12 @@
     } else {
       setPseudo(!isPseudo());
     }
+  };
+  document.addEventListener("fullscreenchange", function () { announceFS("video"); });
+  document.addEventListener("webkitfullscreenchange", function () { announceFS("video"); });
+  window.MSPlayer.fullscreen = {
+    active: function () { return !!fsElement() || isPseudo(); },
+    set: function (on) { if ((!!fsElement() || isPseudo()) !== !!on) toggle(); }
   };
   fsBtn.hidden = false;
   fsBtn.addEventListener("click", toggle);
