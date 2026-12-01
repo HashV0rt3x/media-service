@@ -64,6 +64,7 @@ type Server struct {
 	q          *db.Queries
 	csrfKey    []byte
 	loginLimit *ratelimit.Limiter
+	linkLimit  *ratelimit.Limiter // test-link generation per user
 	pages      map[string]*template.Template
 }
 
@@ -103,6 +104,8 @@ func New(d Deps) (*Server, error) {
 		csrfKey: m.Sum(nil),
 		// 10 login attempts per IP, refilling one every 90 s.
 		loginLimit: ratelimit.New(1.0/90, 10),
+		// 20 test links in a row per user, then one every 6 s (each one is an audit entry).
+		linkLimit: ratelimit.New(1.0/6, 20),
 	}
 	pages, err := parsePages()
 	if err != nil {
@@ -164,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/folders/{id}/delete", s.deleteFolderPage)
 				r.Post("/folders/{id}/delete", s.deleteFolder)
 			})
+			r.With(s.require(permTestLinks)).Post("/videos/{id}/test-link", s.createTestLink)
 			r.With(s.require(permManageKeys)).Group(func(r chi.Router) {
 				r.Get("/apikeys", s.apiKeysPage)
 				r.Post("/apikeys", s.createAPIKey)

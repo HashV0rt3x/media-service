@@ -1023,3 +1023,39 @@ reload-safe), duplicate handling, role checks; Playwright in Chrome/Firefox/WebK
   mobile queue header now wraps its buttons below the title); `v2/e2e/` updated. Temporary
   accounts used for the runs were deleted afterwards.
 
+### Follow-up: "Test links" on the video page (2026-12-01)
+- Video page box **"Test havolalar" / "Test links"** for ready (not deleted) videos: TTL selector
+  5 min / 1 h / 24 h, buttons **"Copy embed URL"** and **"Copy HLS URL"**. Each click asks the
+  server for a fresh token, copies the URL (Safari-safe `ClipboardItem` with a promise; falls
+  back to selecting the URL in a read-only field) and shows the expiry (Tashkent time). Without
+  JavaScript the form posts and the page is re-rendered with the link.
+- `POST /admin/videos/{id}/test-link` behind a new permission **`links`** (platform_admin,
+  tenant_admin, tenant_editor; viewers 403). The video is loaded and checked against the session's
+  scope (other tenant → 404); the token's tenant is the video's own, form values are never used.
+  TTL must be exactly 300 / 3600 / 86400 s (400 otherwise); not ready or deleted → 409. Embed
+  tokens are the same `met.` tokens as the API's playback-token endpoint (watermark
+  `test:<email>`); HLS links are the same nginx `secure_link` URLs. Base URL = `PUBLIC_BASE_URL`.
+- Audit: every generation writes `video.test_link` with the video's tenant, the user and IP;
+  details = kind, ttl_seconds, expires_at — never the token or URL. Rate limit per user: 20 in a
+  row, then 1 every 6 s (429).
+- Tests: `TestTestLinks` — box visible only to editor/admin/platform and only for ready videos;
+  embed token verifies, carries the video's tenant (forged `tenant`/`tenant_id` ignored), expires
+  exactly after the TTL, is not an upload token, is fresh per click; HLS URL equals the secure
+  link for each TTL; 11 invalid TTL/kind inputs → 400 and not audited; viewer 403; cross-tenant
+  404 in both directions and for unknown ids, not audited; platform admin on tenant B gets B's
+  tenant in the token; not ready / deleted → 409; audit rows (tenant, admin, IP, exact details,
+  no token) and tenant B's admin cannot see A's entries; no-JS page render with `no-store`; rate
+  limit per user without affecting others. `TestTestLinkPublicBase` (PUBLIC_BASE_URL used),
+  `TestTestViewer`, `TestValidTestLinkTTL`; route added to `TestRoleMatrix` and
+  `TestIDORCrossTenant`.
+- Browser: `e2e/test_links_e2e.py` against the running stack — **Chrome 19/19, Firefox 18/18,
+  WebKit 18/18** (copy succeeded in all three; Chrome also reads the clipboard back; expiry
+  ≈ now + TTL; the embed URL plays signed out; nginx serves the HLS playlist; tampered token and
+  stretched expiry refused (403); new link per click; audit rows; no console errors).
+- Screenshots: `docs/admin-screenshots/v2/` retaken — 125/125 design checks, new
+  `{desktop,mobile}-{light,dark}-video-test-link.png` and `desktop-*-tenant-admin-video.png`
+  (box shown) next to `desktop-*-viewer-video.png` (box hidden); `v2/e2e/test-links-*.png`.
+- Also fixed: primary buttons flashed pale on hover (the gradient vanished while the hover colour
+  faded in from transparent); the hover colour now sits under the gradient.
+- Temporary accounts used for the runs were deleted afterwards.
+
