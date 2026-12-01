@@ -1,0 +1,161 @@
+{
+ "ok": true,
+ "checks": {
+  "served 200": {
+   "ok": true,
+   "detail": "200"
+  },
+  "CSP hashes, no unsafe-inline": {
+   "ok": true,
+   "detail": "default-src 'none'; style-src 'sha256-H9Iz+fAvoTfa753Y/KjFkb0vAGWo1k9GBcBRZ9VjkMY='; script-src 'sha256-xuZ0l/jJ316n36RjjPLYacvaZYUpQIRdBuHBWzKqsF4='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  },
+  "nosniff": {
+   "ok": true,
+   "detail": ""
+  },
+  "script ran under the CSP": {
+   "ok": true,
+   "detail": ""
+  },
+  "default language uz": {
+   "ok": true,
+   "detail": ""
+  },
+  "contrast light": {
+   "ok": true,
+   "detail": []
+  },
+  "accessible names": {
+   "ok": true,
+   "detail": []
+  },
+  "search filters": {
+   "ok": true,
+   "detail": "[\"post /v1/webhooks\", \"get /v1/webhooks\", \"post /v1/webhooks/{id}/test\", \"get /v1/webhooks/{id}/deliveries\", \"delete /v1/webhooks/{id}\"]"
+  },
+  "search empty state": {
+   "ok": true,
+   "detail": ""
+  },
+  "try-it fills every example": {
+   "ok": true,
+   "detail": ""
+  },
+  "try-it in sessionStorage only": {
+   "ok": true,
+   "detail": "{\"s\": \"msk_test_only_value\", \"l\": \"{}\"}"
+  },
+  "base URL trailing slash trimmed": {
+   "ok": true,
+   "detail": ""
+  },
+  "copy button copies the filled command": {
+   "ok": true,
+   "detail": "curl -X POST \"https://media.example.com/v1/videos\" \\\n  -H \"Authorization: Bearer msk_test_only_value\" \\\n  -H \"Content-Ty"
+  },
+  "try-it never sent": {
+   "ok": true,
+   "detail": "[]"
+  },
+  "try-it clear": {
+   "ok": true,
+   "detail": ""
+  },
+  "language en": {
+   "ok": true,
+   "detail": ""
+  },
+  "uz anchor opens the English twin (load)": {
+   "ok": true,
+   "detail": "#en-op-native-createVideo"
+  },
+  "uz anchor opens the English twin (hashchange)": {
+   "ok": true,
+   "detail": "#en-op-native-getVideo"
+  },
+  "theme button → dark": {
+   "ok": true,
+   "detail": ""
+  },
+  "contrast dark": {
+   "ok": true,
+   "detail": []
+  },
+  "served: no console errors": {
+   "ok": true,
+   "detail": "[]"
+  },
+  "served: no other requests": {
+   "ok": true,
+   "detail": "[]"
+  },
+  "contrast dark (system)": {
+   "ok": true,
+   "detail": []
+  },
+  "dark: no console errors": {
+   "ok": true,
+   "detail": "[]"
+  },
+  "mobile light: no horizontal scroll (uz)": {
+   "ok": true,
+   "detail": ""
+  },
+  "mobile light: drawer opens": {
+   "ok": true,
+   "detail": ""
+  },
+  "mobile light: no horizontal scroll (en, reference)": {
+   "ok": true,
+   "detail": ""
+  },
+  "mobile light: no console errors": {
+   "ok": true,
+   "detail": "[]"
+  },
+  "mobile dark: no horizontal scroll (uz)": {
+   "ok": true,
+   "detail": ""
+  },
+  "mobile dark: drawer opens": {
+   "ok": true,
+   "detail": ""
+  },
+  "mobile dark: no horizontal scroll (en, reference)": {
+   "ok": true,
+   "detail": ""
+  },
+  "mobile dark: no console errors": {
+   "ok": true,
+   "detail": "[]"
+  },
+  "offline: script runs": {
+   "ok": true,
+   "detail": ""
+  },
+  "offline: no other requests": {
+   "ok": true,
+   "detail": "[]"
+  },
+  "offline: no console errors": {
+   "ok": true,
+   "detail": "[]"
+  }
+ },
+ "shots": [
+  "01-desktop-light-uz.png",
+  "02-desktop-search-uz.png",
+  "03-desktop-tryit-filled-uz.png",
+  "04-desktop-light-en-reference.png",
+  "05-desktop-light-en-webhooks.png",
+  "06-desktop-dark-en-lifecycle.png",
+  "07-desktop-dark-en-differences.png",
+  "08-desktop-dark-uz.png",
+  "09-mobile-light-uz.png",
+  "10-mobile-light-nav.png",
+  "11-mobile-light-en-reference.png",
+  "12-mobile-dark-uz.png",
+  "13-mobile-dark-nav.png",
+  "14-mobile-dark-en-reference.png"
+ ]
+}
