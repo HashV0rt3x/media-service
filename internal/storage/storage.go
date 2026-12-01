@@ -7,6 +7,7 @@
 //	uploads/<videoID>                 original upload (written by the resumable upload store)
 //	videos/<videoID>/master.m3u8      HLS master playlist
 //	videos/<videoID>/poster.jpg       poster thumbnail
+//	videos/<videoID>/posters/<id>.jpg extra posters (compatibility API)
 //	videos/<videoID>/<rendition>/...  per-rendition playlist, init segment and media segments
 //	videos/<videoID>/audio/<dir>/...  one alternate audio rendition (dir is new for every encode)
 //	videos/<videoID>/subs/<dir>/...   one segmented WebVTT subtitle track (new dir per change)
@@ -51,6 +52,11 @@ func UploadKey(videoID string) string         { return "uploads/" + videoID }
 func VideoPrefix(videoID string) string       { return "videos/" + videoID }
 func MasterPlaylistKey(videoID string) string { return VideoPrefix(videoID) + "/master.m3u8" }
 func PosterKey(videoID string) string         { return VideoPrefix(videoID) + "/poster.jpg" }
+
+// ExtraPosterKey is an additional poster of the compatibility API (frame or uploaded image).
+func ExtraPosterKey(videoID, posterID string) string {
+	return VideoPrefix(videoID) + "/posters/" + posterID + ".jpg"
+}
 func TenantLogoKey(tenantID, contentHash string) string {
 	return "tenants/" + tenantID + "/watermark-" + contentHash + ".png"
 }

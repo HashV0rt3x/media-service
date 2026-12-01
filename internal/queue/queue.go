@@ -72,6 +72,22 @@ func (AudioTrackArgs) InsertOpts() river.InsertOpts {
 	}
 }
 
+// PosterArgs renders one extra poster (frame of the video, or an image fetched from a URL).
+type PosterArgs struct {
+	PosterID string `json:"poster_id"`
+}
+
+func (PosterArgs) Kind() string { return "poster" }
+
+// InsertOpts: small ffmpeg/image work on the transcode queue; one live job per poster.
+func (PosterArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{
+		Queue:       QueueTranscode,
+		MaxAttempts: 3,
+		UniqueOpts:  river.UniqueOpts{ByArgs: true, ByState: liveStates},
+	}
+}
+
 // WebhookArgs delivers one webhook delivery row.
 type WebhookArgs struct {
 	DeliveryID string `json:"delivery_id"`
@@ -168,6 +184,14 @@ func (r *River) EnqueueWebhook(ctx context.Context, tx pgx.Tx, deliveryID string
 func (r *River) EnqueueAudioTrack(ctx context.Context, tx pgx.Tx, trackID string) error {
 	if _, err := r.Client.InsertTx(ctx, tx, AudioTrackArgs{TrackID: trackID}, nil); err != nil {
 		return fmt.Errorf("insert audio track job: %w", err)
+	}
+	return nil
+}
+
+// EnqueuePoster schedules the rendering of a poster (inside the caller's transaction).
+func (r *River) EnqueuePoster(ctx context.Context, tx pgx.Tx, posterID string) error {
+	if _, err := r.Client.InsertTx(ctx, tx, PosterArgs{PosterID: posterID}, nil); err != nil {
+		return fmt.Errorf("insert poster job: %w", err)
 	}
 	return nil
 }
