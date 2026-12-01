@@ -5,9 +5,9 @@
 
 ## Status
 
-- **Current phase:** 13 — Multi-language audio and subtitles (branch `feat/multilang`, from
-  `feat/admin-v2`) — **done**: all "Done when" criteria verified (table at the end of Phase 13).
-  Neither branch is merged to `main`. Next: owner items 18–20 under "Needs Jaloliddin".
+- **Current phase:** 14 — Kinescope-compatible API (VOD core) + importer (branch
+  `feat/kinescope-compat`, from `main`, which already holds Phase 13; the `feat/multilang` branch
+  no longer exists). **Contract written, plan waiting for approval** (see "Phase 14" at the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -29,6 +29,7 @@
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
+| 14 | Kinescope-compatible API (VOD core) + importer | contract done, plan awaiting approval |
 
 ## Environment (Phase 0)
 
@@ -119,6 +120,9 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
 20. **Dev data from Phase 13 tests**: the Demo video "Ko'p tilli dars (e2e)" (2 audio languages,
     4 subtitle tracks — handy to try the player), the folders `tillar-<browser>-…` (sidecar e2e)
     and `e2e-<browser>-…` (folder e2e re-runs). The temporary API key `e2e-multilang` is revoked.
+21. **Kinescope test account (Phase 14)** — a Kinescope account or a customer's read-only API
+    token, to settle the open points in `docs/kinescope-compat/contract.md` §15 and to run
+    `mediactl import kinescope` against real data (until then: mock server only).
 
 ## Decisions log
 
@@ -1181,4 +1185,112 @@ emulation), screenshots, ADR 0012.
 | Subtitles visible in iOS (WebKit) fullscreen emulation | `multilang_e2e.py` WebKit iPhone 13 check + screenshot |
 | Screenshots updated | `docs/admin-screenshots/v2/` and `v2/e2e/` |
 | ADR written | `docs/adr/0012-multilang-audio-subtitles.md` |
+
+---
+
+## Phase 14 — Kinescope-compatible API (VOD core) + importer
+
+### Contract (done 2026-12-01)
+`docs/kinescope-compat/contract.md`, written only from docs.kinescope.com (18 pages, each section
+tagged with its URL). There is no public OpenAPI file, so `kinescope-compat.yaml` will be written
+by hand from the contract. Findings that shape the plan:
+- Tokens are plain UUIDs (no prefix) → separate hashed lookup table, not our `api_keys.prefix`.
+- IDs come as UUID, UUID without dashes, or 22-char base58 (error 400301); imported videos may
+  also have a numeric `short_id` used in old play links → alias table.
+- Upload step 2 (the returned endpoint) carries **no token**: the URL is the capability.
+- Kinescope webhooks are **unsigned** and use HTTP Basic (`login`/`password`); our HMAC headers
+  are added on top.
+- The iframe ↔ script `postMessage` protocol is undocumented → our IFrame API script and our
+  embed page speak our own protocol; customers switch the script URL too.
+- `hls_link` must stay short-lived and signed (our rule) — documented deviation.
+- 15 points need a real account (§15 of the contract) — owner item, see below.
+
+### Plan
+**Part 1 — spec and test harness.** `docs/kinescope-compat/kinescope-compat.yaml` (OpenAPI 3.1,
+every in-scope endpoint, envelopes, error schema, 501 list). Contract tests in
+`internal/kinescopecompat/contract_test.go`: table-driven, each in-scope endpoint called against a
+real Postgres; responses validated against the YAML (decision D3) plus exact checks for envelope,
+status codes and error codes.
+
+**Part 2 — data and auth.** One migration:
+- `folders.kind` (`folder` | `project`, projects only at the root) + `privacy_type`,
+  `privacy_domains` on projects and videos (D1);
+- `videos`: `description`, `subtitle`, `tags`, `version`, `privacy_type`, `privacy_domains`;
+- `posters` (tenant-scoped, many per video, one `active` by partial unique index; the existing
+  auto poster becomes the first row);
+- `compat_tokens` (tenant, sha256 of the UUID token, scopes `read`/`write`/`delete`, created_at,
+  last_used_at, revoked_at) — issued by `mediactl apikey create --compat` and in the admin Keys page;
+- `id_aliases` (kind, alias text, target UUID; globally unique so embed links stay unambiguous);
+- `webhook_endpoints`: `format` (`native` | `compat`), `name`, `basic_login`,
+  `basic_password_enc` (AES-GCM like the secret).
+Auth middleware: Bearer UUID → constant-time hash compare → tenant + scopes; Kinescope error codes
+100101/100102/100103.
+
+**Part 3 — API host (`COMPAT_API_HOST`).** `internal/kinescopecompat` with chi routes for projects,
+folders, videos (list/get/patch/move/delete), subtitles, posters, privacy domains, webhooks; an
+ID parser (UUID / no-dash / base58 / alias); `order` parser; envelope + error writer; status
+mapping (contract §7.1); 501501 table for out-of-scope paths. Handlers only translate: all writes
+go through `internal/video`, `internal/tracks`, folder and webhook services (small additions there
+where a field is new — e.g. move, tags, privacy). Rate limits and the role check reuse our
+middleware. `media.update.status` is published by a compat formatter on the existing webhook
+publisher (same retries, plus Basic auth).
+
+**Part 4 — uploader host (`COMPAT_UPLOADER_HOST`).** `/v2/init` → creates the video (status
+`pending`) and a 24 h single-use upload ID; `/v2/upload/<id>` → tusd (HEAD/PATCH) and plain POST,
+no token; `/v2/video` with raw body, `X-Video-URL` (SSRF-safe fetcher: public IPs only after DNS,
+no private redirects, size/time limits; YouTube → 501) and `X-Replace-Video-ID`; `/v2/poster`
+(URL through the same fetcher). **Replace** is new for us: the worker transcodes into a new
+version directory, the old renditions keep playing, the master playlist switches atomically when
+the new 360p is ready, old directories go to `track_garbage`; 409322 while a replace runs.
+
+**Part 5 — player host (`COMPAT_PLAYER_HOST`, `COMPAT_PLAYER_SCRIPT_HOST`).** `/embed/<id>` and
+`/<id>` reuse our embed page with a query-parameter adapter (contract §12.2, incl. `seek`/
+`duration` fragments, `t`, `quality`, `texttrack`, `audiotrack`, `no_poster`, `background`);
+`/<id>/poster…` paths; frame-ancestors from video → project → tenant (contract §10).
+`/latest/iframe.player.js`: new from-scratch script (factory, `create`, all methods/events in §12.3,
+`?auto` + `?enableIframeApi`), our own versioned `postMessage` protocol with origin checks.
+No Kinescope name, logo or text in any UI. Demo page `examples/kinescope-client/iframe-demo.html`;
+Playwright in Chrome, Firefox, WebKit (create, play/pause/seek, events order, fragment params,
+two players with auto-connect, destroy).
+
+**Part 6 — importer (`mediactl import kinescope`).** `internal/kinescopeimport`: client for the
+documented read endpoints (projects, folders, videos, subtitles, posters) with a token-bucket
+limiter (default 5 req/s, below the published 10), retries per contract §4; plan → apply.
+`--dry-run` is the default (prints what would be imported and every collision); `--apply` runs.
+State in an `import_runs` / `import_items` table (resumable, idempotent: a finished item is
+skipped). Source: `assets[quality=original].download_link`, else the best rendition, else the
+item is listed as "not downloadable". IDs: projects/folders/videos/subtitles/posters keep their
+UUIDs; base58 forms and `short_id` become aliases; any ID that already exists in another tenant
+(or same tenant with different content) → stop before writing anything. Final report
+(imported / skipped / failed with reasons) printed and saved as JSON. Tested against a mock
+Kinescope server (`httptest`) built from the contract, incl. 429/5xx, missing download links,
+collisions, resume after kill.
+
+**Part 7 — proof and docs.** `examples/kinescope-client/`: curl scripts and a small Go client
+written only from the Kinescope docs (base URL + token from env), run against our compat hosts in
+an integration test; role/tenant/IDOR matrix extended to every compat route (foreign IDs → 400404,
+read-only token → 100103); `docs/kinescope-compat/README.md` (setup, hosts, deviations);
+ADR 0013; screenshots of the demo page.
+
+Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `make test` + lint before each.
+
+### Decisions needed before code (my recommendation first)
+- **D1 Projects:** a project = a root-level folder with `kind='project'` (reuses folder tree, admin
+  UI and folder upload; no duplicated logic). Videos/folders at the tenant root appear in one
+  virtual "Default" project (UUIDv5 of the tenant). Alternative: a separate `projects` table.
+- **D2 Fast publish:** `ready` with `partial=true` → `done` (video is playable; `progress` < 100
+  shows that more qualities are coming). Alternative: report `processing` until all renditions
+  are done (slower publish for compat clients).
+- **D3 OpenAPI validation in tests:** add `github.com/getkin/kin-openapi` as a **test-only**
+  dependency (not in the approved list). Alternative: hand-written field/type checks only.
+- **D4 Interface names:** the IFrame API needs the global `onKinescopeIframeAPIReady` to be
+  drop-in compatible. It appears only in our JS, never in UI. OK?
+- **D5 Deleting a non-empty project/folder:** refuse with 409 (safe; documented deviation).
+  Alternative: delete everything inside, like a permanent delete.
+
+### Owner items (new)
+- Item 21 under "Needs Jaloliddin": a Kinescope test account or a customer's read-only token.
+
+### Done when
+- See docs/ROADMAP.md, 14-bosqich.
 
