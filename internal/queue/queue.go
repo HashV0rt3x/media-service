@@ -56,6 +56,22 @@ func (PurgeArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 10, UniqueOpts: river.UniqueOpts{ByArgs: true}}
 }
 
+// AudioTrackArgs encodes an uploaded extra audio language of a video (never the video).
+type AudioTrackArgs struct {
+	TrackID string `json:"track_id"`
+}
+
+func (AudioTrackArgs) Kind() string { return "audio_track" }
+
+// InsertOpts: ffmpeg work, so the transcode queue; one live job per track.
+func (AudioTrackArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{
+		Queue:       QueueTranscode,
+		MaxAttempts: 5,
+		UniqueOpts:  river.UniqueOpts{ByArgs: true, ByState: liveStates},
+	}
+}
+
 // WebhookArgs delivers one webhook delivery row.
 type WebhookArgs struct {
 	DeliveryID string `json:"delivery_id"`
@@ -144,6 +160,14 @@ func (r *River) EnqueueWebhook(ctx context.Context, tx pgx.Tx, deliveryID string
 	})
 	if err != nil {
 		return fmt.Errorf("insert webhook job: %w", err)
+	}
+	return nil
+}
+
+// EnqueueAudioTrack implements tracks.Enqueuer.
+func (r *River) EnqueueAudioTrack(ctx context.Context, tx pgx.Tx, trackID string) error {
+	if _, err := r.Client.InsertTx(ctx, tx, AudioTrackArgs{TrackID: trackID}, nil); err != nil {
+		return fmt.Errorf("insert audio track job: %w", err)
 	}
 	return nil
 }

@@ -95,7 +95,7 @@ func decode1251(b []byte) string {
 		case c < 0xC0:
 			sb.WriteRune(cp1251[c-0x80])
 		default:
-			sb.WriteRune(rune(0x0410 + int(c-0xC0)))
+			sb.WriteRune(0x0410 + rune(c-0xC0))
 		}
 	}
 	return sb.String()

@@ -316,3 +316,41 @@ func TestBurnedInLogo(t *testing.T) {
 		}
 	}
 }
+
+func TestProbeStreamsAndSubtitleKinds(t *testing.T) {
+	out := []byte(`{"format":{"format_name":"matroska,webm","duration":"10.0"},"streams":[
+	 {"codec_type":"video","codec_name":"h264","width":640,"height":360,"avg_frame_rate":"25/1"},
+	 {"codec_type":"audio","codec_name":"aac","channels":2,"sample_rate":"48000","tags":{"language":"uzb","title":"Asl \"ovoz\"\u0007"},"disposition":{"default":1}},
+	 {"codec_type":"audio","codec_name":"ac3","channels":6,"sample_rate":"48000","tags":{"language":"rus"}},
+	 {"codec_type":"subtitle","codec_name":"subrip","tags":{"language":"uzb"}},
+	 {"codec_type":"subtitle","codec_name":"hdmv_pgs_subtitle","tags":{"language":"rus"}},
+	 {"codec_type":"subtitle","codec_name":"dvd_subtitle","disposition":{"forced":1}}]}`)
+	r, err := parseProbe(out, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.AudioStreams) != 2 || r.AudioStreams[0].Language != "uzb" || r.AudioStreams[0].Title != "Asl ovoz" || !r.AudioStreams[0].Default ||
+		r.AudioStreams[1].Index != 1 || r.AudioStreams[1].Channels != 6 || !r.HasAudio || r.AudioCodec != "aac" {
+		t.Fatalf("audio: %+v", r.AudioStreams)
+	}
+	if len(r.SubtitleStreams) != 3 || r.SubtitleStreams[2].Index != 2 || !r.SubtitleStreams[2].Forced {
+		t.Fatalf("subtitles: %+v", r.SubtitleStreams)
+	}
+	for i, want := range []string{"text", "image", "image"} {
+		c := r.SubtitleStreams[i].Codec
+		got := map[bool]string{true: "text", false: "other"}[TextSubtitleCodecs[c]]
+		if ImageSubtitleCodecs[c] {
+			got = "image"
+		}
+		if got != want {
+			t.Errorf("stream %d (%s): %s, want %s", i, c, got, want)
+		}
+	}
+	// an audio-only file is fine for ProbeAudio, not for a video upload
+	if _, err := parseProbe([]byte(`{"format":{"format_name":"mp3","duration":"3"},"streams":[{"codec_type":"audio","codec_name":"mp3"}]}`), true); !IsInvalidInput(err) {
+		t.Error("audio-only accepted as a video")
+	}
+	if r, err := parseProbe([]byte(`{"format":{"format_name":"mp3","duration":"3"},"streams":[{"codec_type":"audio","codec_name":"mp3"}]}`), false); err != nil || len(r.AudioStreams) != 1 {
+		t.Errorf("audio-only probe: %+v %v", r, err)
+	}
+}

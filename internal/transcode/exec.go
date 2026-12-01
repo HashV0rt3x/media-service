@@ -127,3 +127,8 @@ const formatWhitelist = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,flv,mp
 func inputArgs(path string) []string {
 	return []string{"-protocol_whitelist", "file", "-format_whitelist", formatWhitelist, "-i", "file:" + path}
 }
+
+// audioInputArgs is inputArgs for uploaded extra audio files (audio containers allowed too).
+func audioInputArgs(path string) []string {
+	return []string{"-protocol_whitelist", "file", "-format_whitelist", audioFormatWhitelist, "-i", "file:" + path}
+}

@@ -70,10 +70,34 @@ type RenditionStats struct {
 	AvgBitrate   int // bits/s
 	Codecs       string
 	SegmentCount int
+	Duration     float64 // seconds, sum of the segment durations
 }
 
 // InspectRendition validates ffmpeg's output in dir and computes stats.
 func InspectRendition(dir string, hasAudio bool) (RenditionStats, error) {
+	return inspect(dir, func(init []byte) (string, error) {
+		vc, err := AVCCodecString(init)
+		if err != nil {
+			return "", err
+		}
+		if hasAudio {
+			vc += ",mp4a.40.2"
+		}
+		return vc, nil
+	})
+}
+
+// InspectAudio validates an AAC audio rendition in dir.
+func InspectAudio(dir string) (RenditionStats, error) {
+	return inspect(dir, func(init []byte) (string, error) {
+		if !bytes.Contains(init, []byte("mp4a")) {
+			return "", errors.New("init segment has no AAC track")
+		}
+		return "mp4a.40.2", nil
+	})
+}
+
+func inspect(dir string, codecs func(init []byte) (string, error)) (RenditionStats, error) {
 	pl, err := os.ReadFile(filepath.Join(dir, MediaPlaylist)) // #nosec G304 -- our own work dir
 	if err != nil {
 		return RenditionStats{}, fmt.Errorf("read playlist: %w", err)
@@ -86,14 +110,11 @@ func InspectRendition(dir string, hasAudio bool) (RenditionStats, error) {
 	if err != nil {
 		return RenditionStats{}, fmt.Errorf("read init segment: %w", err)
 	}
-	vc, err := AVCCodecString(init)
+	vc, err := codecs(init)
 	if err != nil {
 		return RenditionStats{}, err
 	}
 	st := RenditionStats{Codecs: vc, SegmentCount: len(segs), TotalBytes: int64(len(init))}
-	if hasAudio {
-		st.Codecs += ",mp4a.40.2"
-	}
 	st.Files = append(st.Files, InitSegment)
 	var dur float64
 	for _, s := range segs {
@@ -110,6 +131,7 @@ func InspectRendition(dir string, hasAudio bool) (RenditionStats, error) {
 			}
 		}
 	}
+	st.Duration = dur
 	if dur > 0 {
 		st.AvgBitrate = int(float64(st.TotalBytes*8) / dur)
 	}

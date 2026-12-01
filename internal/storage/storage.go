@@ -8,6 +8,9 @@
 //	videos/<videoID>/master.m3u8      HLS master playlist
 //	videos/<videoID>/poster.jpg       poster thumbnail
 //	videos/<videoID>/<rendition>/...  per-rendition playlist, init segment and media segments
+//	videos/<videoID>/audio/<dir>/...  one alternate audio rendition (dir is new for every encode)
+//	videos/<videoID>/subs/<dir>/...   one segmented WebVTT subtitle track (new dir per change)
+//	uploads/<audioTrackID>            an uploaded extra audio file until it is encoded
 package storage
 
 import (
@@ -54,6 +57,14 @@ func TenantLogoKey(tenantID, contentHash string) string {
 func RenditionKey(videoID, rendition, file string) string {
 	return VideoPrefix(videoID) + "/" + rendition + "/" + file
 }
+
+// AudioPrefix is the directory of one audio rendition; AudioKey a file in it.
+func AudioPrefix(videoID, dir string) string    { return VideoPrefix(videoID) + "/audio/" + dir }
+func AudioKey(videoID, dir, file string) string { return AudioPrefix(videoID, dir) + "/" + file }
+
+// SubtitlePrefix is the directory of one subtitle track; SubtitleKey a file in it.
+func SubtitlePrefix(videoID, dir string) string    { return VideoPrefix(videoID) + "/subs/" + dir }
+func SubtitleKey(videoID, dir, file string) string { return SubtitlePrefix(videoID, dir) + "/" + file }
 
 var keySegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 

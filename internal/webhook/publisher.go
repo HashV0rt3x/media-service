@@ -15,7 +15,7 @@ import (
 )
 
 // Event types a tenant can subscribe to.
-var EventTypes = []string{video.EventReady, video.EventPartialReady, video.EventFailed, video.EventDeleted}
+var EventTypes = []string{video.EventReady, video.EventPartialReady, video.EventFailed, video.EventDeleted, video.EventTracksUpdated}
 
 // EventTest is sent by POST /v1/webhooks/{id}/test.
 const EventTest = "webhook.test"
@@ -93,7 +93,13 @@ func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, tenantID string, ev 
 	if len(eps) == 0 {
 		return nil
 	}
-	env := Envelope{ID: newUUID(), Type: ev.Type, CreatedAt: p.now().UTC(), TenantID: tenantID, Data: payloadFor(ev.Video)}
+	data := payloadFor(ev.Video)
+	for k, v := range ev.Data {
+		if k != "video" {
+			data[k] = v
+		}
+	}
+	env := Envelope{ID: newUUID(), Type: ev.Type, CreatedAt: p.now().UTC(), TenantID: tenantID, Data: data}
 	return p.deliver(ctx, tx, eps, env)
 }
 
