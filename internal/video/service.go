@@ -388,7 +388,17 @@ func (s *Service) SetAudioLayout(ctx context.Context, videoID, layout string) er
 
 // SetPoster records that a poster image exists.
 func (s *Service) SetPoster(ctx context.Context, videoID string) error {
-	return s.q.SetVideoPoster(ctx, videoID)
+	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		if err := q.SetVideoPoster(ctx, videoID); err != nil {
+			return fmt.Errorf("set poster flag: %w", err)
+		}
+		// Phase 14: the worker's poster is also the first row of the video's poster list.
+		if err := q.InsertAutoPoster(ctx, videoID); err != nil {
+			return fmt.Errorf("record auto poster: %w", err)
+		}
+		return nil
+	})
 }
 
 // UpsertRendition creates or resets a rendition row.

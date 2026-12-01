@@ -140,7 +140,7 @@ func (q *Queries) AdminListDeliveries(ctx context.Context, arg AdminListDeliveri
 }
 
 const adminListWebhookEndpoints = `-- name: AdminListWebhookEndpoints :many
-SELECT e.id, e.tenant_id, e.url, e.secret_enc, e.events, e.enabled, e.created_at, e.updated_at, t.name AS tenant_name,
+SELECT e.id, e.tenant_id, e.url, e.secret_enc, e.events, e.enabled, e.created_at, e.updated_at, e.format, e.name, e.basic_login, e.basic_password_enc, t.name AS tenant_name,
   (SELECT count(*) FROM webhook_deliveries d WHERE d.endpoint_id = e.id AND d.status = 'failed')::bigint AS failed_count,
   (SELECT count(*) FROM webhook_deliveries d WHERE d.endpoint_id = e.id AND d.status = 'pending')::bigint AS pending_count
 FROM webhook_endpoints e JOIN tenants t ON t.id = e.tenant_id
@@ -149,17 +149,21 @@ ORDER BY t.name, e.created_at
 `
 
 type AdminListWebhookEndpointsRow struct {
-	ID           string
-	TenantID     string
-	Url          string
-	SecretEnc    []byte
-	Events       []string
-	Enabled      bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	TenantName   string
-	FailedCount  int64
-	PendingCount int64
+	ID               string
+	TenantID         string
+	Url              string
+	SecretEnc        []byte
+	Events           []string
+	Enabled          bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	Format           string
+	Name             string
+	BasicLogin       string
+	BasicPasswordEnc []byte
+	TenantName       string
+	FailedCount      int64
+	PendingCount     int64
 }
 
 func (q *Queries) AdminListWebhookEndpoints(ctx context.Context, tenantID *string) ([]AdminListWebhookEndpointsRow, error) {
@@ -180,6 +184,10 @@ func (q *Queries) AdminListWebhookEndpoints(ctx context.Context, tenantID *strin
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Format,
+			&i.Name,
+			&i.BasicLogin,
+			&i.BasicPasswordEnc,
 			&i.TenantName,
 			&i.FailedCount,
 			&i.PendingCount,
@@ -243,7 +251,7 @@ func (q *Queries) AdminRecentFailures(ctx context.Context, arg AdminRecentFailur
 }
 
 const adminSearchVideos = `-- name: AdminSearchVideos :many
-SELECT v.id, v.tenant_id, v.title, v.status, v.partial, v.failure_reason, v.upload_size_bytes, v.source_size_bytes, v.duration_seconds, v.width, v.height, v.source_metadata, v.has_poster, v.created_at, v.updated_at, v.ready_at, v.deleted_at, v.source_purged_at, v.folder_id, v.audio_layout, v.ignored_streams, t.name AS tenant_name, f.name AS folder_name FROM videos v
+SELECT v.id, v.tenant_id, v.title, v.status, v.partial, v.failure_reason, v.upload_size_bytes, v.source_size_bytes, v.duration_seconds, v.width, v.height, v.source_metadata, v.has_poster, v.created_at, v.updated_at, v.ready_at, v.deleted_at, v.source_purged_at, v.folder_id, v.audio_layout, v.ignored_streams, v.description, v.subtitle, v.tags, v.version, v.privacy_type, v.privacy_domains, t.name AS tenant_name, f.name AS folder_name FROM videos v
 JOIN tenants t ON t.id = v.tenant_id
 LEFT JOIN folders f ON f.id = v.folder_id
 WHERE ($1::uuid IS NULL OR v.tenant_id = $1)
@@ -295,6 +303,12 @@ type AdminSearchVideosRow struct {
 	FolderID        *string
 	AudioLayout     string
 	IgnoredStreams  json.RawMessage
+	Description     string
+	Subtitle        string
+	Tags            []string
+	Version         int32
+	PrivacyType     *string
+	PrivacyDomains  []string
 	TenantName      string
 	FolderName      *string
 }
@@ -343,6 +357,12 @@ func (q *Queries) AdminSearchVideos(ctx context.Context, arg AdminSearchVideosPa
 			&i.FolderID,
 			&i.AudioLayout,
 			&i.IgnoredStreams,
+			&i.Description,
+			&i.Subtitle,
+			&i.Tags,
+			&i.Version,
+			&i.PrivacyType,
+			&i.PrivacyDomains,
 			&i.TenantName,
 			&i.FolderName,
 		); err != nil {
@@ -378,7 +398,7 @@ func (q *Queries) AdminStorageTotals(ctx context.Context, tenantID *string) (Adm
 }
 
 const adminTenantStats = `-- name: AdminTenantStats :many
-SELECT t.id, t.name, t.allowed_domains, t.max_upload_bytes, t.max_duration_seconds, t.storage_quota_bytes, t.created_at, t.updated_at, t.burnin_logo_key, t.burnin_position, t.burnin_opacity, t.burnin_scale,
+SELECT t.id, t.name, t.allowed_domains, t.max_upload_bytes, t.max_duration_seconds, t.storage_quota_bytes, t.created_at, t.updated_at, t.burnin_logo_key, t.burnin_position, t.burnin_opacity, t.burnin_scale, t.compat_strict_done, t.compat_stable_hls_link,
   (SELECT count(*) FROM videos v WHERE v.tenant_id = t.id AND v.deleted_at IS NULL)::bigint AS video_count,
   (SELECT COALESCE(sum(COALESCE(v.source_size_bytes, v.upload_size_bytes, 0)), 0) FROM videos v
      WHERE v.tenant_id = t.id AND v.deleted_at IS NULL AND v.status <> 'failed')::bigint AS used_bytes,
@@ -389,21 +409,23 @@ ORDER BY t.name
 `
 
 type AdminTenantStatsRow struct {
-	ID                 string
-	Name               string
-	AllowedDomains     []string
-	MaxUploadBytes     int64
-	MaxDurationSeconds int32
-	StorageQuotaBytes  int64
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	BurninLogoKey      *string
-	BurninPosition     string
-	BurninOpacity      float32
-	BurninScale        float32
-	VideoCount         int64
-	UsedBytes          int64
-	ActiveKeys         int64
+	ID                  string
+	Name                string
+	AllowedDomains      []string
+	MaxUploadBytes      int64
+	MaxDurationSeconds  int32
+	StorageQuotaBytes   int64
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	BurninLogoKey       *string
+	BurninPosition      string
+	BurninOpacity       float32
+	BurninScale         float32
+	CompatStrictDone    bool
+	CompatStableHlsLink bool
+	VideoCount          int64
+	UsedBytes           int64
+	ActiveKeys          int64
 }
 
 func (q *Queries) AdminTenantStats(ctx context.Context, tenantID *string) ([]AdminTenantStatsRow, error) {
@@ -428,6 +450,8 @@ func (q *Queries) AdminTenantStats(ctx context.Context, tenantID *string) ([]Adm
 			&i.BurninPosition,
 			&i.BurninOpacity,
 			&i.BurninScale,
+			&i.CompatStrictDone,
+			&i.CompatStableHlsLink,
 			&i.VideoCount,
 			&i.UsedBytes,
 			&i.ActiveKeys,

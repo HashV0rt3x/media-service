@@ -14,7 +14,7 @@ import (
 const createVideo = `-- name: CreateVideo :one
 INSERT INTO videos (tenant_id, title, upload_size_bytes, folder_id)
 VALUES ($1, $2, $3, $4)
-RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams
+RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains
 `
 
 type CreateVideoParams struct {
@@ -54,12 +54,18 @@ func (q *Queries) CreateVideo(ctx context.Context, arg CreateVideoParams) (Video
 		&i.FolderID,
 		&i.AudioLayout,
 		&i.IgnoredStreams,
+		&i.Description,
+		&i.Subtitle,
+		&i.Tags,
+		&i.Version,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
 	)
 	return i, err
 }
 
 const getTenantVideo = `-- name: GetTenantVideo :one
-SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams FROM videos WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains FROM videos WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
 `
 
 type GetTenantVideoParams struct {
@@ -92,12 +98,18 @@ func (q *Queries) GetTenantVideo(ctx context.Context, arg GetTenantVideoParams) 
 		&i.FolderID,
 		&i.AudioLayout,
 		&i.IgnoredStreams,
+		&i.Description,
+		&i.Subtitle,
+		&i.Tags,
+		&i.Version,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
 	)
 	return i, err
 }
 
 const getVideo = `-- name: GetVideo :one
-SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams FROM videos WHERE id = $1
+SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains FROM videos WHERE id = $1
 `
 
 func (q *Queries) GetVideo(ctx context.Context, id string) (Video, error) {
@@ -125,12 +137,18 @@ func (q *Queries) GetVideo(ctx context.Context, id string) (Video, error) {
 		&i.FolderID,
 		&i.AudioLayout,
 		&i.IgnoredStreams,
+		&i.Description,
+		&i.Subtitle,
+		&i.Tags,
+		&i.Version,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
 	)
 	return i, err
 }
 
 const getVideoForUpdate = `-- name: GetVideoForUpdate :one
-SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams FROM videos WHERE id = $1 FOR UPDATE
+SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains FROM videos WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetVideoForUpdate(ctx context.Context, id string) (Video, error) {
@@ -158,12 +176,18 @@ func (q *Queries) GetVideoForUpdate(ctx context.Context, id string) (Video, erro
 		&i.FolderID,
 		&i.AudioLayout,
 		&i.IgnoredStreams,
+		&i.Description,
+		&i.Subtitle,
+		&i.Tags,
+		&i.Version,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
 	)
 	return i, err
 }
 
 const listFailedUnpurged = `-- name: ListFailedUnpurged :many
-SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams FROM videos
+SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains FROM videos
 WHERE status = 'failed' AND source_purged_at IS NULL AND updated_at < $1
 ORDER BY updated_at
 LIMIT 100
@@ -200,6 +224,12 @@ func (q *Queries) ListFailedUnpurged(ctx context.Context, olderThan time.Time) (
 			&i.FolderID,
 			&i.AudioLayout,
 			&i.IgnoredStreams,
+			&i.Description,
+			&i.Subtitle,
+			&i.Tags,
+			&i.Version,
+			&i.PrivacyType,
+			&i.PrivacyDomains,
 		); err != nil {
 			return nil, err
 		}
@@ -212,7 +242,7 @@ func (q *Queries) ListFailedUnpurged(ctx context.Context, olderThan time.Time) (
 }
 
 const listStaleUploads = `-- name: ListStaleUploads :many
-SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams FROM videos
+SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains FROM videos
 WHERE status IN ('created', 'uploading') AND deleted_at IS NULL AND created_at < $1
 ORDER BY created_at
 LIMIT 100
@@ -250,6 +280,12 @@ func (q *Queries) ListStaleUploads(ctx context.Context, olderThan time.Time) ([]
 			&i.FolderID,
 			&i.AudioLayout,
 			&i.IgnoredStreams,
+			&i.Description,
+			&i.Subtitle,
+			&i.Tags,
+			&i.Version,
+			&i.PrivacyType,
+			&i.PrivacyDomains,
 		); err != nil {
 			return nil, err
 		}
@@ -262,7 +298,7 @@ func (q *Queries) ListStaleUploads(ctx context.Context, olderThan time.Time) ([]
 }
 
 const listStuckUploads = `-- name: ListStuckUploads :many
-SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams FROM videos
+SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains FROM videos
 WHERE status = 'uploading' AND deleted_at IS NULL AND updated_at < $1
 ORDER BY updated_at
 LIMIT 100
@@ -300,6 +336,12 @@ func (q *Queries) ListStuckUploads(ctx context.Context, olderThan time.Time) ([]
 			&i.FolderID,
 			&i.AudioLayout,
 			&i.IgnoredStreams,
+			&i.Description,
+			&i.Subtitle,
+			&i.Tags,
+			&i.Version,
+			&i.PrivacyType,
+			&i.PrivacyDomains,
 		); err != nil {
 			return nil, err
 		}
@@ -312,7 +354,7 @@ func (q *Queries) ListStuckUploads(ctx context.Context, olderThan time.Time) ([]
 }
 
 const listTenantVideos = `-- name: ListTenantVideos :many
-SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams FROM videos
+SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains FROM videos
 WHERE tenant_id = $1 AND deleted_at IS NULL
   AND ($2::timestamptz IS NULL
        OR (created_at, id) < ($2::timestamptz, $3::uuid))
@@ -364,6 +406,12 @@ func (q *Queries) ListTenantVideos(ctx context.Context, arg ListTenantVideosPara
 			&i.FolderID,
 			&i.AudioLayout,
 			&i.IgnoredStreams,
+			&i.Description,
+			&i.Subtitle,
+			&i.Tags,
+			&i.Version,
+			&i.PrivacyType,
+			&i.PrivacyDomains,
 		); err != nil {
 			return nil, err
 		}
@@ -450,7 +498,7 @@ func (q *Queries) SetVideoUploadSize(ctx context.Context, arg SetVideoUploadSize
 const softDeleteVideo = `-- name: SoftDeleteVideo :one
 UPDATE videos SET deleted_at = now(), updated_at = now()
 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
-RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams
+RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains
 `
 
 type SoftDeleteVideoParams struct {
@@ -483,6 +531,12 @@ func (q *Queries) SoftDeleteVideo(ctx context.Context, arg SoftDeleteVideoParams
 		&i.FolderID,
 		&i.AudioLayout,
 		&i.IgnoredStreams,
+		&i.Description,
+		&i.Subtitle,
+		&i.Tags,
+		&i.Version,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
 	)
 	return i, err
 }
@@ -495,7 +549,7 @@ SET status = $1,
     ready_at = CASE WHEN $1::text = 'ready' AND ready_at IS NULL THEN now() ELSE ready_at END,
     updated_at = now()
 WHERE id = $4
-RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams
+RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains
 `
 
 type UpdateVideoStatusParams struct {
@@ -535,6 +589,12 @@ func (q *Queries) UpdateVideoStatus(ctx context.Context, arg UpdateVideoStatusPa
 		&i.FolderID,
 		&i.AudioLayout,
 		&i.IgnoredStreams,
+		&i.Description,
+		&i.Subtitle,
+		&i.Tags,
+		&i.Version,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
 	)
 	return i, err
 }

@@ -100,13 +100,52 @@ type AudioTrack struct {
 	UpdatedAt       time.Time
 }
 
+type CompatToken struct {
+	ID         string
+	TenantID   string
+	Name       string
+	TokenHash  []byte
+	Scopes     []string
+	CreatedBy  string
+	CreatedAt  time.Time
+	LastUsedAt *time.Time
+	RevokedAt  *time.Time
+}
+
 type Folder struct {
-	ID        string
-	TenantID  string
-	ParentID  *string
-	Name      string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID             string
+	TenantID       string
+	ParentID       *string
+	Name           string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	Kind           string
+	PrivacyType    string
+	PrivacyDomains []string
+}
+
+type Poster struct {
+	ID            string
+	TenantID      string
+	VideoID       string
+	Source        string
+	FromTime      float64
+	Status        string
+	Active        bool
+	StorageKey    *string
+	FailureReason *string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+type PrivacyDomain struct {
+	ID         string
+	TenantID   string
+	Domain     string
+	CreatedBy  string
+	CreatedAt  time.Time
+	UpdatedAt  *time.Time
+	ArchivedAt *time.Time
 }
 
 type Rendition struct {
@@ -142,21 +181,24 @@ type SubtitleTrack struct {
 	Dir              *string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	Position         int32
 }
 
 type Tenant struct {
-	ID                 string
-	Name               string
-	AllowedDomains     []string
-	MaxUploadBytes     int64
-	MaxDurationSeconds int32
-	StorageQuotaBytes  int64
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	BurninLogoKey      *string
-	BurninPosition     string
-	BurninOpacity      float32
-	BurninScale        float32
+	ID                  string
+	Name                string
+	AllowedDomains      []string
+	MaxUploadBytes      int64
+	MaxDurationSeconds  int32
+	StorageQuotaBytes   int64
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	BurninLogoKey       *string
+	BurninPosition      string
+	BurninOpacity       float32
+	BurninScale         float32
+	CompatStrictDone    bool
+	CompatStableHlsLink bool
 }
 
 type TrackGarbage struct {
@@ -186,6 +228,21 @@ type Video struct {
 	FolderID        *string
 	AudioLayout     string
 	IgnoredStreams  json.RawMessage
+	Description     string
+	Subtitle        string
+	Tags            []string
+	Version         int32
+	PrivacyType     *string
+	PrivacyDomains  []string
+}
+
+type VideoPublicID struct {
+	PublicID  string
+	TenantID  string
+	VideoID   string
+	Kind      string
+	Source    string
+	CreatedAt time.Time
 }
 
 type WebhookDelivery struct {
@@ -205,12 +262,16 @@ type WebhookDelivery struct {
 }
 
 type WebhookEndpoint struct {
-	ID        string
-	TenantID  string
-	Url       string
-	SecretEnc []byte
-	Events    []string
-	Enabled   bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID               string
+	TenantID         string
+	Url              string
+	SecretEnc        []byte
+	Events           []string
+	Enabled          bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	Format           string
+	Name             string
+	BasicLogin       string
+	BasicPasswordEnc []byte
 }

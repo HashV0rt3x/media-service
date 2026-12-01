@@ -108,7 +108,7 @@ INSERT INTO subtitle_tracks (tenant_id, video_id, language, label, source, strea
                              offset_ms, vtt, cue_count, original_format, original_encoding)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
         $9, $10, $11, $12, $13)
-RETURNING id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at
+RETURNING id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at, position
 `
 
 type CreateSubtitleTrackParams struct {
@@ -162,6 +162,7 @@ func (q *Queries) CreateSubtitleTrack(ctx context.Context, arg CreateSubtitleTra
 		&i.Dir,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Position,
 	)
 	return i, err
 }
@@ -312,7 +313,7 @@ func (q *Queries) GetAudioTrackForUpdate(ctx context.Context, id string) (AudioT
 }
 
 const getSubtitleTrack = `-- name: GetSubtitleTrack :one
-SELECT id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at FROM subtitle_tracks WHERE id = $1
+SELECT id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at, position FROM subtitle_tracks WHERE id = $1
 `
 
 func (q *Queries) GetSubtitleTrack(ctx context.Context, id string) (SubtitleTrack, error) {
@@ -336,6 +337,7 @@ func (q *Queries) GetSubtitleTrack(ctx context.Context, id string) (SubtitleTrac
 		&i.Dir,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Position,
 	)
 	return i, err
 }
@@ -416,7 +418,7 @@ func (q *Queries) ListDueTrackGarbage(ctx context.Context, arg ListDueTrackGarba
 }
 
 const listSubtitleTracks = `-- name: ListSubtitleTracks :many
-SELECT id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at FROM subtitle_tracks WHERE video_id = $1 ORDER BY created_at, id
+SELECT id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at, position FROM subtitle_tracks WHERE video_id = $1 ORDER BY created_at, id
 `
 
 func (q *Queries) ListSubtitleTracks(ctx context.Context, videoID string) ([]SubtitleTrack, error) {
@@ -446,6 +448,7 @@ func (q *Queries) ListSubtitleTracks(ctx context.Context, videoID string) ([]Sub
 			&i.Dir,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Position,
 		); err != nil {
 			return nil, err
 		}
@@ -474,7 +477,7 @@ UPDATE subtitle_tracks
 SET vtt = $1, cue_count = $2, original_format = $3, original_encoding = $4,
     source = 'upload', stream_index = NULL, updated_at = now()
 WHERE id = $5
-RETURNING id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at
+RETURNING id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at, position
 `
 
 type ReplaceSubtitleContentParams struct {
@@ -512,6 +515,7 @@ func (q *Queries) ReplaceSubtitleContent(ctx context.Context, arg ReplaceSubtitl
 		&i.Dir,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Position,
 	)
 	return i, err
 }
@@ -633,7 +637,7 @@ const updateSubtitleMeta = `-- name: UpdateSubtitleMeta :one
 UPDATE subtitle_tracks
 SET language = $1, label = $2, offset_ms = $3, is_forced = $4, updated_at = now()
 WHERE id = $5
-RETURNING id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at
+RETURNING id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at, position
 `
 
 type UpdateSubtitleMetaParams struct {
@@ -671,6 +675,7 @@ func (q *Queries) UpdateSubtitleMeta(ctx context.Context, arg UpdateSubtitleMeta
 		&i.Dir,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Position,
 	)
 	return i, err
 }
