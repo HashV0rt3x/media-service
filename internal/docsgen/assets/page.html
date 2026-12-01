@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="uz" data-lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>media-service — API integratsiyasi / API integration</title>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<a class="skip" href="#main"><span class="l-uz">Asosiy matnga o'tish</span><span class="l-en">Skip to content</span></a>
+<header class="topbar">
+  <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-controls="nav" aria-expanded="false"><span aria-hidden="true">☰</span><span class="sr"><span class="l-uz">Menyu</span><span class="l-en">Menu</span></span></button>
+  <span class="brand">media-service <span class="brand-sub"><span class="l-uz">API hujjatlari</span><span class="l-en">API documentation</span></span></span>
+  <span class="spacer"></span>
+  <div class="seg" role="group" aria-label="Language / Til">
+    <button type="button" data-set-lang="uz" aria-pressed="true">UZ</button>
+    <button type="button" data-set-lang="en" aria-pressed="false">EN</button>
+  </div>
+  <button type="button" class="icon-btn" id="theme-btn" aria-label="Light / dark"><span aria-hidden="true">◐</span></button>
+</header>
+<div class="layout">
+<nav id="nav" class="sidebar" aria-label="Navigation">
+  <div class="search"><label class="sr" for="nav-search">Search</label><input type="search" id="nav-search" placeholder="Qidirish… / Search…" autocomplete="off"></div>
+  <ul id="nav-list">{{.Nav}}</ul>
+  <p class="nav-empty" id="nav-empty" hidden><span class="l-uz">Hech narsa topilmadi</span><span class="l-en">Nothing found</span></p>
+</nav>
+<main id="main" tabindex="-1">
+  <section class="tryit" aria-labelledby="tryit-h">
+    <h2 id="tryit-h"><span class="l-uz">Sinab ko'rish o'zgaruvchilari</span><span class="l-en">Try-it variables</span></h2>
+    <p class="dev-only" role="note"><strong>DEV-ONLY.</strong> <span class="l-uz">Qiymatlar faqat shu brauzer oynasida (sessionStorage) saqlanadi va sahifadagi misollarga qo'yiladi; hech qayerga yuborilmaydi. Faqat test kalitidan foydalaning, haqiqiy kalitni hech kimga ko'rsatmang.</span><span class="l-en">Values stay in this browser tab only (sessionStorage) and are filled into the examples on this page; they are never sent anywhere. Use a test key only and never share a real key.</span></p>
+    <div class="tryit-fields">{{.TryIt}}</div>
+    <button type="button" class="btn" id="tryit-clear"><span class="l-uz">Tozalash</span><span class="l-en">Clear</span></button>
+  </section>
+  <div class="lang-uz" lang="uz">{{.UZ}}</div>
+  <div class="lang-en" lang="en">{{.EN}}</div>
+  <footer class="foot"><span class="l-uz">Bu sahifa API spetsifikatsiyalaridan avtomatik yaratilgan.</span><span class="l-en">This page is generated from the API specifications.</span></footer>
+</main>
+</div>
+<script>{{.JS}}</script>
+</body>
+</html>

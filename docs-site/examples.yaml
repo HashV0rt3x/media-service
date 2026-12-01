@@ -1,0 +1,537 @@
+# Examples of the customer documentation (docs-site/integration.html), one per operation of
+# docs/api/openapi.yaml ("native.<operationId>") and docs/kinescope-compat/kinescope-compat.yaml
+# ("compat.<operationId>"), plus extra snippets for the guides. tools/gendocs builds a curl
+# command from each entry; tools/docsrun runs all of them in `order` against a dev stack and
+# checks `expect`. Values written into the page are only the placeholders below.
+#
+# Fields: uz (Uzbek summary), order, host (variable with the base URL), auth (variable with the
+# token; "none" = no Authorization), url (full URL template, instead of host + path), params
+# (path parameter → variable), query, headers, json (JSON body), raw (body text, used as is in
+# double quotes, may contain $(…) shell expressions), form (multipart fields, "@file" = file),
+# file (--data-binary @file), head (curl -I), expect (HTTP status), capture (VAR: json.path |
+# header:Name), wait ({path, until: [values], seconds}).
+
+placeholders:
+  BASE_URL: https://media.example.com
+  API_KEY: YOUR_API_KEY
+  VIDEO_ID: VIDEO_ID
+  COMPAT_API: https://api.media.example.com
+  COMPAT_UPLOADER: https://uploader.media.example.com
+  PLAYER: https://player.media.example.com
+  COMPAT_TOKEN: YOUR_COMPAT_TOKEN
+  # values captured while the examples run; shown by their plain names
+  UPLOAD_TOKEN: UPLOAD_TOKEN
+  AUDIO_ID: AUDIO_TRACK_ID
+  AUDIO_UPLOAD_TOKEN: UPLOAD_TOKEN
+  AUDIO_UPLOAD_URL: UPLOAD_URL
+  KS_VIDEO_ID: VIDEO_ID
+  KS_VIDEO2_ID: VIDEO_ID_2
+  KS_VIDEO3_ID: VIDEO_ID_3
+  KS_VIDEO4_ID: VIDEO_ID_4
+  KS_ENDPOINT: UPLOAD_ENDPOINT
+  KS_ENDPOINT3: UPLOAD_ENDPOINT
+  KS_SUB_ID: SUBTITLE_ID
+  KS_POSTER_ID: POSTER_ID
+  KS_WEBHOOK_ID: WEBHOOK_ID
+
+# shown in the "Try it" bar (browser only)
+tryit: [BASE_URL, API_KEY, VIDEO_ID]
+
+files:
+  lesson.mp4: a short video file
+  lesson.uz.srt: an SRT subtitle file
+  lesson.ru.m4a: an audio file (another language)
+
+examples:
+  # ------------------------------------------------------------------ native: videos and upload
+  native.createVideo:
+    uz: Video yaratish va tus yuklash manzilini olish
+    order: 100
+    json: {title: "1-dars: Kirish"}
+    expect: 201
+    capture: {VIDEO_ID: video.id, UPLOAD_TOKEN: upload.token}
+  native.tusCreate:
+    uz: Davom ettiriladigan (tus) yuklashni boshlash
+    order: 101
+    auth: UPLOAD_TOKEN
+    headers:
+      Tus-Resumable: "1.0.0"
+      Upload-Length: "$(wc -c < lesson.mp4 | tr -d ' ')"
+      Upload-Metadata: "video_id $(printf '%s' {{VIDEO_ID}} | base64)"
+    expect: 201
+    capture: {UPLOAD_URL: "header:Location"}
+  native.tusHead:
+    uz: Yuklash qayerda to'xtaganini bilish (davom ettirish)
+    order: 102
+    url: "{{UPLOAD_URL}}"
+    auth: UPLOAD_TOKEN
+    head: true
+    headers: {Tus-Resumable: "1.0.0"}
+    expect: 200
+  native.tusPatch:
+    uz: Faylni (yoki qolgan qismini) yuborish
+    order: 103
+    url: "{{UPLOAD_URL}}"
+    auth: UPLOAD_TOKEN
+    headers: {Tus-Resumable: "1.0.0", Upload-Offset: "0", Content-Type: application/offset+octet-stream}
+    file: lesson.mp4
+    expect: 204
+  native.getVideo:
+    uz: Videoni olish (holat va sifatlar)
+    order: 104
+    params: {id: VIDEO_ID}
+    expect: 200
+    wait: {path: status, until: [ready], seconds: 600}
+  native.listVideos:
+    uz: Videolar ro'yxati (yangilari birinchi)
+    order: 105
+    query: "limit=25"
+    expect: 200
+  native.createPlaybackToken:
+    uz: Tomoshabin uchun imzolangan embed va HLS havolalari
+    order: 106
+    params: {id: VIDEO_ID}
+    json: {viewer_id: student-42, ttl_seconds: 3600}
+    expect: 201
+    capture: {EMBED_URL: embed_url}
+  native.embedPage:
+    uz: Pleyer sahifasi (embed_url ni iframe ga qo'ying)
+    order: 107
+    url: "{{EMBED_URL}}"
+    auth: none
+    expect: 200
+  native.listTracks:
+    uz: Videoning audio tillari va subtitrlari
+    order: 108
+    params: {id: VIDEO_ID}
+    expect: 200
+  native.addSubtitle:
+    uz: Subtitr qo'shish (SRT yoki WebVTT)
+    order: 109
+    params: {id: VIDEO_ID}
+    form: {file: "@lesson.uz.srt", language: uz, label: "Oʻzbekcha", default: "true"}
+    expect: 201
+    capture: {SUBTITLE_ID: id}
+  native.updateSubtitle:
+    uz: Subtitr tili, nomi, siljishi yoki standartligini o'zgartirish
+    order: 110
+    params: {id: VIDEO_ID, sid: SUBTITLE_ID}
+    json: {offset_ms: 500, label: "Oʻzbek tili"}
+    expect: 200
+  native.replaceSubtitle:
+    uz: Subtitr faylini almashtirish
+    order: 111
+    params: {id: VIDEO_ID, sid: SUBTITLE_ID}
+    form: {file: "@lesson.uz.srt"}
+    expect: 200
+  native.createAudioTrack:
+    uz: Qo'shimcha audio til qo'shish (faylni tus bilan yuklang)
+    order: 112
+    params: {id: VIDEO_ID}
+    raw: |-
+      '{"language":"ru","label":"Русский","size_bytes":'"$(wc -c < lesson.ru.m4a | tr -d ' ')"'}'
+    expect: 201
+    capture: {AUDIO_ID: audio_track.id, AUDIO_UPLOAD_TOKEN: upload.token}
+  native.updateAudioTrack:
+    uz: Audio til, nom yoki standartni o'zgartirish
+    order: 116
+    params: {id: VIDEO_ID, aid: AUDIO_ID}
+    json: {label: "Rus tili"}
+    expect: 200
+  native.createWebhook:
+    uz: Webhook endpointini qo'shish (eng ko'pi 10 ta)
+    order: 120
+    json: {url: "https://lms.example.com/hooks/media", events: [video.partial_ready, video.ready, video.failed]}
+    expect: 201
+    capture: {WEBHOOK_ID: id}
+  native.listWebhooks:
+    uz: Webhook endpointlari ro'yxati
+    order: 121
+    expect: 200
+  native.testWebhook:
+    uz: webhook.test hodisasini yuborish
+    order: 122
+    params: {id: WEBHOOK_ID}
+    expect: 202
+  native.listDeliveries:
+    uz: Oxirgi yetkazishlar (holat, urinishlar)
+    order: 123
+    params: {id: WEBHOOK_ID}
+    expect: 200
+  native.deleteWebhook:
+    uz: Webhook endpointini o'chirish
+    order: 900
+    params: {id: WEBHOOK_ID}
+    expect: 204
+  native.deleteAudioTrack:
+    uz: Audio tilni o'chirish
+    order: 901
+    params: {id: VIDEO_ID, aid: AUDIO_ID}
+    expect: 204
+  native.deleteSubtitle:
+    uz: Subtitrni o'chirish
+    order: 902
+    params: {id: VIDEO_ID, sid: SUBTITLE_ID}
+    expect: 204
+  native.deleteVideo:
+    uz: Videoni va uning fayllarini o'chirish
+    order: 999
+    params: {id: VIDEO_ID}
+    expect: 204
+
+  # ------------------------------------------------------------------ compat: projects, folders
+  compat.listProjects:
+    uz: Loyihalar ro'yxati
+    order: 200
+    query: "page=1&per_page=10&order=name.asc"
+    expect: 200
+  compat.createProject:
+    uz: Loyiha yaratish
+    order: 201
+    json: {name: Robototexnika, privacy_type: anywhere, privacy_domains: []}
+    expect: 200
+    capture: {PROJECT_ID: data.id}
+  compat.getProject:
+    uz: Loyihani olish
+    order: 202
+    params: {project_id: PROJECT_ID}
+    expect: 200
+  compat.updateProject:
+    uz: Loyiha nomi yoki maxfiyligini o'zgartirish
+    order: 203
+    params: {project_id: PROJECT_ID}
+    json: {name: "Robototexnika 1"}
+    expect: 200
+  compat.createFolder:
+    uz: Loyihada papka yaratish
+    order: 204
+    params: {project_id: PROJECT_ID}
+    json: {name: 1-modul}
+    expect: 200
+    capture: {FOLDER_ID: data.id}
+  compat.listFolders:
+    uz: Loyiha papkalari
+    order: 205
+    params: {project_id: PROJECT_ID}
+    query: "order=created_at.desc"
+    expect: 200
+  compat.getFolder:
+    uz: Papkani olish
+    order: 206
+    params: {project_id: PROJECT_ID, folder_id: FOLDER_ID}
+    expect: 200
+  compat.updateFolder:
+    uz: Papka nomini o'zgartirish
+    order: 207
+    params: {project_id: PROJECT_ID, folder_id: FOLDER_ID}
+    json: {name: "1-modul: Kirish"}
+    expect: 200
+
+  # ------------------------------------------------------------------ compat: uploads
+  compat.uploadVideo:
+    uz: Videoni bitta so'rovda yuklash (sarlavhalar bilan)
+    order: 210
+    host: COMPAT_UPLOADER
+    headers: {X-Parent-ID: "{{FOLDER_ID}}", X-Video-Title: "Lesson 1", X-File-Name: lesson.mp4, Content-Type: video/mp4}
+    file: lesson.mp4
+    expect: 200
+    capture: {KS_VIDEO_ID: data.id}
+  compat.uploadInit:
+    uz: Yuklash sessiyasini boshlash (/v2/init)
+    order: 211
+    host: COMPAT_UPLOADER
+    raw: |-
+      '{"type":"video","parent_id":"{{PROJECT_ID}}","title":"Lesson 2","filename":"lesson.mp4","filesize":'"$(wc -c < lesson.mp4 | tr -d ' ')"'}'
+    expect: 200
+    capture: {KS_VIDEO2_ID: data.id, KS_ENDPOINT: data.endpoint}
+  compat.uploadTusHead:
+    uz: tus — joriy siljish (tokensiz, endpoint ruxsatnoma)
+    order: 212
+    url: "{{KS_ENDPOINT}}"
+    auth: none
+    head: true
+    headers: {Tus-Resumable: "1.0.0"}
+    expect: 200
+  compat.uploadTusPatch:
+    uz: tus — faylni yuborish
+    order: 213
+    url: "{{KS_ENDPOINT}}"
+    auth: none
+    headers: {Tus-Resumable: "1.0.0", Upload-Offset: "0", Content-Type: application/offset+octet-stream}
+    file: lesson.mp4
+    expect: 204
+  compat.uploadSendFile:
+    uz: Faylni endpointga bitta POST bilan yuborish
+    order: 215
+    url: "{{KS_ENDPOINT3}}"
+    auth: none
+    headers: {Content-Type: video/mp4}
+    file: lesson.mp4
+    expect: 200
+  compat.uploadPosterByURL:
+    uz: Posterni URL dan yuklash
+    order: 216
+    host: COMPAT_UPLOADER
+    headers: {X-Video-ID: "{{KS_VIDEO_ID}}", X-Poster-URL: "https://cdn.example.com/poster.jpg"}
+    expect: 200
+
+  # ------------------------------------------------------------------ compat: videos
+  compat.getVideo:
+    uz: Videoni olish (status, havolalar, subtitrlar)
+    order: 220
+    params: {video_id: KS_VIDEO_ID}
+    expect: 200
+    wait: {path: data.status, until: [done], seconds: 600}
+  compat.listVideos:
+    uz: Videolar ro'yxati (filtr va saralash bilan)
+    order: 221
+    query: "project_id={{PROJECT_ID}}&status[]=done&order=created_at.desc&per_page=25"
+    expect: 200
+  compat.updateVideo:
+    uz: Sarlavha, tavsif, teglar, maxfiylikni o'zgartirish
+    order: 222
+    params: {video_id: KS_VIDEO_ID}
+    json: {title: "1-dars", description: "Kirish darsi", tags: [kirish]}
+    expect: 200
+  compat.moveVideo:
+    uz: Videoni boshqa loyiha yoki papkaga ko'chirish
+    order: 223
+    params: {video_id: KS_VIDEO2_ID}
+    json: {project_id: "{{PROJECT_ID}}", folder_id: "{{FOLDER_ID}}"}
+    expect: 200
+
+  # ------------------------------------------------------------------ compat: subtitles, posters
+  compat.addSubtitle:
+    uz: Subtitr qo'shish (multipart)
+    order: 230
+    params: {video_id: KS_VIDEO_ID}
+    form: {language: uz, description: "Oʻzbekcha", file: "@lesson.uz.srt"}
+    expect: 200
+    capture: {KS_SUB_ID: data.id}
+  compat.listSubtitles:
+    uz: Subtitrlar ro'yxati
+    order: 231
+    params: {video_id: KS_VIDEO_ID}
+    expect: 200
+  compat.getSubtitle:
+    uz: Subtitrni olish
+    order: 232
+    params: {video_id: KS_VIDEO_ID, subtitle_id: KS_SUB_ID}
+    expect: 200
+  compat.updateSubtitle:
+    uz: Subtitr tili yoki tavsifini o'zgartirish
+    order: 233
+    params: {video_id: KS_VIDEO_ID, subtitle_id: KS_SUB_ID}
+    json: {description: Uzbek}
+    expect: 200
+  compat.reorderSubtitles:
+    uz: Subtitrlar tartibini o'zgartirish
+    order: 234
+    params: {video_id: KS_VIDEO_ID}
+    raw: |-
+      '["{{KS_SUB_ID}}"]'
+    expect: 200
+  compat.listPosters:
+    uz: Posterlar ro'yxati
+    order: 240
+    params: {video_id: KS_VIDEO_ID}
+    expect: 200
+  compat.createPosterByTime:
+    uz: Videodagi kadrdan poster yaratish
+    order: 241
+    params: {video_id: KS_VIDEO_ID}
+    json: {from_time: 1.5}
+    expect: 200
+    capture: {KS_POSTER_ID: data.id}
+  compat.getPoster:
+    uz: Posterni olish
+    order: 242
+    params: {video_id: KS_VIDEO_ID, poster_id: KS_POSTER_ID}
+    expect: 200
+    wait: {path: data.status, until: [done], seconds: 120}
+  compat.setActivePoster:
+    uz: Posterni faol qilish
+    order: 243
+    params: {video_id: KS_VIDEO_ID, poster_id: KS_POSTER_ID}
+    expect: 200
+
+  # ------------------------------------------------------------------ compat: domains, webhooks
+  compat.createPrivacyDomain:
+    uz: Ruxsat etilgan domen qo'shish
+    order: 250
+    json: {domain: school.example.com}
+    expect: 200
+    capture: {DOMAIN_ID: data.id}
+  compat.listPrivacyDomains:
+    uz: Ruxsat etilgan domenlar
+    order: 251
+    query: "offset=0&limit=10"
+    expect: 200
+  compat.updatePrivacyDomain:
+    uz: Domenni o'zgartirish yoki arxivlash
+    order: 252
+    params: {domain_id: DOMAIN_ID}
+    json: {domain: www.school.example.com}
+    expect: 200
+  compat.createWebhook:
+    uz: Webhook (media.update.status) qo'shish
+    order: 260
+    json: {name: lms, endpoint: "https://lms.example.com/hooks/kinescope", login: kinescope, password: YOUR_WEBHOOK_PASSWORD, events: [media.update.status]}
+    expect: 200
+    capture: {KS_WEBHOOK_ID: data.id}
+  compat.listWebhooks:
+    uz: Webhooklar ro'yxati
+    order: 261
+    expect: 200
+  compat.updateWebhook:
+    uz: Webhookni o'zgartirish
+    order: 262
+    params: {webhook_id: KS_WEBHOOK_ID}
+    json: {name: lms-prod}
+    expect: 200
+
+  # ------------------------------------------------------------------ compat: player host
+  compat.embedPage:
+    uz: Pleyer sahifasi (iframe src)
+    order: 270
+    host: PLAYER
+    auth: none
+    params: {video_id: KS_VIDEO_ID}
+    query: "autoplay=0&t=5"
+    expect: 200
+  compat.playPage:
+    uz: To'g'ridan-to'g'ri ijro havolasi (play_link)
+    order: 271
+    host: PLAYER
+    auth: none
+    params: {video_id: KS_VIDEO_ID}
+    expect: 200
+  compat.stableHLSLink:
+    uz: Doimiy hls_link (yangi imzolangan havolaga yo'naltiradi)
+    order: 272
+    host: PLAYER
+    auth: none
+    params: {video_id: KS_VIDEO_ID}
+    expect: 302
+  compat.posterJPEG:
+    uz: Faol poster (JPEG)
+    order: 273
+    host: PLAYER
+    auth: none
+    params: {video_id: KS_VIDEO_ID}
+    expect: 302
+  compat.posterWebP:
+    uz: Faol poster (.webp nomi)
+    order: 274
+    host: PLAYER
+    auth: none
+    params: {video_id: KS_VIDEO_ID}
+    expect: 302
+  compat.posterSized:
+    uz: Faol poster (o'lcham nomi)
+    order: 275
+    host: PLAYER
+    auth: none
+    params: {video_id: KS_VIDEO_ID, size_file: md.jpg}
+    expect: 302
+  compat.iframeAPIScript:
+    uz: IFrame API skripti
+    order: 276
+    host: PLAYER
+    auth: none
+    expect: 200
+
+  # ------------------------------------------------------------------ compat: clean-up
+  compat.deleteWebhook:
+    uz: Webhookni o'chirish
+    order: 950
+    params: {webhook_id: KS_WEBHOOK_ID}
+    expect: 200
+  compat.deletePrivacyDomain:
+    uz: Domenni o'chirish
+    order: 951
+    params: {domain_id: DOMAIN_ID}
+    expect: 200
+  compat.deletePoster:
+    uz: Posterni o'chirish
+    order: 952
+    params: {video_id: KS_VIDEO_ID, poster_id: KS_POSTER_ID}
+    expect: 200
+  compat.deleteSubtitle:
+    uz: Subtitrni o'chirish
+    order: 953
+    params: {video_id: KS_VIDEO_ID, subtitle_id: KS_SUB_ID}
+    expect: 200
+  compat.deleteVideo:
+    uz: Videoni o'chirish
+    order: 960
+    params: {video_id: KS_VIDEO_ID}
+    expect: 200
+  compat.deleteFolder:
+    uz: Bo'sh papkani o'chirish
+    order: 970
+    params: {project_id: PROJECT_ID, folder_id: FOLDER_ID}
+    expect: 200
+  compat.deleteProject:
+    uz: Bo'sh loyihani o'chirish
+    order: 980
+    params: {project_id: PROJECT_ID}
+    expect: 200
+
+# Extra runnable commands used by the guides (same format; `method` and `path` are explicit).
+snippets:
+  audio.tusCreate:
+    order: 113
+    method: POST
+    path: /v1/uploads/
+    auth: AUDIO_UPLOAD_TOKEN
+    headers:
+      Tus-Resumable: "1.0.0"
+      Upload-Length: "$(wc -c < lesson.ru.m4a | tr -d ' ')"
+      Upload-Metadata: "track_id $(printf '%s' {{AUDIO_ID}} | base64)"
+    expect: 201
+    capture: {AUDIO_UPLOAD_URL: "header:Location"}
+  audio.tusPatch:
+    order: 114
+    method: PATCH
+    url: "{{AUDIO_UPLOAD_URL}}"
+    auth: AUDIO_UPLOAD_TOKEN
+    headers: {Tus-Resumable: "1.0.0", Upload-Offset: "0", Content-Type: application/offset+octet-stream}
+    file: lesson.ru.m4a
+    expect: 204
+  compat.initPlain:
+    order: 214
+    method: POST
+    path: /v2/init
+    host: COMPAT_UPLOADER
+    json: {type: video, parent_id: "{{PROJECT_ID}}", title: "Lesson 3"}
+    expect: 200
+    capture: {KS_VIDEO3_ID: data.id, KS_ENDPOINT3: data.endpoint}
+  compat.uploadByURL:
+    order: 217
+    method: POST
+    path: /v2/video
+    host: COMPAT_UPLOADER
+    headers: {X-Parent-ID: "{{PROJECT_ID}}", X-Video-Title: "Lesson 4", X-Video-URL: "https://cdn.example.com/lesson.mp4"}
+    expect: 200
+    capture: {KS_VIDEO4_ID: data.id}
+  compat.outOfScope:
+    order: 280
+    method: GET
+    path: /v1/live/events
+    expect: 501
+  compat.deleteVideo2:
+    order: 961
+    method: DELETE
+    path: "/v1/videos/{{KS_VIDEO2_ID}}"
+    expect: 200
+  compat.deleteVideo3:
+    order: 962
+    method: DELETE
+    path: "/v1/videos/{{KS_VIDEO3_ID}}"
+    expect: 200
+  compat.deleteVideo4:
+    order: 963
+    method: DELETE
+    path: "/v1/videos/{{KS_VIDEO4_ID}}"
+    expect: 200
