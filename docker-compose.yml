@@ -36,6 +36,11 @@ x-app-env: &app-env
   WEBHOOK_ENCRYPTION_KEY: ${WEBHOOK_ENCRYPTION_KEY:?run make init-env}
   WEBHOOK_ALLOW_PRIVATE: ${WEBHOOK_ALLOW_PRIVATE:-true}   # dev only: http + private webhook targets
   WEBHOOK_RETRY_BASE: ${WEBHOOK_RETRY_BASE:-30s}
+  # Kinescope-compatible API (docs/kinescope-compat/README.md); empty = off
+  COMPAT_API_HOST: ${COMPAT_API_HOST:-}
+  COMPAT_UPLOADER_HOST: ${COMPAT_UPLOADER_HOST:-}
+  COMPAT_PLAYER_HOST: ${COMPAT_PLAYER_HOST:-}
+  COMPAT_PLAYER_SCRIPT_HOST: ${COMPAT_PLAYER_SCRIPT_HOST:-}
 
 services:
   # ---------------------------------------------------------------- core ----
