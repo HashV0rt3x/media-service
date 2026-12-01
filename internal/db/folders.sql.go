@@ -38,6 +38,46 @@ func (q *Queries) CreateFolder(ctx context.Context, arg CreateFolderParams) (Fol
 	return i, err
 }
 
+const createFolderOfKind = `-- name: CreateFolderOfKind :one
+INSERT INTO folders (tenant_id, parent_id, name, kind, privacy_type, privacy_domains)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, tenant_id, parent_id, name, created_at, updated_at, kind, privacy_type, privacy_domains
+`
+
+type CreateFolderOfKindParams struct {
+	TenantID       string
+	ParentID       *string
+	Name           string
+	Kind           string
+	PrivacyType    string
+	PrivacyDomains []string
+}
+
+// Phase 14: projects (D1) are root folders with kind = 'project' and privacy settings.
+func (q *Queries) CreateFolderOfKind(ctx context.Context, arg CreateFolderOfKindParams) (Folder, error) {
+	row := q.db.QueryRow(ctx, createFolderOfKind,
+		arg.TenantID,
+		arg.ParentID,
+		arg.Name,
+		arg.Kind,
+		arg.PrivacyType,
+		arg.PrivacyDomains,
+	)
+	var i Folder
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ParentID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Kind,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
+	)
+	return i, err
+}
+
 const deleteFolder = `-- name: DeleteFolder :exec
 DELETE FROM folders WHERE id = $1
 `
@@ -319,6 +359,34 @@ type RenameFolderParams struct {
 func (q *Queries) RenameFolder(ctx context.Context, arg RenameFolderParams) error {
 	_, err := q.db.Exec(ctx, renameFolder, arg.Name, arg.ID)
 	return err
+}
+
+const setProjectPrivacy = `-- name: SetProjectPrivacy :one
+UPDATE folders SET privacy_type = $1, privacy_domains = $2, updated_at = now()
+WHERE id = $3 AND kind = 'project' RETURNING id, tenant_id, parent_id, name, created_at, updated_at, kind, privacy_type, privacy_domains
+`
+
+type SetProjectPrivacyParams struct {
+	PrivacyType    string
+	PrivacyDomains []string
+	ID             string
+}
+
+func (q *Queries) SetProjectPrivacy(ctx context.Context, arg SetProjectPrivacyParams) (Folder, error) {
+	row := q.db.QueryRow(ctx, setProjectPrivacy, arg.PrivacyType, arg.PrivacyDomains, arg.ID)
+	var i Folder
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ParentID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Kind,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
+	)
+	return i, err
 }
 
 const titlesLike = `-- name: TitlesLike :many

@@ -74,3 +74,13 @@ WHERE tenant_id = @tenant_id AND folder_id IS NOT DISTINCT FROM sqlc.narg(folder
 SELECT title FROM videos
 WHERE tenant_id = @tenant_id AND folder_id IS NOT DISTINCT FROM sqlc.narg(folder_id) AND deleted_at IS NULL
   AND starts_with(title, @prefix::text);
+
+-- name: CreateFolderOfKind :one
+-- Phase 14: projects (D1) are root folders with kind = 'project' and privacy settings.
+INSERT INTO folders (tenant_id, parent_id, name, kind, privacy_type, privacy_domains)
+VALUES (@tenant_id, sqlc.narg(parent_id), @name, @kind, @privacy_type, @privacy_domains)
+RETURNING *;
+
+-- name: SetProjectPrivacy :one
+UPDATE folders SET privacy_type = @privacy_type, privacy_domains = @privacy_domains, updated_at = now()
+WHERE id = @id AND kind = 'project' RETURNING *;

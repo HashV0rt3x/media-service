@@ -20,6 +20,7 @@ import (
 
 	"media-service/internal/auth"
 	"media-service/internal/db"
+	"media-service/internal/folder"
 	"media-service/internal/logx"
 	"media-service/internal/queue"
 	"media-service/internal/ratelimit"
@@ -64,6 +65,7 @@ type Deps struct {
 type Server struct {
 	Deps
 	q          *db.Queries
+	folders    *folder.Service
 	csrfKey    []byte
 	loginLimit *ratelimit.Limiter
 	linkLimit  *ratelimit.Limiter // test-link generation per user
@@ -103,6 +105,7 @@ func New(d Deps) (*Server, error) {
 	s := &Server{
 		Deps:    d,
 		q:       db.New(d.Pool),
+		folders: folder.New(d.Pool),
 		csrfKey: m.Sum(nil),
 		// 10 login attempts per IP, refilling one every 90 s.
 		loginLimit: ratelimit.New(1.0/90, 10),
