@@ -229,6 +229,25 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
 
 ---
 
+## 13-bosqich. Ko'p tilli audio va subtitrlar
+
+**Maqsad:** bitta video bir nechta audio tilda va subtitrlar bilan ko'rsatiladi; tillarni qo'shish yoki o'zgartirish videoni qayta transkodlamaydi.
+
+**Vazifalar:**
+- Ko'p audio: manba faylda bir nechta audio oqim bo'lsa, hammasi saqlanadi — har biri bir marta AAC ga kodlanadi va HLS muqobil audio sifatida e'lon qilinadi (`EXT-X-MEDIA TYPE=AUDIO`, barcha video sifatlari uchun bitta `GROUP-ID`); video har bir til uchun emas, bir marta kodlanadi. Har bir oqimning tili `ffprobe` bilan aniqlanadi; teg bo'lmasa foydalanuvchi tilni o'zi belgilaydi.
+- Keyinroq qo'shimcha audio til qo'shish: alohida audio fayl (yoki audiosi olinadigan video fayl) yuklanadi; davomiyligi video bilan ±1 soniya mos kelmasa, tushunarli xato bilan rad etiladi. Har bir video uchun standart audio til, tahrirlanadi.
+- Subtitrlar: har bir til uchun SRT va WebVTT (video sahifasida va API orqali yuklash); manba fayl ichidagi matnli subtitrlar (subrip/mov_text/webvtt) ham olinadi, rasmli subtitrlar (PGS/VobSub) aniq izoh bilan e'tiborga olinmaydi. SRT serverda WebVTT ga aylantiriladi; kodirovka aniqlanadi (UTF-8, UTF-8 BOM, Windows-1251, UTF-16) va UTF-8 ga o'tkaziladi, o'zbekcha belgilar (oʻ, gʻ, ʼ) saqlanadi.
+- Xavfsizlik: cue matnida faqat oddiy formatlash teglari (b, i, u) qoladi, qolgani olib tashlanadi; tahlil qilib bo'lmaydigan fayllar xato qator raqami bilan rad etiladi.
+- Subtitrlar HLS master playlistda (`EXT-X-MEDIA TYPE=SUBTITLES`, segmentlangan WebVTT) — hls.js va Safari/iOS native fullscreen'da ishlaydi. Amallar: almashtirish, o'chirish, til nomini o'zgartirish, vaqt siljishi (+/- ms, serverda qo'llanadi), standart qilish, "forced" deb belgilash.
+- Subtitr yoki audio qo'shish/o'zgartirish videoni qayta transkodlamaydi: faqat master playlist va o'zgargan treklar qayta yaratiladi.
+- Papka yuklashda avtomatik moslash: `dars1.mp4` + `dars1.uz.srt` + `dars1.ru.srt` (+ qo'shimcha audio uchun `dars1.ru.m4a`); til kodi qo'shimchadan (ISO 639-1; uz/ru/en/kk/tg/ky/tr ham). Mosliklar yuklash boshlanishidan oldin navbatda ko'rsatiladi; mos kelmagan fayllar sababi bilan "O'tkazib yuborildi" ro'yxatida.
+- Pleyer: audio va subtitr menyulari (klaviatura bilan boshqariladi), til nomlari o'z tilida (Oʻzbekcha, Русский, English). Standart tanlov: videoning standarti yoki tomoshabin brauzerining tili; tanlov `localStorage` da eslab qolinadi (try/catch ichida). Subtitrlar watermark ustida va iOS'dagi maxsus fullscreen'da o'qiladigan bo'lib qoladi.
+- Admin, API, webhook'lar: video sahifasida "Til va subtitrlar" bo'limi (yuqoridagi amallar bilan, tasdiqlangan dizaynda); audio treklar va subtitrlarni ko'rish/qo'shish/o'chirish uchun API; `video.tracks_updated` webhook hodisasi. Rollar va tenant izolyatsiyasi boshqa joylardagidek (viewer faqat ko'radi, boshqa tenant ID si → 404); yangi yo'llar rol matritsasi va IDOR testlariga qo'shiladi.
+
+**Tayyor mezoni:** 2 ta audio tilli manba Chrome, Firefox va WebKit'da audio almashtirish bilan ijro etiladi; UTF-8 va Windows-1251 (ruscha) SRT fayllari hamda oʻ/gʻ li o'zbekcha fayl to'g'ri ko'rinadi; `<script>` li zararli SRT tozalanadi (test); papka yuklash uz/ru subtitrlarni avtomatik biriktiradi; subtitr qo'shish qayta transkodlamaydi (test transcode job yaratilmaganini tekshiradi); subtitrlar iOS (WebKit) fullscreen emulyatsiyasida ko'rinadi; skrinshotlar yangilangan; ADR yozilgan.
+
+---
+
 ## Claude Code bilan ishlash bo'yicha maslahatlar
 
 1. Repo ildizida `claude` ni ishga tushiring; u `CLAUDE.md` ni avtomatik o'qiydi.
