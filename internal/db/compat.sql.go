@@ -7,11 +7,12 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 )
 
 const activatePoster = `-- name: ActivatePoster :one
-UPDATE posters SET active = true, updated_at = now() WHERE id = $1 AND status = 'done' RETURNING id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at
+UPDATE posters SET active = true, updated_at = now() WHERE id = $1 AND status = 'done' RETURNING id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at, source_url
 `
 
 func (q *Queries) ActivatePoster(ctx context.Context, id string) (Poster, error) {
@@ -29,6 +30,7 @@ func (q *Queries) ActivatePoster(ctx context.Context, id string) (Poster, error)
 		&i.FailureReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SourceUrl,
 	)
 	return i, err
 }
@@ -76,7 +78,7 @@ func (q *Queries) ClearActivePoster(ctx context.Context, videoID string) error {
 }
 
 const compatActivePostersByVideos = `-- name: CompatActivePostersByVideos :many
-SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at FROM posters WHERE video_id = ANY($1::uuid[]) AND active
+SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at, source_url FROM posters WHERE video_id = ANY($1::uuid[]) AND active
 `
 
 func (q *Queries) CompatActivePostersByVideos(ctx context.Context, ids []string) ([]Poster, error) {
@@ -100,6 +102,7 @@ func (q *Queries) CompatActivePostersByVideos(ctx context.Context, ids []string)
 			&i.FailureReason,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SourceUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -425,6 +428,26 @@ func (q *Queries) CompatVideosByIDs(ctx context.Context, arg CompatVideosByIDsPa
 	return items, nil
 }
 
+const completeCompatUpload = `-- name: CompleteCompatUpload :exec
+UPDATE compat_uploads SET completed_at = now() WHERE id = $1
+`
+
+func (q *Queries) CompleteCompatUpload(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, completeCompatUpload, id)
+	return err
+}
+
+const countUploadedAudio = `-- name: CountUploadedAudio :one
+SELECT count(*)::bigint FROM audio_tracks WHERE video_id = $1 AND source = 'upload'
+`
+
+func (q *Queries) CountUploadedAudio(ctx context.Context, videoID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countUploadedAudio, videoID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createCompatToken = `-- name: CreateCompatToken :one
 
 INSERT INTO compat_tokens (tenant_id, name, token_hash, scopes, created_by)
@@ -464,9 +487,48 @@ func (q *Queries) CreateCompatToken(ctx context.Context, arg CreateCompatTokenPa
 	return i, err
 }
 
+const createCompatUpload = `-- name: CreateCompatUpload :one
+INSERT INTO compat_uploads (tenant_id, video_id, size_bytes, replace, source_url, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, tenant_id, video_id, size_bytes, replace, source_url, created_at, expires_at, completed_at
+`
+
+type CreateCompatUploadParams struct {
+	TenantID  string
+	VideoID   string
+	SizeBytes *int64
+	Replace   bool
+	SourceUrl *string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) CreateCompatUpload(ctx context.Context, arg CreateCompatUploadParams) (CompatUpload, error) {
+	row := q.db.QueryRow(ctx, createCompatUpload,
+		arg.TenantID,
+		arg.VideoID,
+		arg.SizeBytes,
+		arg.Replace,
+		arg.SourceUrl,
+		arg.ExpiresAt,
+	)
+	var i CompatUpload
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.VideoID,
+		&i.SizeBytes,
+		&i.Replace,
+		&i.SourceUrl,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
 const createPoster = `-- name: CreatePoster :one
 INSERT INTO posters (tenant_id, video_id, source, from_time) VALUES ($1, $2, $3, $4)
-RETURNING id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at
+RETURNING id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at, source_url
 `
 
 type CreatePosterParams struct {
@@ -496,6 +558,38 @@ func (q *Queries) CreatePoster(ctx context.Context, arg CreatePosterParams) (Pos
 		&i.FailureReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SourceUrl,
+	)
+	return i, err
+}
+
+const createPosterFromURL = `-- name: CreatePosterFromURL :one
+INSERT INTO posters (tenant_id, video_id, source, source_url) VALUES ($1, $2, 'url', $3)
+RETURNING id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at, source_url
+`
+
+type CreatePosterFromURLParams struct {
+	TenantID  string
+	VideoID   string
+	SourceUrl *string
+}
+
+func (q *Queries) CreatePosterFromURL(ctx context.Context, arg CreatePosterFromURLParams) (Poster, error) {
+	row := q.db.QueryRow(ctx, createPosterFromURL, arg.TenantID, arg.VideoID, arg.SourceUrl)
+	var i Poster
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.VideoID,
+		&i.Source,
+		&i.FromTime,
+		&i.Status,
+		&i.Active,
+		&i.StorageKey,
+		&i.FailureReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SourceUrl,
 	)
 	return i, err
 }
@@ -528,6 +622,58 @@ type DeletePrivacyDomainRowParams struct {
 
 func (q *Queries) DeletePrivacyDomainRow(ctx context.Context, arg DeletePrivacyDomainRowParams) error {
 	_, err := q.db.Exec(ctx, deletePrivacyDomainRow, arg.ID, arg.TenantID)
+	return err
+}
+
+const deleteRenditions = `-- name: DeleteRenditions :exec
+DELETE FROM renditions WHERE video_id = $1
+`
+
+func (q *Queries) DeleteRenditions(ctx context.Context, videoID string) error {
+	_, err := q.db.Exec(ctx, deleteRenditions, videoID)
+	return err
+}
+
+const deleteReplacement = `-- name: DeleteReplacement :exec
+DELETE FROM video_replacements WHERE video_id = $1
+`
+
+func (q *Queries) DeleteReplacement(ctx context.Context, videoID string) error {
+	_, err := q.db.Exec(ctx, deleteReplacement, videoID)
+	return err
+}
+
+const deleteStreamAudioTracks = `-- name: DeleteStreamAudioTracks :many
+DELETE FROM audio_tracks WHERE video_id = $1 AND source = 'stream' RETURNING dir
+`
+
+func (q *Queries) DeleteStreamAudioTracks(ctx context.Context, videoID string) ([]*string, error) {
+	rows, err := q.db.Query(ctx, deleteStreamAudioTracks, videoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []*string
+	for rows.Next() {
+		var dir *string
+		if err := rows.Scan(&dir); err != nil {
+			return nil, err
+		}
+		items = append(items, dir)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dropStaleReplacement = `-- name: DropStaleReplacement :exec
+DELETE FROM video_replacements WHERE video_id = $1 AND status = 'uploading' AND updated_at < now() - interval '24 hours'
+`
+
+// A replacement whose upload never arrived (24 h) no longer blocks a new one.
+func (q *Queries) DropStaleReplacement(ctx context.Context, videoID string) error {
+	_, err := q.db.Exec(ctx, dropStaleReplacement, videoID)
 	return err
 }
 
@@ -618,8 +764,29 @@ func (q *Queries) GetCompatTokenByHash(ctx context.Context, tokenHash []byte) (G
 	return i, err
 }
 
+const getCompatUpload = `-- name: GetCompatUpload :one
+SELECT id, tenant_id, video_id, size_bytes, replace, source_url, created_at, expires_at, completed_at FROM compat_uploads WHERE id = $1
+`
+
+func (q *Queries) GetCompatUpload(ctx context.Context, id string) (CompatUpload, error) {
+	row := q.db.QueryRow(ctx, getCompatUpload, id)
+	var i CompatUpload
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.VideoID,
+		&i.SizeBytes,
+		&i.Replace,
+		&i.SourceUrl,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
 const getPoster = `-- name: GetPoster :one
-SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at FROM posters WHERE id = $1
+SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at, source_url FROM posters WHERE id = $1
 `
 
 func (q *Queries) GetPoster(ctx context.Context, id string) (Poster, error) {
@@ -637,6 +804,7 @@ func (q *Queries) GetPoster(ctx context.Context, id string) (Poster, error) {
 		&i.FailureReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SourceUrl,
 	)
 	return i, err
 }
@@ -679,8 +847,26 @@ func (q *Queries) GetPrivacyDomain(ctx context.Context, arg GetPrivacyDomainPara
 	return i, err
 }
 
+const getReplacement = `-- name: GetReplacement :one
+SELECT video_id, tenant_id, version, status, created_at, updated_at FROM video_replacements WHERE video_id = $1
+`
+
+func (q *Queries) GetReplacement(ctx context.Context, videoID string) (VideoReplacement, error) {
+	row := q.db.QueryRow(ctx, getReplacement, videoID)
+	var i VideoReplacement
+	err := row.Scan(
+		&i.VideoID,
+		&i.TenantID,
+		&i.Version,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getVideoPoster = `-- name: GetVideoPoster :one
-SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at FROM posters WHERE id = $1 AND video_id = $2
+SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at, source_url FROM posters WHERE id = $1 AND video_id = $2
 `
 
 type GetVideoPosterParams struct {
@@ -703,6 +889,7 @@ func (q *Queries) GetVideoPoster(ctx context.Context, arg GetVideoPosterParams) 
 		&i.FailureReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SourceUrl,
 	)
 	return i, err
 }
@@ -718,6 +905,34 @@ WHERE v.id = $1
 // The worker's poster at videos/<id>/poster.jpg; becomes active unless another poster already is.
 func (q *Queries) InsertAutoPoster(ctx context.Context, videoID string) error {
 	_, err := q.db.Exec(ctx, insertAutoPoster, videoID)
+	return err
+}
+
+const insertReadyRendition = `-- name: InsertReadyRendition :exec
+INSERT INTO renditions (video_id, name, width, height, bitrate_bps, codecs, status, size_bytes)
+VALUES ($1, $2, $3, $4, $5, $6, 'ready', $7)
+`
+
+type InsertReadyRenditionParams struct {
+	VideoID    string
+	Name       string
+	Width      int32
+	Height     int32
+	BitrateBps int32
+	Codecs     string
+	SizeBytes  *int64
+}
+
+func (q *Queries) InsertReadyRendition(ctx context.Context, arg InsertReadyRenditionParams) error {
+	_, err := q.db.Exec(ctx, insertReadyRendition,
+		arg.VideoID,
+		arg.Name,
+		arg.Width,
+		arg.Height,
+		arg.BitrateBps,
+		arg.Codecs,
+		arg.SizeBytes,
+	)
 	return err
 }
 
@@ -859,7 +1074,7 @@ func (q *Queries) ListVideoAliases(ctx context.Context, videoID string) ([]Video
 }
 
 const listVideoPosters = `-- name: ListVideoPosters :many
-SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at, count(*) OVER ()::bigint AS total FROM posters WHERE video_id = $1
+SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at, source_url, count(*) OVER ()::bigint AS total FROM posters WHERE video_id = $1
 ORDER BY CASE WHEN $2::bool THEN created_at END ASC,
          CASE WHEN NOT $2::bool THEN created_at END DESC, id
 LIMIT $4 OFFSET $3
@@ -884,6 +1099,7 @@ type ListVideoPostersRow struct {
 	FailureReason *string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	SourceUrl     *string
 	Total         int64
 }
 
@@ -913,6 +1129,7 @@ func (q *Queries) ListVideoPosters(ctx context.Context, arg ListVideoPostersPara
 			&i.FailureReason,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SourceUrl,
 			&i.Total,
 		); err != nil {
 			return nil, err
@@ -985,6 +1202,20 @@ func (q *Queries) SetPrivacyDomainCreatedBy(ctx context.Context, arg SetPrivacyD
 	return err
 }
 
+const setReplacementStatus = `-- name: SetReplacementStatus :exec
+UPDATE video_replacements SET status = $1, updated_at = now() WHERE video_id = $2
+`
+
+type SetReplacementStatusParams struct {
+	Status  string
+	VideoID string
+}
+
+func (q *Queries) SetReplacementStatus(ctx context.Context, arg SetReplacementStatusParams) error {
+	_, err := q.db.Exec(ctx, setReplacementStatus, arg.Status, arg.VideoID)
+	return err
+}
+
 const setTenantCompat = `-- name: SetTenantCompat :one
 UPDATE tenants SET compat_strict_done = $1, compat_stable_hls_link = $2,
     updated_at = now()
@@ -1015,6 +1246,92 @@ func (q *Queries) SetTenantCompat(ctx context.Context, arg SetTenantCompatParams
 		&i.BurninScale,
 		&i.CompatStrictDone,
 		&i.CompatStableHlsLink,
+	)
+	return i, err
+}
+
+const startReplacement = `-- name: StartReplacement :one
+INSERT INTO video_replacements (video_id, tenant_id, version)
+VALUES ($1, $2, $3)
+ON CONFLICT (video_id) DO NOTHING
+RETURNING video_id, tenant_id, version, status, created_at, updated_at
+`
+
+type StartReplacementParams struct {
+	VideoID  string
+	TenantID string
+	Version  int32
+}
+
+// Returns no row when a replacement of this video is already running (409322).
+func (q *Queries) StartReplacement(ctx context.Context, arg StartReplacementParams) (VideoReplacement, error) {
+	row := q.db.QueryRow(ctx, startReplacement, arg.VideoID, arg.TenantID, arg.Version)
+	var i VideoReplacement
+	err := row.Scan(
+		&i.VideoID,
+		&i.TenantID,
+		&i.Version,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const switchVideoVersion = `-- name: SwitchVideoVersion :one
+UPDATE videos SET version = $1, audio_layout = 'muxed', duration_seconds = $2,
+    width = $3, height = $4, source_metadata = $5, updated_at = now()
+WHERE id = $6 RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains
+`
+
+type SwitchVideoVersionParams struct {
+	Version         int32
+	DurationSeconds *float64
+	Width           *int32
+	Height          *int32
+	SourceMetadata  json.RawMessage
+	ID              string
+}
+
+// The replacement is ready: the video now plays version @version (muxed audio).
+func (q *Queries) SwitchVideoVersion(ctx context.Context, arg SwitchVideoVersionParams) (Video, error) {
+	row := q.db.QueryRow(ctx, switchVideoVersion,
+		arg.Version,
+		arg.DurationSeconds,
+		arg.Width,
+		arg.Height,
+		arg.SourceMetadata,
+		arg.ID,
+	)
+	var i Video
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Title,
+		&i.Status,
+		&i.Partial,
+		&i.FailureReason,
+		&i.UploadSizeBytes,
+		&i.SourceSizeBytes,
+		&i.DurationSeconds,
+		&i.Width,
+		&i.Height,
+		&i.SourceMetadata,
+		&i.HasPoster,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ReadyAt,
+		&i.DeletedAt,
+		&i.SourcePurgedAt,
+		&i.FolderID,
+		&i.AudioLayout,
+		&i.IgnoredStreams,
+		&i.Description,
+		&i.Subtitle,
+		&i.Tags,
+		&i.Version,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
 	)
 	return i, err
 }

@@ -141,3 +141,57 @@ UPDATE privacy_domains SET created_by = @created_by WHERE tenant_id = @tenant_id
 
 -- name: DeletePrivacyDomainRow :exec
 DELETE FROM privacy_domains WHERE id = @id AND tenant_id = @tenant_id;
+
+-- name: CreateCompatUpload :one
+INSERT INTO compat_uploads (tenant_id, video_id, size_bytes, replace, source_url, expires_at)
+VALUES (@tenant_id, @video_id, sqlc.narg(size_bytes), @replace, sqlc.narg(source_url), @expires_at)
+RETURNING *;
+
+-- name: GetCompatUpload :one
+SELECT * FROM compat_uploads WHERE id = @id;
+
+-- name: CompleteCompatUpload :exec
+UPDATE compat_uploads SET completed_at = now() WHERE id = @id;
+
+-- name: StartReplacement :one
+-- Returns no row when a replacement of this video is already running (409322).
+INSERT INTO video_replacements (video_id, tenant_id, version)
+VALUES (@video_id, @tenant_id, @version)
+ON CONFLICT (video_id) DO NOTHING
+RETURNING *;
+
+-- name: GetReplacement :one
+SELECT * FROM video_replacements WHERE video_id = @video_id;
+
+-- name: SetReplacementStatus :exec
+UPDATE video_replacements SET status = @status, updated_at = now() WHERE video_id = @video_id;
+
+-- name: DeleteReplacement :exec
+DELETE FROM video_replacements WHERE video_id = @video_id;
+
+-- name: CountUploadedAudio :one
+SELECT count(*)::bigint FROM audio_tracks WHERE video_id = @video_id AND source = 'upload';
+
+-- name: CreatePosterFromURL :one
+INSERT INTO posters (tenant_id, video_id, source, source_url) VALUES (@tenant_id, @video_id, 'url', @source_url)
+RETURNING *;
+
+-- name: DeleteRenditions :exec
+DELETE FROM renditions WHERE video_id = @video_id;
+
+-- name: InsertReadyRendition :exec
+INSERT INTO renditions (video_id, name, width, height, bitrate_bps, codecs, status, size_bytes)
+VALUES (@video_id, @name, @width, @height, @bitrate_bps, @codecs, 'ready', @size_bytes);
+
+-- name: SwitchVideoVersion :one
+-- The replacement is ready: the video now plays version @version (muxed audio).
+UPDATE videos SET version = @version, audio_layout = 'muxed', duration_seconds = @duration_seconds,
+    width = @width, height = @height, source_metadata = @source_metadata, updated_at = now()
+WHERE id = @id RETURNING *;
+
+-- name: DeleteStreamAudioTracks :many
+DELETE FROM audio_tracks WHERE video_id = @video_id AND source = 'stream' RETURNING dir;
+
+-- name: DropStaleReplacement :exec
+-- A replacement whose upload never arrived (24 h) no longer blocks a new one.
+DELETE FROM video_replacements WHERE video_id = @video_id AND status = 'uploading' AND updated_at < now() - interval '24 hours';

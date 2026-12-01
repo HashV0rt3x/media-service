@@ -19,6 +19,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -62,6 +63,26 @@ func TenantLogoKey(tenantID, contentHash string) string {
 }
 func RenditionKey(videoID, rendition, file string) string {
 	return VideoPrefix(videoID) + "/" + rendition + "/" + file
+}
+
+// RenditionDir is the directory of a rendition relative to the video: "360p" for the first
+// version, "v<N>/360p" for a replaced file (Phase 14: a new version never overwrites files that
+// players may have cached).
+func RenditionDir(version int32, rendition string) string {
+	if version <= 0 {
+		return rendition
+	}
+	return "v" + strconv.Itoa(int(version)) + "/" + rendition
+}
+
+// VersionPrefix is the directory of all renditions of a replaced version (N > 0).
+func VersionPrefix(videoID string, version int32) string {
+	return VideoPrefix(videoID) + "/v" + strconv.Itoa(int(version))
+}
+
+// VersionedRenditionKey is RenditionKey for the rendition directory of a version.
+func VersionedRenditionKey(videoID string, version int32, rendition, file string) string {
+	return VideoPrefix(videoID) + "/" + RenditionDir(version, rendition) + "/" + file
 }
 
 // AudioPrefix is the directory of one audio rendition; AudioKey a file in it.

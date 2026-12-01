@@ -85,6 +85,7 @@ RETURNING *;
 UPDATE videos SET
     title           = COALESCE(sqlc.narg(title), title),
     description     = COALESCE(sqlc.narg(description), description),
+    subtitle        = COALESCE(sqlc.narg(subtitle), subtitle),
     tags            = COALESCE(sqlc.narg(tags)::text[], tags),
     privacy_type    = CASE WHEN @set_privacy::bool THEN sqlc.narg(privacy_type) ELSE privacy_type END,
     privacy_domains = COALESCE(sqlc.narg(privacy_domains)::text[], privacy_domains),

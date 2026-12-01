@@ -184,12 +184,18 @@ func (p *Publisher) publishCompatStatus(ctx context.Context, tx pgx.Tx, tenantID
 	}
 	v := ev.Video
 	now := kstatus.Of(video.State{Status: video.Status(v.Status), Partial: v.Partial}, v.FailureReason, t.CompatStrictDone)
-	if prev, ok := ev.Data["previous"].(video.State); ok && kstatus.Of(prev, nil, t.CompatStrictDone) == now {
-		return nil
-	}
 	body := CompatStatusPayload{Event: CompatStatusEvent, Data: CompatStatusData{ID: v.ID, Status: now}}
-	if (now == kstatus.Error || now == kstatus.Aborted) && v.FailureReason != nil {
-		body.Data.Message = *v.FailureReason
+	if forced, ok := ev.Data[video.DataCompatStatus].(string); ok {
+		// a replacement finished or failed: the video itself stays ready (contract §11.3)
+		body.Data.Status = forced
+		body.Data.Message, _ = ev.Data[video.DataCompatMessage].(string)
+	} else {
+		if prev, ok := ev.Data["previous"].(video.State); ok && kstatus.Of(prev, nil, t.CompatStrictDone) == now {
+			return nil
+		}
+		if (now == kstatus.Error || now == kstatus.Aborted) && v.FailureReason != nil {
+			body.Data.Message = *v.FailureReason
+		}
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
