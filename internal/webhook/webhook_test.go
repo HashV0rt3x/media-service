@@ -184,3 +184,30 @@ func TestSealer(t *testing.T) {
 		t.Fatalf("secret %q", sec)
 	}
 }
+
+func TestSealBasicPassword(t *testing.T) {
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i)
+	}
+	s, err := NewSealer(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := s.SealBasicPassword("hunter2-secret", "tenant-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(sealed, []byte("hunter2-secret")) {
+		t.Fatal("password visible in the sealed value")
+	}
+	if got, err := s.OpenBasicPassword(sealed, "tenant-a"); err != nil || got != "hunter2-secret" {
+		t.Fatalf("round trip: %q %v", got, err)
+	}
+	if _, err := s.OpenBasicPassword(sealed, "tenant-b"); err == nil {
+		t.Fatal("opened with another tenant")
+	}
+	if _, err := s.Open(sealed, "tenant-a"); err == nil {
+		t.Fatal("a Basic-auth password must not open as a signing secret")
+	}
+}
