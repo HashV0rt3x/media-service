@@ -481,11 +481,14 @@ func (s *Server) setTenantCompat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	strict, stable := r.PostFormValue("strict_done") == "1", r.PostFormValue("stable_hls_link") == "1"
-	if _, err := s.q.SetTenantCompat(r.Context(), db.SetTenantCompatParams{ID: id, CompatStrictDone: strict, CompatStableHlsLink: stable}); err != nil {
+	tokenless := r.PostFormValue("tokenless_embed") == "1"
+	if _, err := s.q.SetTenantCompat(r.Context(), db.SetTenantCompatParams{ID: id, CompatStrictDone: strict, CompatStableHlsLink: stable,
+		CompatTokenlessEmbed: tokenless}); err != nil {
 		s.notFound(w, r)
 		return
 	}
-	s.auditT(r, &id, s.actor(r), "", "tenant.compat", "tenant", id, map[string]any{"compat_strict_done": strict, "compat_stable_hls_link": stable}, true)
+	s.auditT(r, &id, s.actor(r), "", "tenant.compat", "tenant", id, map[string]any{"compat_strict_done": strict,
+		"compat_stable_hls_link": stable, "compat_tokenless_embed": tokenless}, true)
 	redirect(w, r, "/admin/tenants/"+id, "ok.saved")
 }
 

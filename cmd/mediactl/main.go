@@ -20,7 +20,7 @@ commands:
   apikey list --tenant ID | revoke --id KEYID
   compat-token create --tenant ID [--name N] [--scopes read,write,delete]   prints the token once
   compat-token list [--tenant ID] | revoke --id TOKENID   (Kinescope-compatible API tokens)
-  tenant set-compat --id ID [--strict-done] [--stable-hls-link]
+  tenant set-compat --id ID [--strict-done] [--stable-hls-link] [--tokenless-embed]
   admin create --email E [--name N]      create an admin (password from stdin)
   admin list | unlock --email E | reset-2fa --email E | set-password --email E
   demo-init                        idempotent demo setup (admin, tenant, API key, sample video)

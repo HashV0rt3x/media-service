@@ -131,25 +131,45 @@ func cmdCompatToken(ctx context.Context, args []string) error {
 	}
 }
 
-// cmdTenantSetCompat sets the per-tenant compatibility switches (decisions D2 and D6).
+// cmdTenantSetCompat sets the per-tenant compatibility switches (decisions D2, D6, D7); flags
+// that are not given keep their value (use --flag=false to turn one off).
 func cmdTenantSetCompat(ctx context.Context, q *db.Queries, args []string) error {
 	fs := flag.NewFlagSet("tenant set-compat", flag.ContinueOnError)
 	id := fs.String("id", "", "tenant id")
 	strict := fs.Bool("strict-done", false, `report "processing" until every quality is ready`)
 	stable := fs.Bool("stable-hls-link", false, "hls_link is a stable redirecting URL (see ADR 0013)")
+	tokenless := fs.Bool("tokenless-embed", false, "player pages on the compat player host play without a signed token (see ADR 0013)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *id == "" {
 		return errors.New("--id is required")
 	}
-	t, err := q.SetTenantCompat(ctx, db.SetTenantCompatParams{ID: *id, CompatStrictDone: *strict, CompatStableHlsLink: *stable})
+	cur, err := q.GetTenant(ctx, *id)
+	if err != nil {
+		return fmt.Errorf("tenant %s: %w", *id, err)
+	}
+	// only the flags given change; the others keep their current value
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if !set["strict-done"] {
+		*strict = cur.CompatStrictDone
+	}
+	if !set["stable-hls-link"] {
+		*stable = cur.CompatStableHlsLink
+	}
+	if !set["tokenless-embed"] {
+		*tokenless = cur.CompatTokenlessEmbed
+	}
+	t, err := q.SetTenantCompat(ctx, db.SetTenantCompatParams{ID: *id, CompatStrictDone: *strict, CompatStableHlsLink: *stable,
+		CompatTokenlessEmbed: *tokenless})
 	if err != nil {
 		return fmt.Errorf("set compat settings: %w", err)
 	}
 	if err := auditCLI(ctx, q, t.ID, "tenant.compat", "tenant", t.ID,
-		map[string]any{"compat_strict_done": *strict, "compat_stable_hls_link": *stable}); err != nil {
+		map[string]any{"compat_strict_done": *strict, "compat_stable_hls_link": *stable, "compat_tokenless_embed": *tokenless}); err != nil {
 		return err
 	}
-	return printJSON(map[string]any{"id": t.ID, "compat_strict_done": t.CompatStrictDone, "compat_stable_hls_link": t.CompatStableHlsLink})
+	return printJSON(map[string]any{"id": t.ID, "compat_strict_done": t.CompatStrictDone, "compat_stable_hls_link": t.CompatStableHlsLink,
+		"compat_tokenless_embed": t.CompatTokenlessEmbed})
 }

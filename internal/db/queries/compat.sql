@@ -27,7 +27,7 @@ UPDATE compat_tokens SET revoked_at = now() WHERE id = @id AND revoked_at IS NUL
 
 -- name: SetTenantCompat :one
 UPDATE tenants SET compat_strict_done = @compat_strict_done, compat_stable_hls_link = @compat_stable_hls_link,
-    updated_at = now()
+    compat_tokenless_embed = @compat_tokenless_embed, updated_at = now()
 WHERE id = @id RETURNING *;
 
 -- name: AddVideoAlias :one

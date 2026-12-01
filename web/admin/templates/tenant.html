@@ -29,6 +29,8 @@
     <p class="hint">{{t "compat.strict_done_hint"}}</p>
     <label class="check"><input type="checkbox" name="stable_hls_link" value="1" {{if .Tenant.CompatStableHlsLink}}checked{{end}}> {{t "compat.stable_hls"}}</label>
     <p class="hint">{{t "compat.stable_hls_hint"}}</p>
+    <label class="check"><input type="checkbox" name="tokenless_embed" value="1" {{if .Tenant.CompatTokenlessEmbed}}checked{{end}}> {{t "compat.tokenless"}}</label>
+    <p class="hint">{{t "compat.tokenless_hint"}}</p>
     <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "common.save"}}</button></div>
   </form>
 </section>
