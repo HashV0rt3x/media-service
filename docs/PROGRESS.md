@@ -7,7 +7,7 @@
 
 - **Current phase:** 14 — Kinescope-compatible API (VOD core) + importer (branch
   `feat/kinescope-compat`, from `main`, which already holds Phase 13; the `feat/multilang` branch
-  no longer exists). Plan approved 2026-12-01; Parts 1–5 done; next Part 6 — importer (see "Phase 14" at the end).
+  no longer exists). Plan approved 2026-12-01; Parts 1–6 done; next Part 7 — sample client, ADR (see "Phase 14" at the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -29,7 +29,7 @@
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
-| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–5 done; next Part 6) |
+| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–6 done; next Part 7) |
 
 ## Environment (Phase 0)
 
@@ -1490,4 +1490,40 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
   **96/96 checks passed** (23 × 3 with the switch on, 9 × 3 off). Output in
   `docs/kinescope-compat/e2e-results/`, 36 screenshots in `docs/kinescope-compat/screenshots/`.
 - `go test -race -p 1 ./...` with Postgres and `make lint`: see the end of Part 7.
+
+### Evidence — Part 6: importer (2026-12-02)
+- `mediactl import kinescope --tenant ID [--apply] [--project ID,…] [--rps 5] [--report f.json]
+  [--base-url] [--max-bytes]`; the customer's token only from `KINESCOPE_API_TOKEN`; GET requests
+  only; must run where the media storage is mounted (`docker compose exec api mediactl …`).
+- `internal/kinescopeimport`: client for the documented read endpoints (projects, folders,
+  videos with pagination, video details, subtitles) — Bearer token, at most `--rps` requests per
+  second (default 5, below the published 10), 429 → wait ≥ 5 s / Retry-After, 5xx and network
+  errors → exponential backoff (5 attempts), other 4xx are not retried.
+- Plan first: every project/folder/video id and every alias (numeric `short_id`, numeric or
+  non-UUID base58 ids in play/embed links) is checked against existing data; anything taken by
+  another tenant or by objects this import did not create → **ErrCollision, nothing is written**
+  (also with `--apply`). Dry run is the default: the same report (`would_import`, `skipped`,
+  `not_downloadable`) without any write.
+- Apply: projects (root folders of kind project, privacy kept), folders (parents first, ids
+  kept), videos (ids kept; title, subtitle, description, tags, privacy; aliases; source = the
+  `original` asset, else the largest rendition with a `download_link`, through the SSRF-safe
+  fetcher, size-limited; then `BeginUpload/CompleteUpload` → the normal transcode), subtitles
+  (via `tracks.AddSubtitle`: sanitised, encodings), the active poster (re-encoded JPEG, active).
+  State in `import_items` (migration 00012, with `import_runs`): a finished item is never
+  imported twice; a failed one is retried on the next run (an already created video in status
+  `created` is reused). Videos without a download link are listed separately in the report and
+  not created. Report printed and saved (`--report`), and stored in `import_runs.report`.
+- Not preserved (documented): subtitle and poster ids (mapped in `import_items`), `created_at`,
+  chapters, webhooks, privacy-domain objects, access tokens (issued by us).
+- Tests against a mock Kinescope server built from the contract (envelopes, pagination with one
+  item per page, 429 with Retry-After, a 500, a wrong token → 401/100102):
+  `TestDryRunWritesNothing` (statuses, not-downloadable list, zero rows in 5 tables, no non-GET
+  request, retries), `TestApplyResumeAndIdempotence` (first run with a failing download → that
+  video failed, others imported with their ids, nesting, privacy, transcode jobs, base58 alias,
+  no row for the not-downloadable video; second run → resumed, numeric alias, subtitle and poster;
+  third run → 9 skipped, 0 imported, no duplicates, 3 finished runs), `TestCollisionStopsBeforeWriting`
+  (4 cases: video id of another tenant, alias of another video, project id used by a folder
+  elsewhere, same id in this tenant not from the import), `TestClient` (401 not retried, rate
+  limit 3 requests at 2/s ≥ 0.9 s).
+- A run against a real Kinescope account is owner item 21.
 
