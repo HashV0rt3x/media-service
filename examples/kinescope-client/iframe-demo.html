@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IFrame API demo</title>
+<style>
+  body { font: 15px/1.4 system-ui, sans-serif; margin: 16px; max-width: 900px; }
+  #player { width: 100%; aspect-ratio: 16 / 9; background: #000; }
+  button { margin: 4px 4px 0 0; }
+  pre { background: #f4f4f4; padding: 8px; max-height: 240px; overflow: auto; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>IFrame API demo</h1>
+<p>Written only against the public Kinescope IFrame API documentation. Open as
+<code>iframe-demo.html?script=&lt;player host&gt;/latest/iframe.player.js&amp;video=&lt;play_link&gt;</code>;
+change only the host to switch providers.</p>
+<div id="player"></div>
+<div>
+  <button id="b-play">play</button><button id="b-pause">pause</button><button id="b-seek">seekTo(3)</button>
+  <button id="b-mute">mute</button><button id="b-rate">rate 1.5</button><button id="b-destroy">destroy</button>
+</div>
+<pre id="log"></pre>
+<script>
+  // Results for automated checks: window.demo = {events: [...], calls: {...}, errors: [...]}.
+  var demo = window.demo = { events: [], calls: {}, errors: [], ready: false, created: 0 };
+  var params = new URLSearchParams(location.search);
+  var logEl = document.getElementById("log");
+  function log(s) { logEl.textContent += s + "\n"; }
+
+  window.onKinescopeIframeAPIReady = function (playerFactory) {
+    playerFactory.on(playerFactory.Events.Created, function () { demo.created++; });
+    playerFactory.create("player", {
+      url: params.get("video"),
+      size: { width: "100%", height: 400 },
+      behavior: { muted: true, autoPlay: false, playsInline: true },
+      ui: { controls: true },
+      settings: { externalId: "demo-viewer-1" }
+    }).then(function (player) {
+      window.player = player;
+      demo.ready = true;
+      var E = player.Events;
+      [E.Loaded, E.Play, E.Playing, E.Pause, E.Ended, E.TimeUpdate, E.Seeked, E.VolumeChange,
+       E.PlaybackRateChange, E.DurationChange, E.QualityChanged, E.FullscreenChange, E.Waiting, E.Error, E.Destroy]
+        .forEach(function (name) {
+          player.on(name, function (ev) {
+            if (name !== E.TimeUpdate || demo.events.indexOf("TimeUpdate") < 0) log(name + " " + JSON.stringify(ev.data || {}));
+            demo.events.push(name);
+          });
+        });
+      var wire = function (id, fn) { document.getElementById(id).onclick = fn; };
+      wire("b-play", function () { player.play(); });
+      wire("b-pause", function () { player.pause(); });
+      wire("b-seek", function () { player.seekTo(3); });
+      wire("b-mute", function () { player.mute(); });
+      wire("b-rate", function () { player.setPlaybackRate(1.5); });
+      wire("b-destroy", function () { player.destroy(); });
+    }, function (err) { demo.errors.push(String(err && err.message || err)); log("create failed: " + err); });
+  };
+  var s = document.createElement("script");
+  s.src = params.get("script");
+  document.head.appendChild(s);
+</script>
+</body>
+</html>
