@@ -23,6 +23,7 @@ type Admin struct {
 	DisabledAt    *time.Time
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	Theme         string
 }
 
 type AdminAuditLog struct {

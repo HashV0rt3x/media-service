@@ -480,7 +480,7 @@ func (q *Queries) CopyWebhookDelivery(ctx context.Context, sourceID string) (Web
 }
 
 const createAdmin = `-- name: CreateAdmin :one
-INSERT INTO admins (email, name, password_hash) VALUES ($1, $2, $3) RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at
+INSERT INTO admins (email, name, password_hash) VALUES ($1, $2, $3) RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme
 `
 
 type CreateAdminParams struct {
@@ -506,6 +506,7 @@ func (q *Queries) CreateAdmin(ctx context.Context, arg CreateAdminParams) (Admin
 		&i.DisabledAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Theme,
 	)
 	return i, err
 }
@@ -582,7 +583,7 @@ func (q *Queries) DeleteExpiredAdminSessions(ctx context.Context, idleBefore tim
 }
 
 const getAdmin = `-- name: GetAdmin :one
-SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at FROM admins WHERE id = $1
+SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme FROM admins WHERE id = $1
 `
 
 func (q *Queries) GetAdmin(ctx context.Context, id string) (Admin, error) {
@@ -602,12 +603,13 @@ func (q *Queries) GetAdmin(ctx context.Context, id string) (Admin, error) {
 		&i.DisabledAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Theme,
 	)
 	return i, err
 }
 
 const getAdminByEmail = `-- name: GetAdminByEmail :one
-SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at FROM admins WHERE email = $1
+SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme FROM admins WHERE email = $1
 `
 
 func (q *Queries) GetAdminByEmail(ctx context.Context, email string) (Admin, error) {
@@ -627,6 +629,7 @@ func (q *Queries) GetAdminByEmail(ctx context.Context, email string) (Admin, err
 		&i.DisabledAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Theme,
 	)
 	return i, err
 }
@@ -683,7 +686,7 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 }
 
 const listAdmins = `-- name: ListAdmins :many
-SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at FROM admins ORDER BY created_at
+SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme FROM admins ORDER BY created_at
 `
 
 func (q *Queries) ListAdmins(ctx context.Context) ([]Admin, error) {
@@ -709,6 +712,7 @@ func (q *Queries) ListAdmins(ctx context.Context) ([]Admin, error) {
 			&i.DisabledAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Theme,
 		); err != nil {
 			return nil, err
 		}
@@ -809,7 +813,7 @@ SET failed_logins = failed_logins + 1,
                         THEN now() + make_interval(secs => $2::float8) ELSE locked_until END,
     updated_at = now()
 WHERE id = $3
-RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at
+RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme
 `
 
 type RecordAdminLoginFailureParams struct {
@@ -836,6 +840,7 @@ func (q *Queries) RecordAdminLoginFailure(ctx context.Context, arg RecordAdminLo
 		&i.DisabledAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Theme,
 	)
 	return i, err
 }
@@ -888,6 +893,20 @@ type SetAdminTOTPParams struct {
 
 func (q *Queries) SetAdminTOTP(ctx context.Context, arg SetAdminTOTPParams) error {
 	_, err := q.db.Exec(ctx, setAdminTOTP, arg.TotpSecretEnc, arg.TotpEnabled, arg.ID)
+	return err
+}
+
+const setAdminTheme = `-- name: SetAdminTheme :exec
+UPDATE admins SET theme = $1, updated_at = now() WHERE id = $2
+`
+
+type SetAdminThemeParams struct {
+	Theme string
+	ID    string
+}
+
+func (q *Queries) SetAdminTheme(ctx context.Context, arg SetAdminThemeParams) error {
+	_, err := q.db.Exec(ctx, setAdminTheme, arg.Theme, arg.ID)
 	return err
 }
 
