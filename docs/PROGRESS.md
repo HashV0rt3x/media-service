@@ -6,7 +6,9 @@
 ## Status
 
 - **Current phase:** 12 — Admin v2 (branch `feat/admin-v2`, from `feat/admin-ui`). Part 1
-  (design preview) in progress; Parts 2–3 wait for the design approval gate.
+  design preview **done, waiting for Jaloliddin's approval** (screenshots in
+  `docs/admin-screenshots/v2-preview/`). Next after approval: apply the design to all other pages,
+  then Part 2 (roles), then Part 3 (folder upload). Nothing of Parts 2–3 is started.
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -824,3 +826,32 @@ reload-safe), duplicate handling, role checks; Playwright in Chrome/Firefox/WebK
 
 ### Done when
 - See docs/ROADMAP.md, 12-bosqich.
+
+### Evidence — Part 1 design preview (2026-12-01)
+- Code: `internal/admin/ui.go` (nav items, `i3d`/`i3dl`/`icon` helpers that only render vendored
+  icons, theme handler), `web/admin/templates/layout2.html` + `sprite.html`, `static/admin2.css`,
+  `static/admin.js` (drawer, collapse, theme), migration `00005_admin_theme.sql`,
+  `web/admin/vendor_icons.py` (reproducible vendoring: 18 Fluent Emoji 3D icons × 48/96 px WebP,
+  148 KB total; 24 Lucide 1.84.0 symbols). README "Third-party assets" credits both.
+- Only `overview`, `videos`, `upload` use the new layout (`v2Pages` in `i18n.go`); every other page
+  still renders the Phase 10 layout until the design is approved.
+- Security: CSP header unchanged (no inline script/style; the sprite is inline SVG markup, the
+  theme is a `data-theme` attribute). `POST /admin/account/theme` sits behind `requireAdmin` +
+  `checkCSRF`, takes the user ID from the session only, accepts only `system|light|dark`; it is
+  covered automatically by `TestAuthorizationOnEveryRoute` and `TestCSRFOnEveryStateChangingRoute`.
+- `make test-integration` (real Postgres): all packages ok, incl. new `TestThemeAndSidebar`,
+  `TestIconHelpers`, `TestTemplateIconsVendored`. `make lint`: clean.
+- Browser run `e2e/admin_v2_shots.py` (Chrome in `localhost/media-e2e`, desktop 1440×900 and
+  mobile 390×844 @2x): **78/78 checks ok** — theme toggle returns 204 and survives a reload
+  (stored per user, mobile context sees the same theme), collapsed sidebar remembered, drawer opens
+  and closes with Escape, no horizontal scroll, every image loads and has width/height, every
+  button/link has an accessible name, text tokens ≥ 4.5:1 contrast on all surfaces in both
+  themes, no console errors (no CSP violations).
+- Screenshots (`docs/admin-screenshots/v2-preview/`): `{desktop,mobile}-{light,dark}-{overview,videos,upload}.png`,
+  `mobile-{light,dark}-drawer.png`, `desktop-dark-overview-collapsed.png`,
+  `desktop-dark-videos-empty.png`, `desktop-dark-overview-en.png`.
+- Seed data for the screenshots was uploaded through the admin UI into the running dev stack:
+  tenant "Akademiya" and six videos (one is `testdata/corrupt.mp4`, so a failure shows).
+- Also fixed: `make up` & co. start the rootless podman API socket (`make engine`), which is not
+  running after a reboot.
+
