@@ -73,3 +73,21 @@ LIMIT 100;
 
 -- name: MarkSourcePurged :exec
 UPDATE videos SET source_purged_at = now() WHERE id = @id;
+
+-- name: MoveVideo :one
+-- Phase 14 (compat "move"): the composite FK keeps the folder in the video's tenant.
+UPDATE videos SET folder_id = sqlc.narg(folder_id), updated_at = now()
+WHERE id = @id AND tenant_id = @tenant_id AND deleted_at IS NULL
+RETURNING *;
+
+-- name: UpdateVideoDetails :one
+-- Phase 14: partial update of descriptive fields; NULL arguments keep the current value.
+UPDATE videos SET
+    title           = COALESCE(sqlc.narg(title), title),
+    description     = COALESCE(sqlc.narg(description), description),
+    tags            = COALESCE(sqlc.narg(tags)::text[], tags),
+    privacy_type    = CASE WHEN @set_privacy::bool THEN sqlc.narg(privacy_type) ELSE privacy_type END,
+    privacy_domains = COALESCE(sqlc.narg(privacy_domains)::text[], privacy_domains),
+    updated_at      = now()
+WHERE id = @id AND tenant_id = @tenant_id AND deleted_at IS NULL
+RETURNING *;

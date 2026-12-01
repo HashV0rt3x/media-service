@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"media-service/internal/db"
@@ -37,6 +38,10 @@ const (
 	// EventTracksUpdated: an audio track or subtitle was added, changed, removed, finished
 	// or failed (Data carries the current track lists).
 	EventTracksUpdated = "video.tracks_updated"
+	// EventStatusChanged is internal (not subscribable by native endpoints): published on every
+	// state transition so the compatibility API can send its own status webhooks. Data carries
+	// "previous" (State).
+	EventStatusChanged = "video.status_changed"
 )
 
 // Event is a lifecycle event published inside the transaction that caused it.
@@ -465,7 +470,61 @@ func (s *Service) transitionTx(ctx context.Context, tx pgx.Tx, v db.Video, to St
 			return db.Video{}, fmt.Errorf("publish event: %w", err)
 		}
 	}
+	if s.events != nil {
+		if err := s.events.Publish(ctx, tx, nv.TenantID, Event{Type: EventStatusChanged, Video: nv,
+			Data: map[string]any{"previous": from}}); err != nil {
+			return db.Video{}, fmt.Errorf("publish status change: %w", err)
+		}
+	}
 	return nv, nil
+}
+
+// Move puts a video into folderID (nil = tenant root). The folder must belong to the tenant.
+func (s *Service) Move(ctx context.Context, tenantID, videoID string, folderID *string) (db.Video, error) {
+	v, err := s.q.MoveVideo(ctx, db.MoveVideoParams{ID: videoID, TenantID: tenantID, FolderID: folderID})
+	if isFKViolation(err) {
+		return db.Video{}, fmt.Errorf("%w: folder not found", ErrInvalidArgument)
+	}
+	if err != nil {
+		return db.Video{}, notFound(err)
+	}
+	return v, nil
+}
+
+// DetailsPatch changes descriptive fields; nil fields are kept.
+type DetailsPatch struct {
+	Title          *string
+	Description    *string
+	Tags           []string // nil = keep
+	SetPrivacy     bool     // apply PrivacyType (nil = inherit from the project)
+	PrivacyType    *string
+	PrivacyDomains []string // nil = keep
+}
+
+// UpdateDetails applies p to a tenant's video.
+func (s *Service) UpdateDetails(ctx context.Context, tenantID, videoID string, p DetailsPatch) (db.Video, error) {
+	if p.Title != nil && (len(*p.Title) > 500 || strings.TrimSpace(*p.Title) == "") {
+		return db.Video{}, fmt.Errorf("%w: title must be 1-500 characters", ErrInvalidArgument)
+	}
+	if p.Description != nil && len(*p.Description) > 10000 {
+		return db.Video{}, fmt.Errorf("%w: description is longer than 10000 characters", ErrInvalidArgument)
+	}
+	if len(p.Tags) > 100 {
+		return db.Video{}, fmt.Errorf("%w: at most 100 tags", ErrInvalidArgument)
+	}
+	v, err := s.q.UpdateVideoDetails(ctx, db.UpdateVideoDetailsParams{
+		ID: videoID, TenantID: tenantID, Title: p.Title, Description: p.Description, Tags: p.Tags,
+		SetPrivacy: p.SetPrivacy, PrivacyType: p.PrivacyType, PrivacyDomains: p.PrivacyDomains,
+	})
+	if err != nil {
+		return db.Video{}, notFound(err)
+	}
+	return v, nil
+}
+
+func isFKViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }
 
 // FinishRendition records a rendition's actual output.

@@ -432,6 +432,54 @@ func (q *Queries) MarkSourcePurged(ctx context.Context, id string) error {
 	return err
 }
 
+const moveVideo = `-- name: MoveVideo :one
+UPDATE videos SET folder_id = $1, updated_at = now()
+WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains
+`
+
+type MoveVideoParams struct {
+	FolderID *string
+	ID       string
+	TenantID string
+}
+
+// Phase 14 (compat "move"): the composite FK keeps the folder in the video's tenant.
+func (q *Queries) MoveVideo(ctx context.Context, arg MoveVideoParams) (Video, error) {
+	row := q.db.QueryRow(ctx, moveVideo, arg.FolderID, arg.ID, arg.TenantID)
+	var i Video
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Title,
+		&i.Status,
+		&i.Partial,
+		&i.FailureReason,
+		&i.UploadSizeBytes,
+		&i.SourceSizeBytes,
+		&i.DurationSeconds,
+		&i.Width,
+		&i.Height,
+		&i.SourceMetadata,
+		&i.HasPoster,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ReadyAt,
+		&i.DeletedAt,
+		&i.SourcePurgedAt,
+		&i.FolderID,
+		&i.AudioLayout,
+		&i.IgnoredStreams,
+		&i.Description,
+		&i.Subtitle,
+		&i.Tags,
+		&i.Version,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
+	)
+	return i, err
+}
+
 const setVideoPoster = `-- name: SetVideoPoster :exec
 UPDATE videos SET has_poster = true, updated_at = now() WHERE id = $1
 `
@@ -508,6 +556,74 @@ type SoftDeleteVideoParams struct {
 
 func (q *Queries) SoftDeleteVideo(ctx context.Context, arg SoftDeleteVideoParams) (Video, error) {
 	row := q.db.QueryRow(ctx, softDeleteVideo, arg.ID, arg.TenantID)
+	var i Video
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Title,
+		&i.Status,
+		&i.Partial,
+		&i.FailureReason,
+		&i.UploadSizeBytes,
+		&i.SourceSizeBytes,
+		&i.DurationSeconds,
+		&i.Width,
+		&i.Height,
+		&i.SourceMetadata,
+		&i.HasPoster,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ReadyAt,
+		&i.DeletedAt,
+		&i.SourcePurgedAt,
+		&i.FolderID,
+		&i.AudioLayout,
+		&i.IgnoredStreams,
+		&i.Description,
+		&i.Subtitle,
+		&i.Tags,
+		&i.Version,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
+	)
+	return i, err
+}
+
+const updateVideoDetails = `-- name: UpdateVideoDetails :one
+UPDATE videos SET
+    title           = COALESCE($1, title),
+    description     = COALESCE($2, description),
+    tags            = COALESCE($3::text[], tags),
+    privacy_type    = CASE WHEN $4::bool THEN $5 ELSE privacy_type END,
+    privacy_domains = COALESCE($6::text[], privacy_domains),
+    updated_at      = now()
+WHERE id = $7 AND tenant_id = $8 AND deleted_at IS NULL
+RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains
+`
+
+type UpdateVideoDetailsParams struct {
+	Title          *string
+	Description    *string
+	Tags           []string
+	SetPrivacy     bool
+	PrivacyType    *string
+	PrivacyDomains []string
+	ID             string
+	TenantID       string
+}
+
+// Phase 14: partial update of descriptive fields; NULL arguments keep the current value.
+func (q *Queries) UpdateVideoDetails(ctx context.Context, arg UpdateVideoDetailsParams) (Video, error) {
+	row := q.db.QueryRow(ctx, updateVideoDetails,
+		arg.Title,
+		arg.Description,
+		arg.Tags,
+		arg.SetPrivacy,
+		arg.PrivacyType,
+		arg.PrivacyDomains,
+		arg.ID,
+		arg.TenantID,
+	)
 	var i Video
 	err := row.Scan(
 		&i.ID,

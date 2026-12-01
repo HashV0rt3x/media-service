@@ -141,6 +141,18 @@ func (s *Sender) Work(ctx context.Context, job *river.Job[queue.WebhookArgs]) er
 	req.Header.Set(HeaderEventID, d.EventID)
 	req.Header.Set(HeaderEvent, d.EventType)
 	req.Header.Set(HeaderDelivery, d.ID)
+	if ep.Format == "compat" && (ep.BasicLogin != "" || ep.BasicPasswordEnc != nil) {
+		// Kinescope-format endpoints authenticate the sender with HTTP Basic (contract §13);
+		// the password is stored sealed and only decrypted here, for this request.
+		pw := ""
+		if ep.BasicPasswordEnc != nil {
+			if pw, err = s.Sealer.OpenBasicPassword(ep.BasicPasswordEnc, ep.TenantID); err != nil {
+				_ = record(nil, "cannot decrypt basic-auth password")
+				return river.JobCancel(err)
+			}
+		}
+		req.SetBasicAuth(ep.BasicLogin, pw)
+	}
 
 	start := time.Now()
 	resp, err := s.Client.Do(req)
