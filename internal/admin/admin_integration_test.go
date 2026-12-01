@@ -684,6 +684,44 @@ func TestPagesEndToEnd(t *testing.T) {
 		t.Fatal("revoked key still works")
 	}
 
+	// Compatibility API tokens (Phase 14): a UUID shown once, scoped, audited, revocable.
+	_, page = b.post("/admin/apikeys/compat", url.Values{"tenant_id": {tid}, "name": {"lms"}, "scope": {"read", "write"}})
+	ctok := regexp.MustCompile(`<code id="new-compat" class="secret">([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})</code>`).FindStringSubmatch(page)
+	if ctok == nil {
+		t.Fatal("new compat token not shown")
+	}
+	cauth := auth.NewCompatTokenAuthenticator(e.q)
+	cp, err := cauth.Authenticate(ctx, ctok[1])
+	if err != nil || cp.TenantID != tid || !cp.Can(auth.ScopeWrite) || cp.Can(auth.ScopeDelete) {
+		t.Fatalf("compat token: %+v %v", cp, err)
+	}
+	var stored int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM compat_tokens WHERE token_hash = $1 AND position($2::bytea in token_hash) = 0`,
+		auth.HashAPIKey(ctok[1]), []byte(ctok[1])).Scan(&stored); err != nil || stored != 1 {
+		t.Fatalf("token must be stored only as its hash: %d %v", stored, err)
+	}
+	_, page = b.get("/admin/apikeys?tenant=" + tid)
+	if strings.Contains(page, ctok[1]) || !strings.Contains(page, "lms") {
+		t.Fatal("compat token shown again, or missing from the list")
+	}
+	if r, _ := b.post("/admin/apikeys/compat", url.Values{"tenant_id": {tid}, "scope": {"admin"}}); r.StatusCode >= 500 {
+		t.Fatalf("unknown scope: %d", r.StatusCode)
+	}
+	b.post("/admin/apikeys/compat/"+cp.TokenID+"/revoke", nil)
+	if _, err := cauth.Authenticate(ctx, ctok[1]); err == nil {
+		t.Fatal("revoked compat token still works")
+	}
+	var audited int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM admin_audit_log WHERE target_id = $1
+		AND action IN ('compat_token.create', 'compat_token.revoke') AND tenant_id = $2`, cp.TokenID, tid).Scan(&audited); err != nil || audited != 2 {
+		t.Fatalf("compat token create/revoke not audited: %d %v", audited, err)
+	}
+	// Tenant compatibility switches.
+	b.post("/admin/tenants/"+tid+"/compat", url.Values{"strict_done": {"1"}})
+	if tn, _ := e.q.GetTenant(ctx, tid); !tn.CompatStrictDone || tn.CompatStableHlsLink {
+		t.Fatalf("compat settings: strict=%v stable=%v", tn.CompatStrictDone, tn.CompatStableHlsLink)
+	}
+
 	// Videos: a failed video with its source can be retried; list filters; detail; delete.
 	v, _ := e.videos.Create(ctx, tid, "Lesson one", nil)
 	_, _ = e.videos.BeginUpload(ctx, tid, v.ID, 5)
