@@ -10,6 +10,29 @@ import (
 	"time"
 )
 
+const activatePoster = `-- name: ActivatePoster :one
+UPDATE posters SET active = true, updated_at = now() WHERE id = $1 AND status = 'done' RETURNING id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at
+`
+
+func (q *Queries) ActivatePoster(ctx context.Context, id string) (Poster, error) {
+	row := q.db.QueryRow(ctx, activatePoster, id)
+	var i Poster
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.VideoID,
+		&i.Source,
+		&i.FromTime,
+		&i.Status,
+		&i.Active,
+		&i.StorageKey,
+		&i.FailureReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const addVideoAlias = `-- name: AddVideoAlias :one
 INSERT INTO video_public_ids (public_id, tenant_id, video_id, kind, source)
 VALUES ($1, $2, $3, 'alias', $4)
@@ -41,6 +64,365 @@ func (q *Queries) AddVideoAlias(ctx context.Context, arg AddVideoAliasParams) (V
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const clearActivePoster = `-- name: ClearActivePoster :exec
+UPDATE posters SET active = false, updated_at = now() WHERE video_id = $1 AND active
+`
+
+func (q *Queries) ClearActivePoster(ctx context.Context, videoID string) error {
+	_, err := q.db.Exec(ctx, clearActivePoster, videoID)
+	return err
+}
+
+const compatActivePostersByVideos = `-- name: CompatActivePostersByVideos :many
+SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at FROM posters WHERE video_id = ANY($1::uuid[]) AND active
+`
+
+func (q *Queries) CompatActivePostersByVideos(ctx context.Context, ids []string) ([]Poster, error) {
+	rows, err := q.db.Query(ctx, compatActivePostersByVideos, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Poster
+	for rows.Next() {
+		var i Poster
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.VideoID,
+			&i.Source,
+			&i.FromTime,
+			&i.Status,
+			&i.Active,
+			&i.StorageKey,
+			&i.FailureReason,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const compatAliasesByVideos = `-- name: CompatAliasesByVideos :many
+SELECT public_id, tenant_id, video_id, kind, source, created_at FROM video_public_ids WHERE video_id = ANY($1::uuid[]) AND kind = 'alias' ORDER BY created_at, public_id
+`
+
+func (q *Queries) CompatAliasesByVideos(ctx context.Context, ids []string) ([]VideoPublicID, error) {
+	rows, err := q.db.Query(ctx, compatAliasesByVideos, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VideoPublicID
+	for rows.Next() {
+		var i VideoPublicID
+		if err := rows.Scan(
+			&i.PublicID,
+			&i.TenantID,
+			&i.VideoID,
+			&i.Kind,
+			&i.Source,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const compatAudioByVideos = `-- name: CompatAudioByVideos :many
+SELECT id, tenant_id, video_id, language, label, source, stream_index, is_default, status, error, dir, codecs, bitrate_bps, channels, size_bytes, upload_size_bytes, duration_seconds, position, created_at, updated_at FROM audio_tracks WHERE video_id = ANY($1::uuid[])
+ORDER BY video_id, (source = 'upload'), stream_index, position, created_at, id
+`
+
+func (q *Queries) CompatAudioByVideos(ctx context.Context, ids []string) ([]AudioTrack, error) {
+	rows, err := q.db.Query(ctx, compatAudioByVideos, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AudioTrack
+	for rows.Next() {
+		var i AudioTrack
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.VideoID,
+			&i.Language,
+			&i.Label,
+			&i.Source,
+			&i.StreamIndex,
+			&i.IsDefault,
+			&i.Status,
+			&i.Error,
+			&i.Dir,
+			&i.Codecs,
+			&i.BitrateBps,
+			&i.Channels,
+			&i.SizeBytes,
+			&i.UploadSizeBytes,
+			&i.DurationSeconds,
+			&i.Position,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const compatFolderStats = `-- name: CompatFolderStats :many
+SELECT folder_id, count(*)::bigint AS items,
+       COALESCE(sum(COALESCE(source_size_bytes, upload_size_bytes, 0)), 0)::bigint AS size
+FROM videos WHERE tenant_id = $1 AND deleted_at IS NULL
+GROUP BY folder_id
+`
+
+type CompatFolderStatsRow struct {
+	FolderID *string
+	Items    int64
+	Size     int64
+}
+
+func (q *Queries) CompatFolderStats(ctx context.Context, tenantID string) ([]CompatFolderStatsRow, error) {
+	rows, err := q.db.Query(ctx, compatFolderStats, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CompatFolderStatsRow
+	for rows.Next() {
+		var i CompatFolderStatsRow
+		if err := rows.Scan(&i.FolderID, &i.Items, &i.Size); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const compatInheritPrivacyAtRoot = `-- name: CompatInheritPrivacyAtRoot :execrows
+UPDATE videos SET privacy_type = NULL, privacy_domains = '{}', updated_at = now()
+WHERE tenant_id = $1 AND folder_id IS NULL AND deleted_at IS NULL
+`
+
+func (q *Queries) CompatInheritPrivacyAtRoot(ctx context.Context, tenantID string) (int64, error) {
+	result, err := q.db.Exec(ctx, compatInheritPrivacyAtRoot, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const compatInheritPrivacyInFolders = `-- name: CompatInheritPrivacyInFolders :execrows
+UPDATE videos SET privacy_type = NULL, privacy_domains = '{}', updated_at = now()
+WHERE tenant_id = $1 AND folder_id = ANY($2::uuid[]) AND deleted_at IS NULL
+`
+
+type CompatInheritPrivacyInFoldersParams struct {
+	TenantID  string
+	FolderIds []string
+}
+
+// Project "apply_to_videos": every video of the project inherits the project's privacy again.
+func (q *Queries) CompatInheritPrivacyInFolders(ctx context.Context, arg CompatInheritPrivacyInFoldersParams) (int64, error) {
+	result, err := q.db.Exec(ctx, compatInheritPrivacyInFolders, arg.TenantID, arg.FolderIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const compatRenditionsByVideos = `-- name: CompatRenditionsByVideos :many
+SELECT id, video_id, name, width, height, bitrate_bps, codecs, status, size_bytes, error, created_at, updated_at FROM renditions WHERE video_id = ANY($1::uuid[]) ORDER BY video_id, height, name
+`
+
+func (q *Queries) CompatRenditionsByVideos(ctx context.Context, ids []string) ([]Rendition, error) {
+	rows, err := q.db.Query(ctx, compatRenditionsByVideos, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Rendition
+	for rows.Next() {
+		var i Rendition
+		if err := rows.Scan(
+			&i.ID,
+			&i.VideoID,
+			&i.Name,
+			&i.Width,
+			&i.Height,
+			&i.BitrateBps,
+			&i.Codecs,
+			&i.Status,
+			&i.SizeBytes,
+			&i.Error,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const compatSubtitlesByVideos = `-- name: CompatSubtitlesByVideos :many
+SELECT id, tenant_id, video_id, language, label, source, stream_index, is_default, is_forced, offset_ms, vtt, cue_count, original_format, original_encoding, dir, created_at, updated_at, position FROM subtitle_tracks WHERE video_id = ANY($1::uuid[]) ORDER BY video_id, position, created_at, id
+`
+
+func (q *Queries) CompatSubtitlesByVideos(ctx context.Context, ids []string) ([]SubtitleTrack, error) {
+	rows, err := q.db.Query(ctx, compatSubtitlesByVideos, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SubtitleTrack
+	for rows.Next() {
+		var i SubtitleTrack
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.VideoID,
+			&i.Language,
+			&i.Label,
+			&i.Source,
+			&i.StreamIndex,
+			&i.IsDefault,
+			&i.IsForced,
+			&i.OffsetMs,
+			&i.Vtt,
+			&i.CueCount,
+			&i.OriginalFormat,
+			&i.OriginalEncoding,
+			&i.Dir,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Position,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const compatTenantFolders = `-- name: CompatTenantFolders :many
+SELECT id, tenant_id, parent_id, name, created_at, updated_at, kind, privacy_type, privacy_domains FROM folders WHERE tenant_id = $1 ORDER BY created_at, id
+`
+
+// The tenant's whole folder forest (small); projects and subtrees are computed in Go.
+func (q *Queries) CompatTenantFolders(ctx context.Context, tenantID string) ([]Folder, error) {
+	rows, err := q.db.Query(ctx, compatTenantFolders, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Folder
+	for rows.Next() {
+		var i Folder
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ParentID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Kind,
+			&i.PrivacyType,
+			&i.PrivacyDomains,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const compatVideosByIDs = `-- name: CompatVideosByIDs :many
+SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains FROM videos WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
+`
+
+type CompatVideosByIDsParams struct {
+	TenantID string
+	Ids      []string
+}
+
+func (q *Queries) CompatVideosByIDs(ctx context.Context, arg CompatVideosByIDsParams) ([]Video, error) {
+	rows, err := q.db.Query(ctx, compatVideosByIDs, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Video
+	for rows.Next() {
+		var i Video
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Title,
+			&i.Status,
+			&i.Partial,
+			&i.FailureReason,
+			&i.UploadSizeBytes,
+			&i.SourceSizeBytes,
+			&i.DurationSeconds,
+			&i.Width,
+			&i.Height,
+			&i.SourceMetadata,
+			&i.HasPoster,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ReadyAt,
+			&i.DeletedAt,
+			&i.SourcePurgedAt,
+			&i.FolderID,
+			&i.AudioLayout,
+			&i.IgnoredStreams,
+			&i.Description,
+			&i.Subtitle,
+			&i.Tags,
+			&i.Version,
+			&i.PrivacyType,
+			&i.PrivacyDomains,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const createCompatToken = `-- name: CreateCompatToken :one
@@ -80,6 +462,102 @@ func (q *Queries) CreateCompatToken(ctx context.Context, arg CreateCompatTokenPa
 		&i.RevokedAt,
 	)
 	return i, err
+}
+
+const createPoster = `-- name: CreatePoster :one
+INSERT INTO posters (tenant_id, video_id, source, from_time) VALUES ($1, $2, $3, $4)
+RETURNING id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at
+`
+
+type CreatePosterParams struct {
+	TenantID string
+	VideoID  string
+	Source   string
+	FromTime float64
+}
+
+func (q *Queries) CreatePoster(ctx context.Context, arg CreatePosterParams) (Poster, error) {
+	row := q.db.QueryRow(ctx, createPoster,
+		arg.TenantID,
+		arg.VideoID,
+		arg.Source,
+		arg.FromTime,
+	)
+	var i Poster
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.VideoID,
+		&i.Source,
+		&i.FromTime,
+		&i.Status,
+		&i.Active,
+		&i.StorageKey,
+		&i.FailureReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const deletePoster = `-- name: DeletePoster :execrows
+DELETE FROM posters WHERE id = $1 AND video_id = $2
+`
+
+type DeletePosterParams struct {
+	ID      string
+	VideoID string
+}
+
+func (q *Queries) DeletePoster(ctx context.Context, arg DeletePosterParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePoster, arg.ID, arg.VideoID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deletePrivacyDomainRow = `-- name: DeletePrivacyDomainRow :exec
+DELETE FROM privacy_domains WHERE id = $1 AND tenant_id = $2
+`
+
+type DeletePrivacyDomainRowParams struct {
+	ID       string
+	TenantID string
+}
+
+func (q *Queries) DeletePrivacyDomainRow(ctx context.Context, arg DeletePrivacyDomainRowParams) error {
+	_, err := q.db.Exec(ctx, deletePrivacyDomainRow, arg.ID, arg.TenantID)
+	return err
+}
+
+const failPoster = `-- name: FailPoster :exec
+UPDATE posters SET status = 'error', failure_reason = $1, updated_at = now() WHERE id = $2
+`
+
+type FailPosterParams struct {
+	FailureReason *string
+	ID            string
+}
+
+func (q *Queries) FailPoster(ctx context.Context, arg FailPosterParams) error {
+	_, err := q.db.Exec(ctx, failPoster, arg.FailureReason, arg.ID)
+	return err
+}
+
+const finishPoster = `-- name: FinishPoster :exec
+UPDATE posters SET status = 'done', storage_key = $1, failure_reason = NULL, updated_at = now()
+WHERE id = $2
+`
+
+type FinishPosterParams struct {
+	StorageKey *string
+	ID         string
+}
+
+func (q *Queries) FinishPoster(ctx context.Context, arg FinishPosterParams) error {
+	_, err := q.db.Exec(ctx, finishPoster, arg.StorageKey, arg.ID)
+	return err
 }
 
 const getCompatToken = `-- name: GetCompatToken :one
@@ -136,6 +614,95 @@ func (q *Queries) GetCompatTokenByHash(ctx context.Context, tokenHash []byte) (G
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.TenantName,
+	)
+	return i, err
+}
+
+const getPoster = `-- name: GetPoster :one
+SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at FROM posters WHERE id = $1
+`
+
+func (q *Queries) GetPoster(ctx context.Context, id string) (Poster, error) {
+	row := q.db.QueryRow(ctx, getPoster, id)
+	var i Poster
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.VideoID,
+		&i.Source,
+		&i.FromTime,
+		&i.Status,
+		&i.Active,
+		&i.StorageKey,
+		&i.FailureReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getPrivacyDomain = `-- name: GetPrivacyDomain :one
+SELECT p.id, p.tenant_id, p.domain, p.created_by, p.created_at, p.updated_at, p.archived_at, (SELECT count(*) FROM videos v WHERE v.tenant_id = p.tenant_id AND v.deleted_at IS NULL
+             AND EXISTS (SELECT 1 FROM unnest(v.privacy_domains) d WHERE lower(d) = lower(p.domain)))::bigint AS media_count
+FROM privacy_domains p WHERE p.id = $1 AND p.tenant_id = $2
+`
+
+type GetPrivacyDomainParams struct {
+	ID       string
+	TenantID string
+}
+
+type GetPrivacyDomainRow struct {
+	ID         string
+	TenantID   string
+	Domain     string
+	CreatedBy  string
+	CreatedAt  time.Time
+	UpdatedAt  *time.Time
+	ArchivedAt *time.Time
+	MediaCount int64
+}
+
+func (q *Queries) GetPrivacyDomain(ctx context.Context, arg GetPrivacyDomainParams) (GetPrivacyDomainRow, error) {
+	row := q.db.QueryRow(ctx, getPrivacyDomain, arg.ID, arg.TenantID)
+	var i GetPrivacyDomainRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Domain,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.MediaCount,
+	)
+	return i, err
+}
+
+const getVideoPoster = `-- name: GetVideoPoster :one
+SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at FROM posters WHERE id = $1 AND video_id = $2
+`
+
+type GetVideoPosterParams struct {
+	ID      string
+	VideoID string
+}
+
+func (q *Queries) GetVideoPoster(ctx context.Context, arg GetVideoPosterParams) (Poster, error) {
+	row := q.db.QueryRow(ctx, getVideoPoster, arg.ID, arg.VideoID)
+	var i Poster
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.VideoID,
+		&i.Source,
+		&i.FromTime,
+		&i.Status,
+		&i.Active,
+		&i.StorageKey,
+		&i.FailureReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -204,6 +771,62 @@ func (q *Queries) ListCompatTokens(ctx context.Context, tenantID *string) ([]Lis
 	return items, nil
 }
 
+const listPrivacyDomains = `-- name: ListPrivacyDomains :many
+SELECT p.id, p.tenant_id, p.domain, p.created_by, p.created_at, p.updated_at, p.archived_at, (SELECT count(*) FROM videos v WHERE v.tenant_id = p.tenant_id AND v.deleted_at IS NULL
+             AND EXISTS (SELECT 1 FROM unnest(v.privacy_domains) d WHERE lower(d) = lower(p.domain)))::bigint AS media_count,
+       count(*) OVER ()::bigint AS total
+FROM privacy_domains p WHERE p.tenant_id = $1
+ORDER BY p.created_at, p.id LIMIT $3 OFFSET $2
+`
+
+type ListPrivacyDomainsParams struct {
+	TenantID string
+	Off      int32
+	Lim      int32
+}
+
+type ListPrivacyDomainsRow struct {
+	ID         string
+	TenantID   string
+	Domain     string
+	CreatedBy  string
+	CreatedAt  time.Time
+	UpdatedAt  *time.Time
+	ArchivedAt *time.Time
+	MediaCount int64
+	Total      int64
+}
+
+func (q *Queries) ListPrivacyDomains(ctx context.Context, arg ListPrivacyDomainsParams) ([]ListPrivacyDomainsRow, error) {
+	rows, err := q.db.Query(ctx, listPrivacyDomains, arg.TenantID, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPrivacyDomainsRow
+	for rows.Next() {
+		var i ListPrivacyDomainsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Domain,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ArchivedAt,
+			&i.MediaCount,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVideoAliases = `-- name: ListVideoAliases :many
 SELECT public_id, tenant_id, video_id, kind, source, created_at FROM video_public_ids WHERE video_id = $1 AND kind = 'alias' ORDER BY created_at, public_id
 `
@@ -235,6 +858,88 @@ func (q *Queries) ListVideoAliases(ctx context.Context, videoID string) ([]Video
 	return items, nil
 }
 
+const listVideoPosters = `-- name: ListVideoPosters :many
+SELECT id, tenant_id, video_id, source, from_time, status, active, storage_key, failure_reason, created_at, updated_at, count(*) OVER ()::bigint AS total FROM posters WHERE video_id = $1
+ORDER BY CASE WHEN $2::bool THEN created_at END ASC,
+         CASE WHEN NOT $2::bool THEN created_at END DESC, id
+LIMIT $4 OFFSET $3
+`
+
+type ListVideoPostersParams struct {
+	VideoID     string
+	OldestFirst bool
+	Off         int32
+	Lim         int32
+}
+
+type ListVideoPostersRow struct {
+	ID            string
+	TenantID      string
+	VideoID       string
+	Source        string
+	FromTime      float64
+	Status        string
+	Active        bool
+	StorageKey    *string
+	FailureReason *string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	Total         int64
+}
+
+func (q *Queries) ListVideoPosters(ctx context.Context, arg ListVideoPostersParams) ([]ListVideoPostersRow, error) {
+	rows, err := q.db.Query(ctx, listVideoPosters,
+		arg.VideoID,
+		arg.OldestFirst,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVideoPostersRow
+	for rows.Next() {
+		var i ListVideoPostersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.VideoID,
+			&i.Source,
+			&i.FromTime,
+			&i.Status,
+			&i.Active,
+			&i.StorageKey,
+			&i.FailureReason,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const renamePrivacyDomain = `-- name: RenamePrivacyDomain :exec
+UPDATE privacy_domains SET domain = $1, updated_at = now() WHERE id = $2 AND tenant_id = $3
+`
+
+type RenamePrivacyDomainParams struct {
+	Domain   string
+	ID       string
+	TenantID string
+}
+
+func (q *Queries) RenamePrivacyDomain(ctx context.Context, arg RenamePrivacyDomainParams) error {
+	_, err := q.db.Exec(ctx, renamePrivacyDomain, arg.Domain, arg.ID, arg.TenantID)
+	return err
+}
+
 const resolveVideoPublicID = `-- name: ResolveVideoPublicID :one
 SELECT public_id, tenant_id, video_id, kind, source, created_at FROM video_public_ids WHERE public_id = $1
 `
@@ -263,6 +968,21 @@ func (q *Queries) RevokeCompatToken(ctx context.Context, id string) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setPrivacyDomainCreatedBy = `-- name: SetPrivacyDomainCreatedBy :exec
+UPDATE privacy_domains SET created_by = $1 WHERE tenant_id = $2 AND lower(domain) = lower($3) AND created_by = ''
+`
+
+type SetPrivacyDomainCreatedByParams struct {
+	CreatedBy string
+	TenantID  string
+	Domain    string
+}
+
+func (q *Queries) SetPrivacyDomainCreatedBy(ctx context.Context, arg SetPrivacyDomainCreatedByParams) error {
+	_, err := q.db.Exec(ctx, setPrivacyDomainCreatedBy, arg.CreatedBy, arg.TenantID, arg.Domain)
+	return err
 }
 
 const setTenantCompat = `-- name: SetTenantCompat :one

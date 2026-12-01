@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -35,6 +36,33 @@ type Deps struct {
 	Tracks *tracks.Service
 	// Admin is the /admin UI handler (optional).
 	Admin http.Handler
+	// CompatHosts serves the Kinescope-compatible API on its own host names (Phase 14;
+	// optional): host[:port] → handler. Requests to these hosts never reach the routes below.
+	CompatHosts map[string]http.Handler
+}
+
+// hostSwitch sends requests for a compat host to its handler. Matching is case-insensitive on
+// "host:port" first, then on the host name alone (a port-less key matches any port).
+func hostSwitch(hosts map[string]http.Handler) func(http.Handler) http.Handler {
+	byHost := map[string]http.Handler{}
+	for h, handler := range hosts {
+		byHost[strings.ToLower(h)] = handler
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			host := strings.ToLower(r.Host)
+			h, ok := byHost[host]
+			if !ok {
+				name, _, _ := strings.Cut(host, ":")
+				h, ok = byHost[name]
+			}
+			if ok {
+				h.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 type server struct {
@@ -72,6 +100,9 @@ func burstOr(v, def int) int {
 func NewRouter(d Deps) (http.Handler, error) {
 	r := chi.NewRouter()
 	r.Use(requestContext(d.Log, d.Config.TrustProxyHeaders), recoverer, metrics)
+	if len(d.CompatHosts) > 0 {
+		r.Use(hostSwitch(d.CompatHosts))
+	}
 	mountOps(r, d.DB)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "not_found", "not found")

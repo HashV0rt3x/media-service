@@ -17,9 +17,11 @@ import (
 	"media-service/internal/config"
 	"media-service/internal/db"
 	"media-service/internal/httpapi"
+	"media-service/internal/kinescopecompat"
 	"media-service/internal/logx"
 	"media-service/internal/metrics"
 	"media-service/internal/queue"
+	"media-service/internal/ratelimit"
 	"media-service/internal/storage"
 	"media-service/internal/tracks"
 	"media-service/internal/video"
@@ -84,6 +86,19 @@ func run() error {
 		}
 		adminHandler = as.Handler()
 	}
+	compatHosts := map[string]http.Handler{}
+	if cfg.CompatAPIHost != "" {
+		compatHosts[cfg.CompatAPIHost] = kinescopecompat.NewAPI(kinescopecompat.Deps{
+			Pool: pool, Videos: videos, Tracks: trk, Store: store, Links: auth.NewSecureLinker(cfg.SecureLinkSecret),
+			Sealer: sealer, Posters: jobs, Tokens: auth.NewCompatTokenAuthenticator(db.New(pool)),
+			PlayerBaseURL: cfg.CompatURL(cfg.CompatPlayerHost), MediaBaseURL: cfg.PublicBaseURL.String(),
+			LinkTTL: cfg.PlaybackTTL, WebhookAllowPrivate: cfg.WebhookAllowPrivate,
+			TokenLimit:    ratelimit.New(cfg.RateLimitRPS, cfg.RateLimitBurst),
+			AuthFailLimit: ratelimit.New(cfg.AuthFailRateRPS, cfg.AuthFailRateBurst),
+			ClientIP:      httpapi.ClientIPFrom,
+		})
+		log.Info("kinescope-compatible API enabled", "api_host", cfg.CompatAPIHost, "player_host", cfg.CompatPlayerHost)
+	}
 	handler, err := httpapi.NewRouter(httpapi.Deps{
 		Config:   cfg,
 		Log:      log,
@@ -98,6 +113,8 @@ func run() error {
 		Webhooks: publisher,
 		Tracks:   trk,
 		Admin:    adminHandler,
+
+		CompatHosts: compatHosts,
 	})
 	if err != nil {
 		return err

@@ -94,3 +94,26 @@ func TestRecovererReturns500(t *testing.T) {
 		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestHostSwitch(t *testing.T) {
+	compat := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(299) })
+	main := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
+	h := hostSwitch(map[string]http.Handler{"API.compat.test": compat, "player.compat.test:8443": compat})(main)
+	tests := map[string]int{
+		"api.compat.test":         299,
+		"API.COMPAT.TEST:8000":    299, // a port-less key matches any port
+		"player.compat.test:8443": 299,
+		"player.compat.test":      200, // a key with a port matches only that port
+		"media.example.uz":        200,
+		"evil.api.compat.test":    200,
+	}
+	for host, want := range tests {
+		r := httptest.NewRequest(http.MethodGet, "/v1/videos", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("%s: %d, want %d", host, w.Code, want)
+		}
+	}
+}
