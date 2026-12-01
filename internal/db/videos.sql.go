@@ -12,20 +12,23 @@ import (
 )
 
 const createVideo = `-- name: CreateVideo :one
-INSERT INTO videos (tenant_id, title, upload_size_bytes, folder_id)
-VALUES ($1, $2, $3, $4)
+INSERT INTO videos (id, tenant_id, title, upload_size_bytes, folder_id)
+VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5)
 RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains
 `
 
 type CreateVideoParams struct {
+	ID              *string
 	TenantID        string
 	Title           string
 	UploadSizeBytes *int64
 	FolderID        *string
 }
 
+// id: NULL = a new random id; a given id is used as is (importer, Phase 14).
 func (q *Queries) CreateVideo(ctx context.Context, arg CreateVideoParams) (Video, error) {
 	row := q.db.QueryRow(ctx, createVideo,
+		arg.ID,
 		arg.TenantID,
 		arg.Title,
 		arg.UploadSizeBytes,

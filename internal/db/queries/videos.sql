@@ -1,6 +1,7 @@
 -- name: CreateVideo :one
-INSERT INTO videos (tenant_id, title, upload_size_bytes, folder_id)
-VALUES (@tenant_id, @title, sqlc.narg(upload_size_bytes), sqlc.narg(folder_id))
+-- id: NULL = a new random id; a given id is used as is (importer, Phase 14).
+INSERT INTO videos (id, tenant_id, title, upload_size_bytes, folder_id)
+VALUES (COALESCE(sqlc.narg(id)::uuid, gen_random_uuid()), @tenant_id, @title, sqlc.narg(upload_size_bytes), sqlc.narg(folder_id))
 RETURNING *;
 
 -- name: GetVideo :one

@@ -39,12 +39,13 @@ func (q *Queries) CreateFolder(ctx context.Context, arg CreateFolderParams) (Fol
 }
 
 const createFolderOfKind = `-- name: CreateFolderOfKind :one
-INSERT INTO folders (tenant_id, parent_id, name, kind, privacy_type, privacy_domains)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO folders (id, tenant_id, parent_id, name, kind, privacy_type, privacy_domains)
+VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7)
 RETURNING id, tenant_id, parent_id, name, created_at, updated_at, kind, privacy_type, privacy_domains
 `
 
 type CreateFolderOfKindParams struct {
+	ID             *string
 	TenantID       string
 	ParentID       *string
 	Name           string
@@ -56,6 +57,7 @@ type CreateFolderOfKindParams struct {
 // Phase 14: projects (D1) are root folders with kind = 'project' and privacy settings.
 func (q *Queries) CreateFolderOfKind(ctx context.Context, arg CreateFolderOfKindParams) (Folder, error) {
 	row := q.db.QueryRow(ctx, createFolderOfKind,
+		arg.ID,
 		arg.TenantID,
 		arg.ParentID,
 		arg.Name,
