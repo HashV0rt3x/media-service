@@ -1,49 +1,42 @@
 package admin
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"media-service/internal/db"
+	"media-service/internal/folder"
 	"media-service/internal/logx"
 )
 
-// Folders are per tenant and nested (max maxFolderDepth levels). Every handler checks the
-// folder's tenant against the session scope (404 outside); the database additionally makes
-// cross-tenant parents and video folders impossible (composite foreign keys).
+// Folders are per tenant and nested (max folder.MaxDepth levels). The rules live in
+// internal/folder (shared with the compatibility API); these handlers check the folder's tenant
+// against the session scope (404 outside) and map rule errors to messages.
 
 const (
-	maxFolderDepth  = 20
 	maxEnsurePaths  = 2000
-	maxFolderName   = 255
 	folderNameUsage = "1–255 characters, no / or \\"
 )
 
-// cleanFolderName normalises a folder name typed by a user or taken from a dropped directory:
-// trimmed, control characters and slashes replaced, at most 255 characters.
-func cleanFolderName(s string) (string, bool) {
-	s = strings.Map(func(r rune) rune {
-		if r == '/' || r == '\\' || unicode.IsControl(r) {
-			return '_'
-		}
-		return r
-	}, strings.TrimSpace(s))
-	if utf8.RuneCountInString(s) > maxFolderName {
-		s = string([]rune(s)[:maxFolderName])
+// folderMsg maps a folder rule error to its flash message ("" = not a rule error).
+func folderMsg(err error) string {
+	switch {
+	case errors.Is(err, folder.ErrName):
+		return "err.folder_name"
+	case errors.Is(err, folder.ErrDepth):
+		return "err.folder_depth"
+	case errors.Is(err, folder.ErrExists):
+		return "err.folder_exists"
+	case errors.Is(err, folder.ErrCycle):
+		return "err.folder_cycle"
 	}
-	s = strings.TrimSpace(s)
-	return s, s != "" && s != "." && s != ".."
+	return ""
 }
 
 // folderInScope loads a folder visible to the current user.
@@ -66,22 +59,7 @@ func folderURL(tenantID string, folderID *string) string {
 	return "/admin/videos?" + v.Encode()
 }
 
-func isUnique(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
-}
-
-// depthOf is the number of levels from the root down to folder id (root children: 1).
-func (s *Server) depthOf(ctx context.Context, id *string) (int, error) {
-	if id == nil {
-		return 0, nil
-	}
-	anc, err := s.q.FolderAncestors(ctx, *id)
-	return len(anc), err
-}
-
 func (s *Server) createFolder(w http.ResponseWriter, r *http.Request) {
-	name, ok := cleanFolderName(r.PostFormValue("name"))
 	var parent *string
 	var tenantID string
 	if pid := r.PostFormValue("parent_id"); pid != "" {
@@ -104,24 +82,20 @@ func (s *Server) createFolder(w http.ResponseWriter, r *http.Request) {
 		tenantID = tid
 	}
 	back := folderURL(tenantID, parent)
-	if !ok {
-		redirect(w, r, back, "err.folder_name")
+	f, err := s.folders.Create(r.Context(), folder.CreateParams{TenantID: tenantID, ParentID: parent, Name: r.PostFormValue("name")})
+	if msg := folderMsg(err); msg != "" {
+		redirect(w, r, back, msg)
 		return
 	}
-	if d, err := s.depthOf(r.Context(), parent); err != nil || d+1 > maxFolderDepth {
-		redirect(w, r, back, "err.folder_depth")
-		return
-	}
-	f, err := s.q.CreateFolder(r.Context(), db.CreateFolderParams{TenantID: tenantID, ParentID: parent, Name: name})
-	if isUnique(err) {
-		redirect(w, r, back, "err.folder_exists")
+	if errors.Is(err, folder.ErrNotFound) {
+		s.notFound(w, r)
 		return
 	}
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	s.auditT(r, &tenantID, s.actor(r), "", "folder.create", "folder", f.ID, map[string]any{"name": name, "parent_id": parent}, true)
+	s.auditT(r, &tenantID, s.actor(r), "", "folder.create", "folder", f.ID, map[string]any{"name": f.Name, "parent_id": parent}, true)
 	redirect(w, r, back, "ok.created")
 }
 
@@ -132,21 +106,16 @@ func (s *Server) renameFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := folderURL(f.TenantID, &f.ID)
-	name, valid := cleanFolderName(r.PostFormValue("name"))
-	if !valid {
-		redirect(w, r, back, "err.folder_name")
-		return
-	}
-	err := s.q.RenameFolder(r.Context(), db.RenameFolderParams{ID: f.ID, Name: name})
-	if isUnique(err) {
-		redirect(w, r, back, "err.folder_exists")
+	nf, err := s.folders.Rename(r.Context(), f, r.PostFormValue("name"))
+	if msg := folderMsg(err); msg != "" {
+		redirect(w, r, back, msg)
 		return
 	}
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	s.auditT(r, &f.TenantID, s.actor(r), "", "folder.rename", "folder", f.ID, map[string]any{"from": f.Name, "to": name}, true)
+	s.auditT(r, &f.TenantID, s.actor(r), "", "folder.rename", "folder", f.ID, map[string]any{"from": f.Name, "to": nf.Name}, true)
 	redirect(w, r, back, "ok.saved")
 }
 
@@ -166,26 +135,13 @@ func (s *Server) moveFolder(w http.ResponseWriter, r *http.Request) {
 		}
 		target = &t.ID
 	}
-	sub, err := s.q.FolderSubtree(r.Context(), f.ID)
-	if err != nil {
-		s.internal(w, r, err)
+	err := s.folders.Move(r.Context(), f, target)
+	if msg := folderMsg(err); msg != "" {
+		redirect(w, r, back, msg)
 		return
 	}
-	height := 0
-	for _, n := range sub {
-		if target != nil && n.ID == *target { // into itself or a descendant: a cycle
-			redirect(w, r, back, "err.folder_cycle")
-			return
-		}
-		height = max(height, int(n.Depth))
-	}
-	if d, err := s.depthOf(r.Context(), target); err != nil || d+1+height > maxFolderDepth {
-		redirect(w, r, back, "err.folder_depth")
-		return
-	}
-	err = s.q.MoveFolder(r.Context(), db.MoveFolderParams{ID: f.ID, ParentID: target})
-	if isUnique(err) {
-		redirect(w, r, back, "err.folder_exists")
+	if errors.Is(err, folder.ErrNotFound) {
+		s.notFound(w, r)
 		return
 	}
 	if err != nil {
@@ -203,20 +159,6 @@ type folderDeleteView struct {
 	Videos  int
 }
 
-// folderContents counts the folders below f and the videos in f and below.
-func (s *Server) folderContents(ctx context.Context, f db.Folder) ([]string, []string, error) {
-	sub, err := s.q.FolderSubtree(ctx, f.ID)
-	if err != nil {
-		return nil, nil, err
-	}
-	ids := make([]string, 0, len(sub))
-	for _, n := range sub {
-		ids = append(ids, n.ID)
-	}
-	vids, err := s.q.VideosInFolders(ctx, ids)
-	return ids, vids, err
-}
-
 // deleteFolderPage asks for confirmation (server-side) before a non-empty folder is deleted.
 func (s *Server) deleteFolderPage(w http.ResponseWriter, r *http.Request) {
 	f, ok := s.folderInScope(r, chi.URLParam(r, "id"))
@@ -224,7 +166,7 @@ func (s *Server) deleteFolderPage(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	ids, vids, err := s.folderContents(r.Context(), f)
+	ids, vids, err := s.folders.Contents(r.Context(), f)
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -241,7 +183,7 @@ func (s *Server) deleteFolder(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	ids, vids, err := s.folderContents(r.Context(), f)
+	ids, vids, err := s.folders.Contents(r.Context(), f)
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -251,13 +193,7 @@ func (s *Server) deleteFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Videos are soft-deleted like single deletes (events, purge jobs); the folders cascade.
-	for _, id := range vids {
-		if err := s.Videos.Delete(r.Context(), f.TenantID, id); err != nil {
-			s.internal(w, r, err)
-			return
-		}
-	}
-	if err := s.q.DeleteFolder(r.Context(), f.ID); err != nil {
+	if _, _, err := s.folders.Delete(r.Context(), f, s.Videos, true); err != nil {
 		s.internal(w, r, err)
 		return
 	}
@@ -299,7 +235,7 @@ func (s *Server) ensureFolders(w http.ResponseWriter, r *http.Request) {
 		}
 		tenantID = tid
 	}
-	baseDepth, err := s.depthOf(r.Context(), base)
+	baseDepth, err := s.folders.Depth(r.Context(), base)
 	if err != nil {
 		s.internalJSON(w, r, err)
 		return
@@ -310,12 +246,12 @@ func (s *Server) ensureFolders(w http.ResponseWriter, r *http.Request) {
 		parent := base
 		var key []string
 		parts := strings.Split(p, "/")
-		if len(parts)+baseDepth > maxFolderDepth {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "folders nested too deeply (max " + strconv.Itoa(maxFolderDepth) + ")"})
+		if len(parts)+baseDepth > folder.MaxDepth {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "folders nested too deeply (max " + strconv.Itoa(folder.MaxDepth) + ")"})
 			return
 		}
 		for _, raw := range parts {
-			name, ok := cleanFolderName(raw)
+			name, ok := folder.CleanName(raw)
 			if !ok {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid folder name (" + folderNameUsage + ")"})
 				return
@@ -326,7 +262,7 @@ func (s *Server) ensureFolders(w http.ResponseWriter, r *http.Request) {
 				parent = &id
 				continue
 			}
-			id, err := s.ensureFolder(r.Context(), tenantID, parent, name)
+			id, err := s.folders.Ensure(r.Context(), tenantID, parent, name)
 			if err != nil {
 				s.internalJSON(w, r, err)
 				return
@@ -342,17 +278,6 @@ func (s *Server) ensureFolders(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditT(r, &tenantID, s.actor(r), "", "folder.ensure", "folder", "", map[string]any{"parent_id": base, "paths": len(req.Paths)}, true)
 	writeJSON(w, http.StatusOK, map[string]any{"folders": out})
-}
-
-// ensureFolder is get-or-create; a concurrent creator can make the first attempt see no row
-// (statement snapshot), so it retries once.
-func (s *Server) ensureFolder(ctx context.Context, tenantID string, parent *string, name string) (string, error) {
-	p := db.EnsureFolderParams{TenantID: tenantID, ParentID: parent, Name: name}
-	id, err := s.q.EnsureFolder(ctx, p)
-	if errors.Is(err, pgx.ErrNoRows) {
-		id, err = s.q.EnsureFolder(ctx, p)
-	}
-	return id, err
 }
 
 func (s *Server) internalJSON(w http.ResponseWriter, r *http.Request, err error) {
