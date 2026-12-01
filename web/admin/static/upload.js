@@ -35,6 +35,17 @@
   var waitingNote = document.getElementById("waiting-note");
   var dialog = document.getElementById("dup-dialog");
 
+  // The destination line and "open folder" link follow the folder picker.
+  if (folderSelect) {
+    folderSelect.addEventListener("change", function () {
+      var opt = folderSelect.options[folderSelect.selectedIndex];
+      var name = document.getElementById("dest-path").dataset.tenantName;
+      document.getElementById("dest-text").textContent = folderSelect.value ? name + " / " + opt.textContent : name;
+      var href = "/admin/videos?tenant=" + encodeURIComponent(tenant()) + (folderSelect.value ? "&folder=" + encodeURIComponent(folderSelect.value) : "");
+      document.getElementById("dest-open").setAttribute("href", href);
+    });
+  }
+
   var items = load();
   var files = {};   // item id -> File (memory only)
   var uploads = {}; // item id -> active tus.Upload

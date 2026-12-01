@@ -16,14 +16,26 @@
   data-msg-dup-skipped="{{t "upload.dup_skipped"}}" data-msg-already="{{t "upload.already"}}" data-msg-open="{{t "upload.open_video"}}"
   data-msg-retry="{{t "upload.retry"}}" data-msg-root="{{t "folders.root_option"}}">
 <section class="card">
-  <h2>{{t "upload.destination"}}</h2>
-  <form method="get" action="/admin/upload" class="form grid2" id="upload-target">
+  <div class="card-head">
+    <h2>{{t "upload.destination"}}</h2>
+    <a class="btn btn-sm" id="dest-open" href="/admin/videos?tenant={{.TenantID}}{{if .FolderID}}&amp;folder={{.FolderID}}{{end}}">{{icon "external-link"}}<span>{{t "upload.open_folder"}}</span></a>
+  </div>
+  <p class="dest-path" id="dest-path" data-tenant-name="{{.TenantName}}">{{i3d "folder-open" 24}}<span><span class="muted">{{t "upload.dest_now"}}</span> <strong id="dest-text">{{.TenantName}}{{range .Crumbs}} / {{.Name}}{{end}}</strong></span></p>
+  <div class="form grid2">
     {{$tid := .TenantID}}
-    {{if $.Can.tenants}}<label>{{t "col.tenant"}}<select name="tenant" data-autosubmit>{{range .Tenants}}<option value="{{.ID}}"{{if eq .ID $tid}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
-    {{$fid := .FolderID}}
-    <label>{{t "col.folder"}}<select name="folder" id="target-folder"><option value="">{{t "folders.root_option"}}</option>{{range .Folders}}<option value="{{.ID}}"{{if eq .ID $fid}} selected{{end}}>{{.Path}}</option>{{end}}</select><span class="hint">{{t "upload.folder_hint"}}</span></label>
-    <noscript><div><button class="btn" type="submit">{{t "common.filter"}}</button></div></noscript>
-  </form>
+    {{if $.Can.tenants}}
+    <form method="get" action="/admin/upload" id="upload-tenant">
+      <label>{{t "col.tenant"}}<select name="tenant" data-autosubmit>{{range .Tenants}}<option value="{{.ID}}"{{if eq .ID $tid}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+      <noscript><button class="btn btn-sm" type="submit">{{t "common.filter"}}</button></noscript>
+    </form>
+    {{end}}
+    <form method="get" action="/admin/upload" id="upload-target">
+      <input type="hidden" name="tenant" value="{{.TenantID}}">
+      {{$fid := .FolderID}}
+      <label>{{t "upload.dest_folder"}}<select name="folder" id="target-folder"><option value="">{{t "folders.root_option"}}</option>{{range .Folders}}<option value="{{.ID}}"{{if eq .ID $fid}} selected{{end}}>{{.Path}}</option>{{end}}</select><span class="hint">{{t "upload.folder_hint"}}</span></label>
+      <noscript><button class="btn btn-sm" type="submit">{{t "common.filter"}}</button></noscript>
+    </form>
+  </div>
   <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-describedby="drop-help">
     {{i3d "dropzone" 48}}
     <p class="drop-main">{{t "upload.drop"}}</p>

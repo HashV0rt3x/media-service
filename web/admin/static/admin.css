@@ -184,7 +184,7 @@ input[type="file"] { padding: 6px var(--sp-2); }
 .crumbs .i { width: 14px; height: 14px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--sp-5); margin-bottom: var(--sp-5); }
 .card > h2:first-child { margin-top: 0; }
-.card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); flex-wrap: wrap; }
 .card-head h2 { margin: 0; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-5); margin-bottom: var(--sp-5); }
 .cols > .card { margin-bottom: 0; }
@@ -337,6 +337,8 @@ progress.bar-processing, progress.bar-uploading { color: var(--warn); } progress
 .st-waiting, .st-duplicate, .st-paused { color: var(--warn); } .st-skipped { color: var(--muted); }
 .drop-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-2); }
 .queue-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.dest-path { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); overflow-wrap: anywhere; }
+#upload-tenant, #upload-target { display: contents; }
 .queue-summary { margin: 0 0 var(--sp-2); font-weight: 600; }
 #queue-overall { margin-bottom: var(--sp-3); }
 #waiting-note { margin: var(--sp-3) 0 0; }
@@ -388,6 +390,7 @@ dialog h2 { margin-top: 0; }
   .stat-value { font-size: 22px; line-height: 28px; }
   .cols { gap: var(--sp-4); margin-bottom: var(--sp-4); }
   .hide-sm { display: none; }
+  .queue-actions { width: 100%; }
   .brand-top .brand-text { display: none; }
   .signed-out .brand-top .brand-text { display: flex; }
   .page-head { margin-bottom: var(--sp-4); align-items: flex-start; }

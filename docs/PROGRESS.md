@@ -97,7 +97,11 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
     (`webkitGetAsEntry`) cannot be automated here; please drag one course folder once in Chrome,
     Firefox and Safari before the pilot.
 16. **Dev data from Phase 12 tests** (dev database only): folder "Robototexnika kursi" (≈25 small
-    videos), tenant "Akademiya" and 6 seed videos from the screenshot runs. Delete if unwanted.
+    videos), tenant "Akademiya" and 6 seed videos from the screenshot runs, and the top-level
+    folder **"01-Kirish"** (3 videos) that one of my WebKit debugging probes uploaded without a
+    destination — my attempt to delete it was blocked by the tool permissions, please delete it
+    in Videos → 01-Kirish → Papka amallari → Papkani o'chirish (or keep it). The folder
+    "Telegram Desktop" is yours (uploaded by `admin@media.local` at 10:44) and was not touched.
     Your `admin@media.local` has 2FA enabled (done in the browser at 09:39 on 2026-12-01, not by
     me); all browser runs used temporary accounts, which are deleted.
 17. **`PUBLIC_BASE_URL` in production** must be the address people open: invite links are built
@@ -993,4 +997,29 @@ reload-safe), duplicate handling, role checks; Playwright in Chrome/Firefox/WebK
 | Nested folder (≥20 videos + non-video files) uploads in Chrome, Firefox, WebKit; structure kept; titles = file names; non-videos skipped; interrupted upload resumes after reload | `e2e/folder_upload_e2e.py` 15/15 in each browser (above); screenshots `docs/admin-screenshots/v2/e2e/` |
 | Updated screenshots of every page | `docs/admin-screenshots/v2/` (index in `docs/admin-screenshots/README.md`) |
 | New ADR; evidence in PROGRESS | `docs/adr/0011-admin-v2-roles-folders.md`; this section |
+
+### Follow-up: "Upload here" and destination picker (2026-12-01)
+- Folder view: **"Shu yerga yuklash" / "Upload here"** (shown only with the upload permission:
+  platform_admin, tenant_admin, tenant_editor) opens `/admin/upload?tenant=…&folder=…`; files go
+  into that folder and dropped/picked folders are recreated underneath it.
+- Upload page: destination folder picker (default: the folder you came from, else the root), a
+  "Files go to: Tenant / path" line and an "Open folder" link that follow the picker. The
+  platform admin's tenant switch is its own form, so it no longer drags the old folder along
+  (which used to switch the tenant back).
+- A destination folder outside the user's tenant, unknown or malformed now answers **404**
+  (before: silent fallback to the root); the folder decides the tenant even if `?tenant=` names
+  another one.
+- Tests: `TestUploadHere` — link shown for platform/tenant admin/editor, not for viewers;
+  preselection and destination line; viewer 403 on the page and on create; cross-tenant,
+  unknown and malformed destination → 404 (A's admin/editor on B's folder, B's admin on A's
+  folder, for the page, upload create and folder paths); folder upload lands under the
+  destination with structure kept; forged `tenant_id` next to a folder ignored. All packages ok,
+  lint 0 issues.
+- Browser: `e2e/folder_upload_e2e.py` now starts from the folder view's "Upload here" button —
+  **16/16 checks in Chrome, Firefox and WebKit** (destination preselected, nested folder of 21
+  videos + 6 other files, structure, titles, skips, resume after reload at offset 8 388 608,
+  duplicates, transcoding, no console errors).
+- Screenshots retaken: `docs/admin-screenshots/v2/` — 113/113 design checks, 101 files (the
+  mobile queue header now wraps its buttons below the title); `v2/e2e/` updated. Temporary
+  accounts used for the runs were deleted afterwards.
 

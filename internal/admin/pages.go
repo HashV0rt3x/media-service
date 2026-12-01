@@ -706,10 +706,12 @@ func (s *Server) deleteVideo(w http.ResponseWriter, r *http.Request) {
 // ---- upload ---------------------------------------------------------------------------------
 
 type uploadView struct {
-	Tenants  []db.AdminTenantStatsRow
-	TenantID string
-	Folders  []db.FolderPathsRow
-	FolderID string
+	Tenants    []db.AdminTenantStatsRow
+	TenantID   string
+	TenantName string
+	Folders    []db.FolderPathsRow
+	FolderID   string                  // destination ("" = the tenant's root)
+	Crumbs     []db.FolderAncestorsRow // path of the destination folder
 }
 
 // uploadPage: destination tenant (platform admins choose; tenant users have exactly one) and
@@ -722,9 +724,18 @@ func (s *Server) uploadPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := uploadView{Tenants: ts}
+	// "Upload here" from a folder view: the folder is the destination and decides the tenant. A
+	// folder outside the user's tenant (or a malformed id) is not found — never a silent fallback.
 	if fid := r.URL.Query().Get("folder"); fid != "" {
-		if f, ok := s.folderInScope(r, fid); ok {
-			v.FolderID, v.TenantID = f.ID, f.TenantID
+		f, ok := s.folderInScope(r, fid)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		v.FolderID, v.TenantID = f.ID, f.TenantID
+		if v.Crumbs, err = s.q.FolderAncestors(r.Context(), f.ID); err != nil {
+			s.internal(w, r, err)
+			return
 		}
 	}
 	if v.TenantID == "" {
@@ -739,6 +750,11 @@ func (s *Server) uploadPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if !known && len(ts) > 0 {
 		v.TenantID = ts[0].ID
+	}
+	for _, t := range ts {
+		if t.ID == v.TenantID {
+			v.TenantName = t.Name
+		}
 	}
 	if v.TenantID != "" {
 		if v.Folders, err = s.q.FolderPaths(r.Context(), v.TenantID); err != nil {
