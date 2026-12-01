@@ -301,7 +301,7 @@ func (a *api) createPosterByTime(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		return a.posters.EnqueuePoster(r.Context(), tx, p.ID)
+		return a.jobs.EnqueuePoster(r.Context(), tx, p.ID)
 	})
 	if err != nil {
 		writeErr(w, r, err)

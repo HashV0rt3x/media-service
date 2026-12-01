@@ -20,6 +20,7 @@ import (
 
 	"media-service/internal/auth"
 	"media-service/internal/db"
+	"media-service/internal/fetch"
 	"media-service/internal/folder"
 	"media-service/internal/logx"
 	"media-service/internal/ratelimit"
@@ -29,9 +30,16 @@ import (
 	"media-service/internal/webhook"
 )
 
-// PosterJobs schedules poster rendering inside the caller's transaction.
-type PosterJobs interface {
+// Jobs schedules background work inside the caller's transaction (queue.River).
+type Jobs interface {
 	EnqueuePoster(ctx context.Context, tx pgx.Tx, posterID string) error
+	EnqueueURLImport(ctx context.Context, tx pgx.Tx, uploadID string) error
+	EnqueueReplace(ctx context.Context, tx pgx.Tx, videoID string, version int32) error
+}
+
+// UploadDirProvider gives the directory of the resumable-upload store (storage.LocalFS).
+type UploadDirProvider interface {
+	UploadsDir() (string, error)
 }
 
 // Deps are the services the compatibility layer translates to.
@@ -42,13 +50,18 @@ type Deps struct {
 	Store   storage.Storage
 	Links   *auth.SecureLinker
 	Sealer  *webhook.Sealer
-	Posters PosterJobs
+	Jobs    Jobs
 	Tokens  *auth.CompatTokenAuthenticator
+	Fetch   *fetch.Fetcher    // URL validation for X-Video-URL / X-Poster-URL
+	Uploads UploadDirProvider // uploader host only
 
 	PlayerBaseURL       string        // https://<COMPAT_PLAYER_HOST> (play/embed links, stable hls_link)
 	MediaBaseURL        string        // PUBLIC_BASE_URL: signed /hls/ URLs served by nginx
 	LinkTTL             time.Duration // lifetime of signed links in responses
 	WebhookAllowPrivate bool
+	UploaderBaseURL     string             // https://<COMPAT_UPLOADER_HOST> (upload endpoints)
+	MaxUploadBytes      int64              // global cap per file
+	PublicLimit         *ratelimit.Limiter // per client IP on token-less upload endpoints
 
 	TokenLimit    *ratelimit.Limiter // requests per token
 	AuthFailLimit *ratelimit.Limiter // failed authentications per client IP
@@ -65,7 +78,8 @@ type api struct {
 	store      storage.Storage
 	links      *auth.SecureLinker
 	sealer     *webhook.Sealer
-	posters    PosterJobs
+	jobs       Jobs
+	fetch      *fetch.Fetcher
 	tokens     *auth.CompatTokenAuthenticator
 	playerBase string
 	mediaBase  string
@@ -79,7 +93,7 @@ type api struct {
 
 func newAPI(d Deps) *api {
 	a := &api{pool: d.Pool, q: db.New(d.Pool), videos: d.Videos, folders: folder.New(d.Pool), tracks: d.Tracks,
-		store: d.Store, links: d.Links, sealer: d.Sealer, posters: d.Posters, tokens: d.Tokens,
+		store: d.Store, links: d.Links, sealer: d.Sealer, jobs: d.Jobs, fetch: d.Fetch, tokens: d.Tokens,
 		playerBase: strings.TrimSuffix(d.PlayerBaseURL, "/"), mediaBase: strings.TrimSuffix(d.MediaBaseURL, "/"),
 		linkTTL: d.LinkTTL, allowPriv: d.WebhookAllowPrivate, tokenLimit: d.TokenLimit, authFail: d.AuthFailLimit,
 		clientIP: d.ClientIP, now: d.Now}
@@ -94,6 +108,9 @@ func newAPI(d Deps) *api {
 	}
 	if a.authFail == nil {
 		a.authFail = ratelimit.New(0.2, 10)
+	}
+	if a.fetch == nil {
+		a.fetch = fetch.New(false)
 	}
 	if a.clientIP == nil {
 		a.clientIP = func(context.Context) string { return "" }
