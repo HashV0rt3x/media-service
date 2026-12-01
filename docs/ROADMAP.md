@@ -248,6 +248,24 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
 
 ---
 
+## 14-bosqich. Kinescope bilan mos API (VOD yadrosi) va import
+
+**Maqsad:** Kinescope'ga ulangan mijoz bizga faqat bazaviy URL'larni (API, uploader, pleyer/embed hostlari) va API tokenni almashtirib o'tadi. Import qilingandan keyin mavjud Kinescope video/loyiha/papka ID lari ishlashda davom etadi.
+
+**Vazifalar:**
+- Avval shartnoma: Kinescope'ning ochiq hujjatlari (docs.kinescope.com: API reference, General API guidelines, File upload via API, Tus misoli, Webhook types, pleyer: oddiy iframe embed, IFrame API, web components) o'qiladi, xotiraga tayanilmaydi. `docs/kinescope-compat/contract.md`: har bir endpoint uchun method, path, host, auth, so'rov parametrlari/headerlari/body, javob maydonlari va turlari, status enum, xato kodlari — har biri manba URL bilan; hujjatda yo'q narsa "unknown — verify with a real account" deb belgilanadi. Shartnomadan `kinescope-compat.yaml` (OpenAPI) va contract testlar; quyidagi hamma narsa faqat shu shartnomaga qarab yoziladi.
+- Qamrov (faqat VOD yadrosi): loyihalar, papkalar, videolar (ro'yxat `page`/`per_page`/`order` bilan, olish, yangilash, ko'chirish, o'chirish); upload v2 (`/v2/init`, bitta so'rovli `/v2/video` — `X-Parent-ID`, `X-Video-Title`, `X-Video-Description`, `X-File-Name`, `X-Video-URL`, `X-Replace-Video-ID` headerlari, qaytarilgan endpoint'da tus); subtitrlar (qo'shish/ro'yxat/yangilash/o'chirish); posterlar (yuklash/ro'yxat/faol qilish/o'chirish); privacy domenlar; webhook'lar (yaratish/ro'yxat/yangilash/o'chirish) — `media.update.status` Kinescope payload formatida; video obyekti maydonlari (status enum, duration, play_link, embed_link, hls_link, subtitles, qo'llab-quvvatlaganimizcha assets).
+- Qamrovdan tashqari (Kinescope uslubidagi 404/501 xato, tushunarli xabar bilan): live/events, Speak, DRM, analitika, billing, CDN zonalar, unique codes, annotatsiyalar, playlistlar, cut/concat.
+- Moslik qatlami: alohida handlerlar `internal/kinescopecompat` da, alohida hostlarda (`COMPAT_API_HOST`, `COMPAT_UPLOADER_HOST`, `COMPAT_PLAYER_HOST` sozlanadi); mavjud servislarimizga tarjima qiladi, biznes mantiq takrorlanmaydi. Javob konvertlari shartnomadagidek: `{data}`, `{meta:{pagination,order}, data}`, `{error:{code,message,detail,invalid_params}}`. UUID ko'rinishidagi API tokenlar tenant API kalitlariga bog'lanadi (boshqa kalitlar kabi faqat hash saqlanadi). Bizning lifecycle va Kinescope status enum o'rtasidagi moslik hujjatlashtiriladi va testlanadi.
+- Xavfsizligimiz o'chmaydi: tenant izolyatsiyasi, rollar, imzolangan HLS, domen cheklovlari, watermark, rate limitlar. Webhook'larga qo'shimcha HMAC header qo'shiladi, lekin payload formati o'zgarmaydi.
+- Embed va pleyer: pleyer hostida `/embed/<id>` va `/<id>` sahifalari, shartnomadagi query parametrlari bilan (seek, duration, autoplay, preload, no_poster va h.k.). Bir xil ommaviy interfeysli JavaScript IFrame API (`onKinescopeIframeAPIReady(playerFactory)`, create opsiyalari, shartnomadagi asosiy metodlar va hodisalar) — noldan yoziladi.
+- Muhim: Kinescope kodi, CSS, assetlari, logotiplari yoki matnlari ko'chirilmaydi; faqat hujjatlashtirilgan interfeys amalga oshiriladi. Mahsulot UI'sida Kinescope nomi ishlatilmaydi; "Kinescope-compatible API" faqat hujjatlarda.
+- Import (`mediactl import kinescope`): mijozning Kinescope API tokeni bilan (faqat o'qish) loyihalar, papkalar, videolar, subtitrlar va posterlar eksport qilinadi, manba yoki eng yaxshi mavjud asset yuklab olinadi va asl ID lar saqlangan holda import qilinadi (UUID lar va raqamli embed ID lar alias sifatida). Davom ettiriladigan, idempotent, standart holatda `--dry-run`, rate limitli, progress va yakuniy hisobot (import qilindi / o'tkazib yuborildi / xato — sabablari bilan). ID to'qnashuvi aniqlansa to'xtaydi. Manba fayli API orqali yuklab olinmaydigan videolar hisobotda alohida ro'yxatda.
+
+**Tayyor mezoni:** `contract.md` manba URL'lari bilan; qamrovdagi har bir endpoint uchun contract testlar o'tadi; faqat Kinescope hujjatlariga qarab yozilgan namuna mijoz (curl skriptlar + kichik Go mijoz) faqat bazaviy URL va token almashtirilib bizning compat hostlarda ishlaydi; embed va IFrame API demo sahifasi Chrome, Firefox va WebKit'da ishlaydi; import soxta (mock) Kinescope serveriga qarshi testlangan (haqiqiy akkaunt bilan — keyinroq, egasining vazifasi); rol/tenant/IDOR testlari compat yo'llarga kengaytirilgan; ADR yozilgan.
+
+---
+
 ## Ishlash bo'yicha maslahatlar
 
 1. Ishni boshlashdan oldin `docs/ARCHITECTURE.md` ni o'qing.
