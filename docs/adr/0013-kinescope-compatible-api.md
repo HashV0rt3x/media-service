@@ -21,7 +21,8 @@ UI does not use the name. Our own security rules (CLAUDE.md) must stay on.
   `internal/tracks` and `internal/webhook`.
 - Contract first: `contract.md` → hand-written `kinescope-compat.yaml` (no official spec
   exists) → contract tests that validate every response of every operation with kin-openapi
-  (test-only dependency, D3; a test fails if a command links it).
+  (test-only dependency, D3 — widened to "test and build tools only" by ADR 0014; a test fails
+  if a command links it).
 - Status mapping in a leaf package (`kstatus`) used by views, list filters and webhooks. Every
   state transition publishes an internal `video.status_changed`; Kinescope-format webhook
   endpoints get `media.update.status` only when the mapped status changes.
