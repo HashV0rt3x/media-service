@@ -6,9 +6,11 @@
 ## Status
 
 - **Current phase:** 12 — Admin v2 (branch `feat/admin-v2`, from `feat/admin-ui`). Part 1
-  design preview **done, waiting for Jaloliddin's approval** (screenshots in
-  `docs/admin-screenshots/v2-preview/`). Next after approval: apply the design to all other pages,
-  then Part 2 (roles), then Part 3 (folder upload). Nothing of Parts 2–3 is started.
+  design **review round 2 done, waiting for Jaloliddin**: pick palette A, B or C and approve the
+  whole panel (all pages are on the new design; screenshots in
+  `docs/admin-screenshots/v2-preview/`, palettes in `…/palettes/`). Next after approval: make the
+  chosen palette the default and drop the other two and `/admin/_design`, then Part 2 (roles),
+  then Part 3 (folder upload). Nothing of Parts 2–3 is started.
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -859,4 +861,45 @@ reload-safe), duplicate handling, role checks; Playwright in Chrome/Firefox/WebK
   near-black to soft dark gray (`--bg #1c1f26`, `--surface #252a33`). The active language pill now
   uses the fixed button gradient (white text on the light dark-theme primary was weak). Screenshots
   regenerated; browser run 78/78 ok again (incl. ≥ 4.5:1 contrast). Waiting for approval again.
+- Review round 2 (Jaloliddin, 2026-12-01): "palette not liked; sharper; all pages".
+  - **Palettes** as token sets on `[data-palette]` (`static/admin.css`): A clean neutral (white /
+    slate, indigo `#4f46e5`, no gradients), B modern blue (white, navy sidebar `#0b1f44`, blue
+    `#0a64e0`, gradient only on the primary button), C dark-first premium (dark sidebar in both
+    themes, emerald `#047857` / `#34d399`). Sidebar colours are separate tokens. The previous palette
+    stays the default as a placeholder.
+  - **`/admin/_design`** (dev only): the same live Overview numbers and first five videos in each
+    palette × light/dark, side by side; buttons apply a palette to the whole panel (HttpOnly
+    SameSite=Strict cookie, CSRF-protected POST). Registered only with `ADMIN_DESIGN_PREVIEW=true`
+    (default false; compose passes the .env value, `.env.example` keeps it false, the Swarm stack
+    does not set it); otherwise 404 and the cookie is ignored. Roles do not exist yet — every
+    admin is platform-level today; **Part 2 must put this route in the permission table as
+    `platform_admin` only** (or drop it once a palette is chosen).
+  - **Sharper**: body text near-black (`#0b1220`) / near-white (`#f3f5f8`); muted text darkened;
+    cards with 1px borders and no shadow (shadow only on the drawer/skip link); no gradients on
+    backgrounds/cards (only the tenant-logo transparency checkerboard, which is functional); system
+    font stack, weights 400/600, antialiased smoothing; 4/8 px spacing tokens; table line height
+    18 px; one 36 px control height; no backdrop blur.
+  - **3D icons**: `srcset="…-48.webp 48w, …-96.webp 96w" sizes="<px>px"` + width/height; the helper
+    refuses sizes above 48 px (biggest source is 96 px → no upscaling on 2x screens); no
+    filters/transforms on icons. Checked in the browser by comparing the drawn size × DPR with the
+    pixel size of the file actually chosen.
+  - **All pages** on the new layout (login, 2FA step, error, overview, videos, video detail,
+    upload, tenants, tenant, API keys, webhooks, webhook detail, audit, account, design); the
+    Phase 10 `layout.html`/`admin.css` were replaced. Tables become cards on mobile.
+  - Evidence: `make test-integration` all 12 packages ok (new `TestDesignPreview`), `make lint` 0
+    issues. `e2e/admin_v2_shots.py`: **409/409 checks ok** — 15 pages × desktop/mobile ×
+    light/dark plus the 6 comparison panels and 3 palettes × light/dark on Overview/Videos: no
+    horizontal scroll, images load and are sized, 3D icons never upscaled and unfiltered, controls
+    labelled, theme per user, drawer, collapsed sidebar, no console/CSP errors; contrast of 27
+    token pairs per page/panel (text, muted, accent, status colours on every surface; sidebar text;
+    button text) ≥ 4.5:1 everywhere — lowest 4.58 (`--ok` on palette C light background).
+    `--warn` (light) was darkened to `#8f5500` after it measured exactly 4.5.
+  - Screenshots: `{desktop,mobile}-{light,dark}-<page>.png` for every page above,
+    `mobile-*-drawer`, `desktop-dark-overview-collapsed`, `desktop-dark-videos-empty`,
+    `desktop-dark-overview-en`; `palettes/compare-{a,b,c}.png` (light + dark side by side, 1920 px),
+    `palettes/compare-all(-mobile).png`, `palettes/{a,b,c}-{light,dark}-{overview,videos}.png`.
+  - Dev data added for the screenshots: webhook endpoint `https://lms.example.invalid/hooks/media`
+    on the Demo tenant (deliveries fail by design) and a throwaway admin `screens-2fa@media.local`
+    with 2FA (to show the second sign-in step; password and TOTP secret only in the session
+    scratchpad, not in the repo).
 
