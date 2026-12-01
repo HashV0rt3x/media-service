@@ -45,7 +45,37 @@ type ProbeResult struct {
 	AudioCodec  string  `json:"audio_codec,omitempty"`
 	Channels    int     `json:"audio_channels,omitempty"`
 	SampleRate  int     `json:"audio_sample_rate,omitempty"`
+	// Every audio and subtitle stream, in file order (ffmpeg 0:a:N / 0:s:N).
+	AudioStreams    []AudioStream    `json:"audio_streams,omitempty"`
+	SubtitleStreams []SubtitleStream `json:"subtitle_streams,omitempty"`
 }
+
+// AudioStream is one audio stream of a source.
+type AudioStream struct {
+	Index      int     `json:"index"` // ordinal among audio streams
+	Codec      string  `json:"codec"`
+	Channels   int     `json:"channels"`
+	SampleRate int     `json:"sample_rate"`
+	Language   string  `json:"language,omitempty"` // raw tag ("uzb", "rus", "en")
+	Title      string  `json:"title,omitempty"`
+	Default    bool    `json:"default,omitempty"`
+	Duration   float64 `json:"duration,omitempty"`
+}
+
+// SubtitleStream is one subtitle stream of a source.
+type SubtitleStream struct {
+	Index    int    `json:"index"` // ordinal among subtitle streams
+	Codec    string `json:"codec"`
+	Language string `json:"language,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Forced   bool   `json:"forced,omitempty"`
+}
+
+// TextSubtitleCodecs are subtitle codecs that ffmpeg can convert to WebVTT.
+var TextSubtitleCodecs = map[string]bool{"subrip": true, "srt": true, "mov_text": true, "webvtt": true, "text": true, "ass": true, "ssa": true}
+
+// ImageSubtitleCodecs are bitmap subtitles (would need OCR): ignored with a note.
+var ImageSubtitleCodecs = map[string]bool{"hdmv_pgs_subtitle": true, "dvd_subtitle": true, "dvb_subtitle": true, "xsub": true, "dvb_teletext": true}
 
 type ffprobeOutput struct {
 	Streams []struct {
@@ -62,9 +92,13 @@ type ffprobeOutput struct {
 		Duration          string `json:"duration"`
 		Disposition       struct {
 			AttachedPic int `json:"attached_pic"`
+			Default     int `json:"default"`
+			Forced      int `json:"forced"`
 		} `json:"disposition"`
 		Tags struct {
-			Rotate string `json:"rotate"`
+			Rotate   string `json:"rotate"`
+			Language string `json:"language"`
+			Title    string `json:"title"`
 		} `json:"tags"`
 		SideDataList []struct {
 			Rotation *float64 `json:"rotation"`
@@ -88,7 +122,44 @@ func (t *Tools) Probe(ctx context.Context, path string) (ProbeResult, error) {
 		}
 		return ProbeResult{}, err
 	}
-	return parseProbe(out)
+	return parseProbe(out, true)
+}
+
+// audioFormatWhitelist adds audio-only containers for uploaded extra audio languages.
+const audioFormatWhitelist = formatWhitelist + ",mp3,wav,flac,aac"
+
+// ProbeAudio probes an uploaded audio file (or a video file whose audio is used).
+func (t *Tools) ProbeAudio(ctx context.Context, path string) (ProbeResult, error) {
+	args := append([]string{"-v", "error", "-hide_banner", "-print_format", "json", "-show_format", "-show_streams"}, audioInputArgs(path)...)
+	out, err := t.run(ctx, t.FFprobe, args, 4<<20)
+	if err != nil {
+		var ee *ExecError
+		if errors.As(err, &ee) {
+			return ProbeResult{}, invalid("not a readable audio or video file (%s)", sanitizeStderr(ee.Stderr, path))
+		}
+		return ProbeResult{}, err
+	}
+	r, err := parseProbe(out, false)
+	if err != nil {
+		return r, err
+	}
+	if len(r.AudioStreams) == 0 {
+		return r, invalid("the file has no audio stream")
+	}
+	ok := false
+	for _, f := range strings.Split(r.FormatName, ",") {
+		ok = ok || allowedAudioFormats[f]
+	}
+	if !ok {
+		return r, invalid("container format %q is not allowed", r.FormatName)
+	}
+	if r.Duration <= 0 {
+		r.Duration = r.AudioStreams[0].Duration
+	}
+	if r.Duration <= 0 || math.IsNaN(r.Duration) {
+		return r, invalid("unknown or zero duration")
+	}
+	return r, nil
 }
 
 var ptrRe = regexp.MustCompile(` @ 0x[0-9a-f]+`)
@@ -110,7 +181,7 @@ func firstLine(s string) string {
 	return s
 }
 
-func parseProbe(out []byte) (ProbeResult, error) {
+func parseProbe(out []byte, requireVideo bool) (ProbeResult, error) {
 	var fp ffprobeOutput
 	if err := json.Unmarshal(out, &fp); err != nil {
 		return ProbeResult{}, invalid("unparseable probe output")
@@ -150,15 +221,23 @@ func parseProbe(out []byte) (ProbeResult, error) {
 				r.Duration, _ = strconv.ParseFloat(s.Duration, 64)
 			}
 		case "audio":
+			sr, _ := strconv.Atoi(s.SampleRate)
+			d, _ := strconv.ParseFloat(s.Duration, 64)
+			r.AudioStreams = append(r.AudioStreams, AudioStream{Index: len(r.AudioStreams), Codec: s.CodecName, Channels: s.Channels,
+				SampleRate: sr, Language: cleanTag(s.Tags.Language, 16), Title: cleanTag(s.Tags.Title, 64),
+				Default: s.Disposition.Default == 1, Duration: d})
 			if r.HasAudio {
 				continue
 			}
 			r.HasAudio = true
 			r.AudioCodec, r.Channels = s.CodecName, s.Channels
-			r.SampleRate, _ = strconv.Atoi(s.SampleRate)
+			r.SampleRate = sr
+		case "subtitle":
+			r.SubtitleStreams = append(r.SubtitleStreams, SubtitleStream{Index: len(r.SubtitleStreams), Codec: s.CodecName,
+				Language: cleanTag(s.Tags.Language, 16), Title: cleanTag(s.Tags.Title, 64), Forced: s.Disposition.Forced == 1})
 		}
 	}
-	if !videoFound {
+	if !videoFound && requireVideo {
 		return r, invalid("no video stream")
 	}
 	return r, nil
@@ -204,12 +283,29 @@ const (
 	MinDimension = 16
 )
 
-var allowedFormats = map[string]bool{}
+var allowedFormats, allowedAudioFormats = map[string]bool{}, map[string]bool{}
 
 func init() {
 	for _, f := range strings.Split(formatWhitelist, ",") {
 		allowedFormats[f] = true
 	}
+	for _, f := range strings.Split(audioFormatWhitelist, ",") {
+		allowedAudioFormats[f] = true
+	}
+}
+
+// cleanTag keeps printable characters of a metadata tag (shown to users), capped at n runes.
+func cleanTag(s string, n int) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == '"' {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(s))
+	if r := []rune(s); len(r) > n {
+		s = string(r[:n])
+	}
+	return s
 }
 
 // Validate applies upload policy to a probe result.

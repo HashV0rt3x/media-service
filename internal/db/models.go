@@ -77,6 +77,29 @@ type ApiKey struct {
 	RevokedAt  *time.Time
 }
 
+type AudioTrack struct {
+	ID              string
+	TenantID        string
+	VideoID         string
+	Language        string
+	Label           string
+	Source          string
+	StreamIndex     *int32
+	IsDefault       bool
+	Status          string
+	Error           *string
+	Dir             *string
+	Codecs          *string
+	BitrateBps      *int32
+	Channels        *int32
+	SizeBytes       *int64
+	UploadSizeBytes *int64
+	DurationSeconds *float64
+	Position        int32
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
 type Folder struct {
 	ID        string
 	TenantID  string
@@ -101,6 +124,26 @@ type Rendition struct {
 	UpdatedAt  time.Time
 }
 
+type SubtitleTrack struct {
+	ID               string
+	TenantID         string
+	VideoID          string
+	Language         string
+	Label            string
+	Source           string
+	StreamIndex      *int32
+	IsDefault        bool
+	IsForced         bool
+	OffsetMs         int32
+	Vtt              string
+	CueCount         int32
+	OriginalFormat   string
+	OriginalEncoding string
+	Dir              *string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
 type Tenant struct {
 	ID                 string
 	Name               string
@@ -114,6 +157,11 @@ type Tenant struct {
 	BurninPosition     string
 	BurninOpacity      float32
 	BurninScale        float32
+}
+
+type TrackGarbage struct {
+	Prefix      string
+	DeleteAfter time.Time
 }
 
 type Video struct {
@@ -136,6 +184,8 @@ type Video struct {
 	DeletedAt       *time.Time
 	SourcePurgedAt  *time.Time
 	FolderID        *string
+	AudioLayout     string
+	IgnoredStreams  json.RawMessage
 }
 
 type WebhookDelivery struct {

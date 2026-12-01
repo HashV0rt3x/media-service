@@ -243,7 +243,7 @@ func (q *Queries) AdminRecentFailures(ctx context.Context, arg AdminRecentFailur
 }
 
 const adminSearchVideos = `-- name: AdminSearchVideos :many
-SELECT v.id, v.tenant_id, v.title, v.status, v.partial, v.failure_reason, v.upload_size_bytes, v.source_size_bytes, v.duration_seconds, v.width, v.height, v.source_metadata, v.has_poster, v.created_at, v.updated_at, v.ready_at, v.deleted_at, v.source_purged_at, v.folder_id, t.name AS tenant_name, f.name AS folder_name FROM videos v
+SELECT v.id, v.tenant_id, v.title, v.status, v.partial, v.failure_reason, v.upload_size_bytes, v.source_size_bytes, v.duration_seconds, v.width, v.height, v.source_metadata, v.has_poster, v.created_at, v.updated_at, v.ready_at, v.deleted_at, v.source_purged_at, v.folder_id, v.audio_layout, v.ignored_streams, t.name AS tenant_name, f.name AS folder_name FROM videos v
 JOIN tenants t ON t.id = v.tenant_id
 LEFT JOIN folders f ON f.id = v.folder_id
 WHERE ($1::uuid IS NULL OR v.tenant_id = $1)
@@ -293,6 +293,8 @@ type AdminSearchVideosRow struct {
 	DeletedAt       *time.Time
 	SourcePurgedAt  *time.Time
 	FolderID        *string
+	AudioLayout     string
+	IgnoredStreams  json.RawMessage
 	TenantName      string
 	FolderName      *string
 }
@@ -339,6 +341,8 @@ func (q *Queries) AdminSearchVideos(ctx context.Context, arg AdminSearchVideosPa
 			&i.DeletedAt,
 			&i.SourcePurgedAt,
 			&i.FolderID,
+			&i.AudioLayout,
+			&i.IgnoredStreams,
 			&i.TenantName,
 			&i.FolderName,
 		); err != nil {

@@ -153,7 +153,7 @@ func TestSanitize(t *testing.T) {
 		"</i>stray":                "stray",
 		"<b></b>":                  "",
 		"  spaced   out  ":         "spaced out",
-		"a\x00b\x07c​d":            "abc​d",
+		"a\x00b\x07c\u200bd":       "abc\u200bd",
 		"x --> y":                  "x --&gt; y",
 		"<i.loud.red>class</i>":    "<i>class</i>",
 		"<":                        "&lt;",

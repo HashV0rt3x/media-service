@@ -285,7 +285,7 @@ func Sanitize(s string) string {
 			break
 		}
 		text(s[:lt])
-		if lt+1 >= len(s) || !(isLetter(s[lt+1]) || s[lt+1] == '/') { // "1 < 2" is text
+		if lt+1 >= len(s) || (!isLetter(s[lt+1]) && s[lt+1] != '/') { // "1 < 2" is text
 			text("<")
 			s = s[lt+1:]
 			continue

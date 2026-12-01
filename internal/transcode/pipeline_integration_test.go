@@ -22,6 +22,7 @@ import (
 	"media-service/internal/dbtest"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
+	"media-service/internal/tracks"
 	"media-service/internal/transcode"
 	"media-service/internal/video"
 )
@@ -50,6 +51,7 @@ type harness struct {
 	pool   *pgxpool.Pool
 	store  *storage.LocalFS
 	videos *video.Service
+	tracks *tracks.Service
 	q      *queue.River
 	ev     *events
 	tenant db.Tenant
@@ -75,9 +77,10 @@ func newHarness(t *testing.T, rescueAfter time.Duration) *harness {
 	}
 	h := &harness{tools: tools, log: log, pool: pool, store: store, q: &queue.River{}, ev: &events{got: map[string][]string{}}}
 	h.videos = video.NewService(pool, h.q, h.ev, 1<<40)
+	h.tracks = tracks.New(pool, store, h.ev, h.q)
 	workers := river.NewWorkers()
 	transcode.Register(workers, transcode.Deps{
-		Pool: pool, Videos: h.videos, Store: store, Tools: tools, WorkDir: t.TempDir(),
+		Pool: pool, Videos: h.videos, Tracks: h.tracks, Store: store, Tools: tools, WorkDir: t.TempDir(),
 		Timeouts: transcode.TimeoutPolicy{Min: time.Minute, Max: 2 * time.Minute, Factor: 3}, IncompleteTTL: time.Hour, Log: log,
 	})
 	wc := queue.WorkerConfig{TranscodeWorkers: 2, WebhookWorkers: 1, JobTimeout: time.Minute, RescueStuckJobsAfter: 2 * time.Minute}
@@ -309,7 +312,7 @@ func deref(s *string) string {
 
 // worker builds a TranscodeWorker to call Work directly (no River client).
 func (h *harness) worker(t *testing.T, tp transcode.TimeoutPolicy) *transcode.TranscodeWorker {
-	return &transcode.TranscodeWorker{Pool: h.pool, Videos: h.videos, Store: h.store, Tools: h.tools,
+	return &transcode.TranscodeWorker{Pool: h.pool, Videos: h.videos, Tracks: h.tracks, Store: h.store, Tools: h.tools,
 		WorkDir: t.TempDir(), Timeouts: tp, Log: h.log}
 }
 
@@ -407,7 +410,7 @@ func TestMaintenancePurgesFailedSources(t *testing.T) {
 	if _, err := h.videos.Fail(ctx, id, "bad"); err != nil {
 		t.Fatal(err)
 	}
-	mw := &transcode.MaintenanceWorker{Videos: h.videos, Store: h.store, IncompleteTTL: time.Hour, Log: h.log}
+	mw := &transcode.MaintenanceWorker{Videos: h.videos, Tracks: h.tracks, Store: h.store, IncompleteTTL: time.Hour, Log: h.log}
 	run := func(at time.Time) {
 		mw.Now = func() time.Time { return at }
 		if err := mw.Work(ctx, &river.Job[queue.MaintenanceArgs]{JobRow: &rivertype.JobRow{ID: 9, Kind: "maintenance"}}); err != nil {

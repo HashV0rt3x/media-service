@@ -34,12 +34,16 @@ const (
 	EventReady        = "video.ready"
 	EventFailed       = "video.failed"
 	EventDeleted      = "video.deleted"
+	// EventTracksUpdated: an audio track or subtitle was added, changed, removed, finished
+	// or failed (Data carries the current track lists).
+	EventTracksUpdated = "video.tracks_updated"
 )
 
 // Event is a lifecycle event published inside the transaction that caused it.
 type Event struct {
 	Type  string
 	Video db.Video
+	Data  map[string]any // extra top-level payload fields (e.g. "tracks")
 }
 
 // Jobs schedules background work inside the caller's transaction (transactional enqueue).
@@ -375,6 +379,11 @@ func (s *Service) SetSourceInfo(ctx context.Context, videoID string, duration fl
 	return s.q.SetVideoSourceInfo(ctx, db.SetVideoSourceInfoParams{
 		ID: videoID, DurationSeconds: &duration, Width: &width, Height: &height, SourceMetadata: meta,
 	})
+}
+
+// SetAudioLayout records how a video's audio is packaged ("muxed" or "demuxed").
+func (s *Service) SetAudioLayout(ctx context.Context, videoID, layout string) error {
+	return s.q.SetVideoAudioLayout(ctx, db.SetVideoAudioLayoutParams{ID: videoID, AudioLayout: layout})
 }
 
 // SetPoster records that a poster image exists.

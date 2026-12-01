@@ -21,6 +21,7 @@ import (
 	"media-service/internal/metrics"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
+	"media-service/internal/tracks"
 	"media-service/internal/transcode"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
@@ -72,6 +73,7 @@ func run() error {
 	}
 	publisher := &webhook.Publisher{Queue: q, MaxAttempts: cfg.WebhookMaxAttempts}
 	videos := video.NewService(pool, q, publisher, cfg.MaxUploadBytes)
+	trk := tracks.New(pool, store, publisher, q)
 	metrics.RegisterWorker(pool, log)
 	observer := metrics.Worker{}
 	workers := river.NewWorkers()
@@ -80,7 +82,7 @@ func run() error {
 		RetryBase: cfg.WebhookRetryBase, Log: log, Observer: observer,
 	})
 	transcode.Register(workers, transcode.Deps{
-		Pool: pool, Videos: videos, Store: store, Tools: tools, WorkDir: cfg.WorkDir,
+		Pool: pool, Videos: videos, Tracks: trk, Store: store, Tools: tools, WorkDir: cfg.WorkDir,
 		Timeouts: transcode.TimeoutPolicy{
 			Min: cfg.TranscodeTimeoutMin, Max: cfg.TranscodeTimeoutMax, Factor: cfg.TranscodeTimeoutFactor,
 		},

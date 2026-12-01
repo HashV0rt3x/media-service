@@ -98,6 +98,55 @@ func (t *Tools) Transcode(ctx context.Context, src string, p Plan, hasAudio bool
 	return nil
 }
 
+// AudioBitrate is the AAC bitrate of every alternate audio rendition (stereo, 48 kHz).
+const AudioBitrate = 128_000
+
+// AudioArgs builds the ffmpeg arguments that encode audio stream N of src once into an HLS
+// fMP4 audio rendition (no video). upload selects the input whitelist for uploaded audio files.
+func (t *Tools) AudioArgs(src string, stream int, outDir string, upload bool) []string {
+	args := []string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error"}
+	if upload {
+		args = append(args, audioInputArgs(src)...)
+	} else {
+		args = append(args, inputArgs(src)...)
+	}
+	args = append(args, "-map", "0:a:"+strconv.Itoa(stream), "-vn", "-sn", "-dn",
+		"-c:a", "aac", "-b:a", strconv.Itoa(AudioBitrate), "-ac", "2", "-ar", "48000")
+	if t.Threads > 0 {
+		args = append(args, "-threads", strconv.Itoa(t.Threads))
+	}
+	return append(args,
+		"-f", "hls",
+		"-hls_time", strconv.Itoa(SegmentSeconds),
+		"-hls_playlist_type", "vod",
+		"-hls_segment_type", "fmp4",
+		"-hls_fmp4_init_filename", InitSegment,
+		"-hls_segment_filename", filepath.Join(outDir, segmentFormat),
+		"-hls_flags", "independent_segments",
+		filepath.Join(outDir, MediaPlaylist),
+	)
+}
+
+// EncodeAudio runs AudioArgs.
+func (t *Tools) EncodeAudio(ctx context.Context, src string, stream int, outDir string, upload bool) error {
+	if _, err := t.run(ctx, t.FFmpeg, t.AudioArgs(src, stream, outDir, upload), 1<<16); err != nil {
+		return fmt.Errorf("encode audio stream %d: %w", stream, err)
+	}
+	return nil
+}
+
+// ExtractSubtitle converts text subtitle stream N of src to a WebVTT file (sanitised by the
+// caller before anything is published).
+func (t *Tools) ExtractSubtitle(ctx context.Context, src string, stream int, out string) error {
+	args := []string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error"}
+	args = append(args, inputArgs(src)...)
+	args = append(args, "-map", "0:s:"+strconv.Itoa(stream), "-c:s", "webvtt", "-f", "webvtt", out)
+	if _, err := t.run(ctx, t.FFmpeg, args, 1<<16); err != nil {
+		return fmt.Errorf("extract subtitle stream %d: %w", stream, err)
+	}
+	return nil
+}
+
 // Poster writes a JPEG frame of src taken at second `at`, scaled to w×h, to out.
 func (t *Tools) Poster(ctx context.Context, src string, at float64, w, h int, out string) error {
 	args := []string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error",
