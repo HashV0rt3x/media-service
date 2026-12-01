@@ -24,6 +24,18 @@
   var saved = store.get("localStorage", "docs-lang");
   if (location.hash.indexOf("#en-") === 0) saved = "en";
   if (saved) setLang(saved, false);
+  // A link to an Uzbek anchor (#op-native-createVideo, #uz-webhooks) opened while reading English
+  // goes to the English twin of the same place, when there is one.
+  function followHash() {
+    var id = location.hash.slice(1), t = null;
+    if (root.getAttribute("data-lang") !== "en" || !id) return;
+    if (id.indexOf("uz-") === 0) t = "en-" + id.slice(3);
+    else if (id.indexOf("op-") === 0) t = "en-" + id;
+    var el = t && document.getElementById(t);
+    if (el) { history.replaceState(null, "", "#" + t); el.scrollIntoView(); }
+  }
+  window.addEventListener("hashchange", followHash);
+  followHash();
 
   // ---- theme
   var theme = store.get("localStorage", "docs-theme");
@@ -49,8 +61,8 @@
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && nav.classList.contains("open")) { nav.classList.remove("open"); menu.setAttribute("aria-expanded", "false"); menu.focus(); }
   });
-  var search = document.getElementById("nav-search");
-  function filterNav() {
+  function filterNav() { // also called by setLang() above, before this section has run
+    var search = document.getElementById("nav-search");
     var q = (search.value || "").trim().toLowerCase();
     var lang = root.getAttribute("data-lang");
     var shown = 0;
@@ -62,7 +74,7 @@
     });
     document.getElementById("nav-empty").hidden = shown > 0;
   }
-  search.addEventListener("input", filterNav);
+  document.getElementById("nav-search").addEventListener("input", filterNav);
   filterNav();
   if ("IntersectionObserver" in window) {
     var links = {};

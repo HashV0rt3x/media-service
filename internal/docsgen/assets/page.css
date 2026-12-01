@@ -59,6 +59,7 @@ h3 { font-size: 1.3rem; margin: 1.8em 0 .4em; } h4 { font-size: 1.1rem; margin: 
 .btn:hover { background: var(--btn-hover); }
 .note { border-left: 4px solid var(--info); background: light-dark(#eef7fd, #102233); padding: 4px 14px; border-radius: 4px; margin: 1em 0; }
 .table-wrap { overflow-x: auto; margin: .6em 0 1em; }
+.table-wrap td:first-child code { white-space: nowrap; overflow-wrap: normal; } /* field names never break; the table scrolls */
 table { border-collapse: collapse; width: 100%; font-size: 14.5px; background: var(--surface); }
 th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
 th { background: var(--code-bg); }
@@ -89,7 +90,7 @@ pre code { background: none; padding: 0; font-size: 13.5px; line-height: 1.55; w
 figcaption { color: var(--muted); font-size: 14px; }
 .foot { margin-top: 48px; color: var(--muted); font-size: 14px; }
 @media (max-width: 900px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); } /* not 1fr: its min-content floor lets a long code line widen the page */
   .menu-btn { display: inline-block; }
   .sidebar { position: fixed; left: 0; top: var(--top-h); width: min(86vw, 320px); z-index: 25; transform: translateX(-102%); transition: transform .2s ease-out; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
   .sidebar.open { transform: none; }
