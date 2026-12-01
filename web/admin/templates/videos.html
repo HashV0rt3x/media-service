@@ -1,10 +1,18 @@
 {{define "content"}}
 {{with .Data}}
-<h1>{{t "nav.videos"}}</h1>
+<div class="page-head">
+  <div>
+    <h1>{{t "nav.videos"}}</h1>
+    <p class="subtitle">{{t "videos.subtitle"}}</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="/admin/upload">{{icon "upload"}}<span>{{t "nav.upload"}}</span></a>
+  </div>
+</div>
 <section class="card">
   <form method="get" action="/admin/videos" class="filters" hx-get="/admin/videos" hx-target="#results" hx-push-url="true"
         hx-trigger="change, input changed delay:400ms from:input[name=q], submit">
-    <label>{{t "common.search"}}<input type="search" name="q" value="{{.F.Q}}" placeholder="{{t "videos.search_ph"}}" maxlength="100"></label>
+    <label class="search-field">{{t "common.search"}}<span class="input-icon">{{icon "search"}}<input type="search" name="q" value="{{.F.Q}}" placeholder="{{t "videos.search_ph"}}" maxlength="100"></span></label>
     <label>{{t "col.tenant"}}<select name="tenant"><option value="">{{t "common.all"}}</option>{{$f := .F}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $f.Tenant}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
     <label>{{t "col.status"}}<select name="status"><option value="">{{t "common.all"}}</option>{{range .Statuses}}<option value="{{.}}" {{if eq . $f.Status}}selected{{end}}>{{t (print "status." .)}}</option>{{end}}</select></label>
     <label>{{t "common.from"}}<input type="date" name="from" value="{{.F.From}}"></label>
@@ -19,19 +27,23 @@
 
 {{define "results"}}
 {{with .Data}}
-<div class="table-wrap"><table class="table">
-  <thead><tr><th>{{t "col.title"}}</th><th>{{t "col.tenant"}}</th><th>{{t "col.status"}}</th><th>{{t "col.duration"}}</th><th>{{t "col.size"}}</th><th>{{t "col.created"}}</th></tr></thead>
+{{if .Videos}}
+<div class="table-wrap"><table class="table stack">
+  <thead><tr><th>{{t "col.title"}}</th><th>{{t "col.tenant"}}</th><th>{{t "col.status"}}</th><th class="num">{{t "col.duration"}}</th><th class="num">{{t "col.size"}}</th><th>{{t "col.created"}}</th></tr></thead>
   <tbody>
   {{range .Videos}}<tr {{if .DeletedAt}}class="deleted"{{end}}>
-    <td><a href="/admin/videos/{{.ID}}">{{or .Title "—"}}</a><div class="mono small muted">{{.ID}}</div></td>
-    <td>{{.TenantName}}</td>
-    <td><span class="badge badge-{{.Status}}">{{t (print "status." .Status)}}</span>{{if .Partial}} <span class="badge">{{t "status.partial"}}</span>{{end}}{{if .DeletedAt}} <span class="badge badge-failed">{{t "status.deleted"}}</span>{{end}}</td>
-    <td>{{dur .DurationSeconds}}</td>
-    <td>{{bytesp .SourceSizeBytes}}</td>
-    <td>{{ts .CreatedAt}}</td>
-  </tr>{{else}}<tr><td colspan="6" class="muted">{{t "videos.none"}}</td></tr>{{end}}
+    <td class="title-cell"><a class="row-link" href="/admin/videos/{{.ID}}">{{icon "file-video"}}<span>{{or .Title "—"}}</span></a><div class="mono small muted">{{.ID}}</div></td>
+    <td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>
+    <td data-label="{{t "col.status"}}"><span class="badge badge-{{.Status}}">{{t (print "status." .Status)}}</span>{{if .Partial}} <span class="badge">{{t "status.partial"}}</span>{{end}}{{if .DeletedAt}} <span class="badge badge-failed">{{t "status.deleted"}}</span>{{end}}</td>
+    <td data-label="{{t "col.duration"}}" class="num">{{dur .DurationSeconds}}</td>
+    <td data-label="{{t "col.size"}}" class="num">{{bytesp .SourceSizeBytes}}</td>
+    <td data-label="{{t "col.created"}}" class="nowrap">{{ts .CreatedAt}}</td>
+  </tr>{{end}}
   </tbody>
 </table></div>
-{{if .NextCursor}}<p class="pager"><a class="btn" href="/admin/videos?{{.NextCursor}}" hx-get="/admin/videos?{{.NextCursor}}" hx-target="#results" hx-push-url="true">{{t "common.older"}} →</a></p>{{end}}
+{{if .NextCursor}}<p class="pager"><a class="btn" href="/admin/videos?{{.NextCursor}}" hx-get="/admin/videos?{{.NextCursor}}" hx-target="#results" hx-push-url="true">{{t "common.older"}}{{icon "chevron-right"}}</a></p>{{end}}
+{{else}}
+<div class="empty">{{i3dl "empty-search" 72}}<p><strong>{{t "videos.none"}}</strong></p><p class="muted">{{t "videos.none_help"}}</p></div>
+{{end}}
 {{end}}
 {{end}}

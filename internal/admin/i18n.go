@@ -23,6 +23,13 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"nav.label": "Asosiy menyu", "nav.overview": "Umumiy ko'rinish", "nav.videos": "Videolar", "nav.upload": "Yuklash",
 		"nav.tenants": "Tenantlar", "nav.apikeys": "API kalitlar", "nav.webhooks": "Webhook'lar", "nav.audit": "Audit jurnali",
 		"nav.account": "Hisob", "nav.logout": "Chiqish",
+		"nav.skip": "Asosiy qismga o'tish", "nav.open_menu": "Menyuni ochish", "nav.close_menu": "Menyuni yopish",
+		"nav.collapse": "Yon panelni yig'ish", "nav.sec_content": "Kontent", "nav.sec_manage": "Boshqaruv",
+		"theme.toggle": "Yorug'/qorong'i mavzu", "lang.label": "Til",
+		"ov.subtitle": "Tizim holati bir qarashda", "videos.subtitle": "Barcha tenantlarning videolari",
+		"videos.none_help": "Filtrlarni o'zgartiring yoki yangi video yuklang.",
+		"upload.subtitle":  "Videolar uzilishga chidamli (tus) usulda yuklanadi va avtomatik transkodlanadi.",
+		"upload.choose":    "Fayl tanlash", "upload.formats": "MP4, MOV, MKV, WebM, AVI",
 
 		"login.title": "Admin panelga kirish", "login.email": "Email", "login.password": "Parol", "login.submit": "Kirish",
 		"login.hint":        "Bir necha marta noto'g'ri urinishdan keyin hisob 15 daqiqaga bloklanadi.",
@@ -115,6 +122,13 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"nav.label": "Main menu", "nav.overview": "Overview", "nav.videos": "Videos", "nav.upload": "Upload",
 		"nav.tenants": "Tenants", "nav.apikeys": "API keys", "nav.webhooks": "Webhooks", "nav.audit": "Audit log",
 		"nav.account": "Account", "nav.logout": "Log out",
+		"nav.skip": "Skip to content", "nav.open_menu": "Open menu", "nav.close_menu": "Close menu",
+		"nav.collapse": "Collapse sidebar", "nav.sec_content": "Content", "nav.sec_manage": "Management",
+		"theme.toggle": "Light/dark theme", "lang.label": "Language",
+		"ov.subtitle": "System health at a glance", "videos.subtitle": "Videos across all tenants",
+		"videos.none_help": "Change the filters or upload a new video.",
+		"upload.subtitle":  "Videos upload resumably (tus) and are transcoded automatically.",
+		"upload.choose":    "Choose file", "upload.formats": "MP4, MOV, MKV, WebM, AVI",
 
 		"login.title": "Admin sign-in", "login.email": "Email", "login.password": "Password", "login.submit": "Sign in",
 		"login.hint":        "After several failed attempts the account is locked for 15 minutes.",
@@ -294,7 +308,10 @@ func funcsFor(lang string) template.FuncMap {
 			}
 			return humanBytes(*b)
 		},
-		"ts": tsf,
+		"ts":   tsf,
+		"i3d":  func(slug string, px int) template.HTML { return icon3d(slug, px, false) },
+		"i3dl": func(slug string, px int) template.HTML { return icon3d(slug, px, true) },
+		"icon": icon,
 		"tsp": func(t *time.Time) string {
 			if t == nil {
 				return "—"
@@ -336,11 +353,19 @@ func funcsFor(lang string) template.FuncMap {
 }
 
 // parsePages parses each page together with the layout.
+// v2Pages use the Phase 12 layout (sidebar, themes, icons). Design preview: the other pages
+// move over after the design is approved.
+var v2Pages = map[string]bool{"overview": true, "videos": true, "upload": true}
+
 func parsePages() (map[string]*template.Template, error) {
 	pages := map[string]*template.Template{}
 	for _, p := range []string{"login", "totp", "error", "overview", "tenants", "tenant", "apikeys", "videos", "video",
 		"upload", "webhooks", "webhook", "audit", "account"} {
-		t, err := template.New(p).Funcs(baseFuncs).ParseFS(adminassets.Templates, "templates/layout.html", "templates/"+p+".html")
+		files := []string{"templates/layout.html", "templates/" + p + ".html"}
+		if v2Pages[p] {
+			files = []string{"templates/layout2.html", "templates/sprite.html", "templates/" + p + ".html"}
+		}
+		t, err := template.New(p).Funcs(baseFuncs).ParseFS(adminassets.Templates, files...)
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", p, err)
 		}

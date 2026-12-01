@@ -149,3 +149,6 @@ RETURNING *;
 
 -- name: UpdateTenantName :exec
 UPDATE tenants SET name = @name, updated_at = now() WHERE id = @id;
+
+-- name: SetAdminTheme :exec
+UPDATE admins SET theme = @theme, updated_at = now() WHERE id = @id;

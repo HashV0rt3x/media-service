@@ -771,3 +771,52 @@ func must(t *testing.T, path string) io.Reader {
 	t.Cleanup(func() { _ = f.Close() })
 	return f
 }
+
+func TestThemeAndSidebar(t *testing.T) {
+	e := newEnv(t, nil)
+	a := e.createAdmin("theme@example.uz")
+	b := e.browser()
+	b.login("theme@example.uz", testPassword)
+
+	if _, page := b.get("/admin/"); !strings.Contains(page, `data-theme="system"`) {
+		t.Fatal("default theme is not system")
+	}
+	// fetch toggle: 204, stored per user, rendered on the next page
+	_, page := b.get("/admin/")
+	r, _ := b.do(http.MethodPost, "/admin/account/theme", url.Values{"theme": {"dark"}},
+		map[string]string{"X-CSRF-Token": formCSRF(page), "X-Requested-With": "fetch", "Origin": e.srv.URL})
+	if r.StatusCode != http.StatusNoContent {
+		t.Fatalf("theme toggle: %d", r.StatusCode)
+	}
+	if got, _ := e.q.GetAdmin(context.Background(), a.ID); got.Theme != "dark" {
+		t.Fatalf("stored theme %q", got.Theme)
+	}
+	if _, page := b.get("/admin/videos"); !strings.Contains(page, `data-theme="dark"`) || !strings.Contains(page, `name="theme" value="light"`) {
+		t.Fatal("dark theme not rendered")
+	}
+	// form fallback (no JS): redirect back
+	if r, _ := b.post("/admin/account/theme", url.Values{"theme": {"light"}}); r.StatusCode != http.StatusSeeOther {
+		t.Fatalf("form toggle: %d", r.StatusCode)
+	}
+	// only the three values are accepted
+	for _, bad := range []string{"", "blue", "dark;"} {
+		if r, _ := b.post("/admin/account/theme", url.Values{"theme": {bad}}); r.StatusCode != http.StatusBadRequest {
+			t.Errorf("theme %q: %d", bad, r.StatusCode)
+		}
+	}
+	// another user's theme is untouched (the user ID comes from the session only)
+	other := e.createAdmin("other@example.uz")
+	if got, _ := e.q.GetAdmin(context.Background(), other.ID); got.Theme != "system" {
+		t.Fatalf("other user's theme changed: %q", got.Theme)
+	}
+	// collapsed sidebar is rendered server-side from the cookie
+	b.cookies["admin_sb"] = &http.Cookie{Name: "admin_sb", Value: "1"}
+	if _, page := b.get("/admin/upload"); !strings.Contains(page, `class="app sb-collapsed"`) || !strings.Contains(page, `aria-pressed="true"`) {
+		t.Fatal("collapsed sidebar not rendered")
+	}
+	// anonymous: no theme change, login redirect
+	anon := e.browser()
+	if r, _ := anon.do(http.MethodPost, "/admin/account/theme", url.Values{"theme": {"dark"}}, nil); r.StatusCode == http.StatusNoContent {
+		t.Fatal("anonymous theme change accepted")
+	}
+}

@@ -130,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/account/2fa/start", s.start2FA)
 		r.Post("/account/2fa/confirm", s.confirm2FA)
 		r.Post("/account/2fa/disable", s.disable2FA)
+		r.Post("/account/theme", s.setTheme)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.require2FAIfConfigured)
@@ -218,15 +219,24 @@ type pageData struct {
 	Version   string
 	GrafanaOK bool
 	Data      any
+
+	Theme            string // system | light | dark (per user)
+	SidebarCollapsed bool
+	NavItems         []navItem
 }
 
 func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
-	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version}
+	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version, Theme: "system"}
 	if sess, ok := sessionFrom(r.Context()); ok {
 		pd.CSRF = sess.CSRFToken
 		if !sess.MFAPending { // a password-only session must not see navigation or account data
 			pd.Admin = &sess.Admin
+			pd.Theme = themeOf(pd.Admin)
+			pd.NavItems = navItems
 		}
+	}
+	if c, err := r.Cookie(sidebarCookie); err == nil && c.Value == "1" {
+		pd.SidebarCollapsed = true
 	}
 	if m := r.URL.Query().Get("msg"); flashKeys[m] {
 		pd.Msg = m

@@ -1,13 +1,21 @@
 {{define "content"}}
-<h1>{{t "nav.upload"}}</h1>
+<div class="page-head">
+  <div>
+    <h1>{{t "nav.upload"}}</h1>
+    <p class="subtitle">{{t "upload.subtitle"}}</p>
+  </div>
+</div>
 <section class="card">
   <form id="upload-form" class="form grid2" data-msg-done="{{t "upload.done"}}" data-msg-error="{{t "upload.error"}}" data-msg-resuming="{{t "upload.resuming"}}" data-msg-uploading="{{t "upload.uploading"}}" data-msg-open="{{t "upload.open_video"}}">
     <label>{{t "col.tenant"}}<select name="tenant_id" required>{{range .Data}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
     <label>{{t "col.title"}}<input name="title" maxlength="500" placeholder="{{t "upload.title_ph"}}"></label>
   </form>
   <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-describedby="drop-help">
+    {{i3d "dropzone" 80}}
     <p class="drop-main">{{t "upload.drop"}}</p>
     <p id="drop-help" class="small muted">{{t "upload.drop_help"}}</p>
+    <span class="btn btn-primary drop-btn" aria-hidden="true">{{icon "upload"}}<span>{{t "upload.choose"}}</span></span>
+    <p class="small muted formats">{{t "upload.formats"}}</p>
     <input id="file-input" type="file" accept="video/*,.mp4,.mov,.mkv,.webm,.avi" hidden>
   </div>
   <ul id="uploads" class="uploads" aria-live="polite"></ul>

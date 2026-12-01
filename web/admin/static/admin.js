@@ -1,6 +1,9 @@
 /* Admin UI helpers (no inline handlers: strict CSP). */
 (function () {
   "use strict";
+  var root = document.documentElement;
+  var body = document.body;
+
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-copy]");
     if (!btn) return;
@@ -15,4 +18,75 @@
   document.addEventListener("change", function (e) {
     if (e.target.matches("select[data-autosubmit]")) e.target.form.requestSubmit();
   });
+
+  // ---- mobile drawer -------------------------------------------------------------------------
+  var sidebar = document.getElementById("sidebar");
+  var opener = document.querySelector("[data-drawer-open]");
+  var backdrop = document.querySelector(".backdrop");
+  var mainCol = document.getElementById("main-col");
+  var mobile = window.matchMedia("(max-width: 900px)");
+
+  function setDrawer(open) {
+    if (!sidebar || !opener) return;
+    body.classList.toggle("drawer-open", open);
+    opener.setAttribute("aria-expanded", open ? "true" : "false");
+    if (backdrop) backdrop.hidden = !open;
+    if (mainCol) mainCol.inert = open; // keep keyboard/screen reader focus inside the drawer
+    if (open) {
+      var current = sidebar.querySelector('[aria-current="page"]') || sidebar.querySelector("a, button");
+      if (current) current.focus();
+    } else if (mobile.matches) {
+      opener.focus();
+    }
+  }
+  if (opener) opener.addEventListener("click", function () { setDrawer(true); });
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("[data-drawer-close]")) setDrawer(false);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && body.classList.contains("drawer-open")) setDrawer(false);
+  });
+  mobile.addEventListener("change", function () { if (!mobile.matches) setDrawer(false); });
+
+  // ---- collapsible desktop sidebar (remembered in a cookie so the server renders it) ---------
+  var toggle = document.querySelector("[data-sidebar-toggle]");
+  if (toggle) {
+    toggle.addEventListener("click", function () {
+      var collapsed = body.classList.toggle("sb-collapsed");
+      toggle.setAttribute("aria-pressed", collapsed ? "true" : "false");
+      document.cookie = "admin_sb=" + (collapsed ? "1" : "0") + "; Path=/admin; Max-Age=31536000; SameSite=Strict" +
+        (location.protocol === "https:" ? "; Secure" : "");
+    });
+  }
+
+  // ---- light/dark theme (stored per user on the server) -------------------------------------
+  var themeForm = document.querySelector("form[data-theme-form]");
+  var darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
+  function effectiveTheme() {
+    var t = root.getAttribute("data-theme");
+    if (t === "light" || t === "dark") return t;
+    return darkMQ.matches ? "dark" : "light";
+  }
+  if (themeForm) {
+    var themeBtn = themeForm.querySelector("button[name=theme]");
+    var syncBtn = function () { themeBtn.value = effectiveTheme() === "dark" ? "light" : "dark"; };
+    syncBtn();
+    darkMQ.addEventListener("change", syncBtn);
+    themeForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var next = themeBtn.value;
+      root.setAttribute("data-theme", next);
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta) meta.setAttribute("content", next);
+      syncBtn();
+      var data = new URLSearchParams();
+      data.set("theme", next);
+      fetch(themeForm.action, {
+        method: "POST", credentials: "same-origin",
+        headers: { "X-CSRF-Token": themeForm.elements._csrf.value, "X-Requested-With": "fetch",
+          "Content-Type": "application/x-www-form-urlencoded" },
+        body: data
+      }).catch(function () { /* the page already switched; it is saved on the next toggle */ });
+    });
+  }
 })();
