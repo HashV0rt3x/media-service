@@ -40,6 +40,12 @@ init-env: ## Create .env from .env.example with random dev secrets (only if .env
 .env:
 	@$(MAKE) --no-print-directory init-env
 
+# Rootless podman serves the Docker API (used by docker-compose) on a user socket that is not
+# started by default, e.g. after a reboot.
+.PHONY: engine
+engine:
+	@if [ "$(DOCKER)" = podman ]; then systemctl --user start podman.socket 2>/dev/null || true; fi
+
 # `up --wait` treats every exited container as a failure unless another service depends on it,
 # so: wait for all services except the one-shot init to be healthy, then run init to completion
 # and show its summary (admin URL, API key, embed URL). $(1) = profile flags.
@@ -53,27 +59,27 @@ define start_stack
 endef
 
 .PHONY: up
-up: .env ## Start the core stack (postgres, migrate, api + /admin, worker, nginx, init)
+up: .env engine ## Start the core stack (postgres, migrate, api + /admin, worker, nginx, init)
 	$(call start_stack,)
 
 .PHONY: up-full
-up-full: .env ## Start everything: core + monitoring + backups
+up-full: .env engine ## Start everything: core + monitoring + backups
 	$(call start_stack,--profile full)
 
 .PHONY: down
-down: ## Stop all services (volumes and data are kept)
+down: engine ## Stop all services (volumes and data are kept)
 	$(COMPOSE) --profile full down
 
 .PHONY: logs
-logs: ## Follow the logs of all services
+logs: engine ## Follow the logs of all services
 	$(COMPOSE) --profile full logs -f --tail=100
 
 .PHONY: ps
-ps: ## Service status and health
+ps: engine ## Service status and health
 	$(COMPOSE) --profile full ps
 
 .PHONY: demo
-demo: .env ## Print admin URL, API key and fresh demo embed/HLS URLs (re-runs the idempotent init)
+demo: .env engine ## Print admin URL, API key and fresh demo embed/HLS URLs (re-runs the idempotent init)
 	@$(COMPOSE) run --rm --no-deps init | sed -n '/^=====/,$$p'
 
 .PHONY: reset
@@ -92,7 +98,7 @@ test: ## Unit tests (+ integration tests when TEST_DATABASE_URL is set)
 	TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(GO) test -race -count=1 ./...
 
 .PHONY: test-integration
-test-integration: .env ## Start Postgres and run all tests against it
+test-integration: .env engine ## Start Postgres and run all tests against it
 	$(COMPOSE) up -d --build --wait postgres
 	set -a; source .env; set +a; \
 	TEST_DATABASE_URL="postgres://media:$${POSTGRES_PASSWORD}@127.0.0.1:$${POSTGRES_PORT:-55432}/media?sslmode=disable" \
