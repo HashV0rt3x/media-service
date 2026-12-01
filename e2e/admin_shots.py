@@ -34,6 +34,8 @@ STATE = os.path.join(os.environ.get("E2E_STATE", "/state"), "shots_users.json")
 DESK = {"viewport": {"width": 1440, "height": 900}, "locale": "uz-UZ"}
 MOB = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True, "has_touch": True, "locale": "uz-UZ"}
 USER_PW = "Demo parol — faqat skrinshotlar uchun!"
+# a Demo video with several audio languages and subtitles (Phase 13), e.g. from multilang_e2e.py
+ML_VIDEO = os.environ.get("MULTILANG_VIDEO", "")
 
 results = {"checks": {}}
 errors = []
@@ -255,7 +257,10 @@ def main():
                  ("upload", f"/admin/upload?tenant={tid}&folder={course}"), ("tenants", "/admin/tenants"),
                  ("tenant", f"/admin/tenants/{tenant_id}"), ("users", "/admin/users"), ("user", f"/admin/users/{pending}"),
                  ("apikeys", "/admin/apikeys"), ("webhooks", "/admin/webhooks"), ("webhook", f"/admin/webhooks/{hook}"),
-                 ("audit", "/admin/audit"), ("account", "/admin/account"), ("error-404", "/admin/videos/00000000-0000-4000-8000-000000000000")]
+                 ("audit", "/admin/audit"), ("account", "/admin/account"), ("error-404", "/admin/videos/00000000-0000-4000-8000-000000000000"),
+                 ("video-tracks-legacy", f"/admin/videos/{vid}?tab=tracks")]
+        if ML_VIDEO:
+            pages += [("video-multilang", f"/admin/videos/{ML_VIDEO}"), ("video-tracks", f"/admin/videos/{ML_VIDEO}?tab=tracks")]
 
         admin_u, viewer_u = state["dilnoza.admin@demo.uz"], state["malika.viewer@demo.uz"]
         # Sign in once per role / viewport (the per-IP login limiter allows a burst of 10).
@@ -288,6 +293,27 @@ def main():
                       f"/embed/{vid}?token=met." in pg.input_value("#tl-url") and pg.text_content("#tl-exp").strip() != "")
                 audit(pg, f"{ctx_name} {th} video-test-link")
                 shot(pg, f"{ctx_name}-{th}-video-test-link")
+            if ML_VIDEO:
+                # a broken subtitle file: the tab comes back with the line of the error
+                page.goto(f"{BASE}/admin/videos/{ML_VIDEO}?tab=tracks")
+                page.click("#subtitle-tracks .card-head summary")
+                page.set_input_files("#subtitle-form input[type=file]", files=[{"name": "buzilgan.srt", "mimeType": "application/x-subrip",
+                                     "buffer": "1\n00:00:01,000 --> 00:00:02,000\nYaxshi\n\n2\n00:00:03 --> 00:00:04,000\nXato\n".encode()}])
+                page.select_option("#subtitle-form select[name=language]", "en")
+                page.click("#subtitle-form button[type=submit]")
+                page.wait_for_load_state()
+                check(f"desktop {th}: subtitle error shows the line", "6-qatorda xato" in (page.text_content("#track-error") or ""),
+                      page.text_content("#track-error") or "")
+                audit(page, f"desktop {th} video-tracks-error")
+                shot(page, f"desktop-{th}-video-tracks-error")
+                # the preview player's audio menu
+                page.goto(f"{BASE}/admin/videos/{ML_VIDEO}")
+                page.wait_for_function("() => window.MSPlayer && MSPlayer.tracks && MSPlayer.tracks.audio().list.length > 1", timeout=20000)
+                page.focus("#audio-btn")
+                page.keyboard.press("ArrowDown")
+                page.wait_for_timeout(300)
+                shot(page, f"desktop-{th}-video-audio-menu", full=False)
+                page.keyboard.press("Escape")
             # duplicate prompt (desktop): the name exists in 01-Kirish on the server; forget this
             # folder's earlier queue entries so the file is queued again
             page.evaluate("""(base) => { const k = 'admin-upload-queue:v1';
@@ -320,7 +346,8 @@ def main():
             # role views: tenant admin and viewer (menus and buttons follow the role)
             for who, views in (("tenant-admin", [("overview", "/admin/"), ("users", "/admin/users"), ("folder", f"/admin/videos?tenant={tid}&folder={course}"),
                                                  ("video", f"/admin/videos/{vid}")]),
-                               ("viewer", [("folder", f"/admin/videos?tenant={tid}&folder={course}"), ("video", f"/admin/videos/{vid}")])):
+                               ("viewer", [("folder", f"/admin/videos?tenant={tid}&folder={course}"), ("video", f"/admin/videos/{vid}")] +
+                                ([("video-tracks", f"/admin/videos/{ML_VIDEO}?tab=tracks")] if ML_VIDEO else []))):
                 rp = roles[who]
                 rp.goto(f"{BASE}/admin/account")
                 rp.evaluate("""(th) => fetch('/admin/account/theme', {method: 'POST', credentials: 'same-origin',
@@ -334,6 +361,10 @@ def main():
                 check(f"{who} {th}: test links box {'shown' if who == 'tenant-admin' else 'hidden'}",
                       rp.url.endswith(f"/admin/videos/{vid}") and rp.locator("#player").count() == 1 and
                       (rp.locator("#test-links").count() == 1) == (who == "tenant-admin"), rp.url)
+                if who == "viewer" and ML_VIDEO:
+                    rp.goto(f"{BASE}/admin/videos/{ML_VIDEO}?tab=tracks")
+                    check(f"viewer {th}: tracks tab read-only", rp.locator("#subtitle-tracks .track").count() > 0 and
+                          rp.locator("#subtitle-form, #audio-form, form[action*='/subtitles/'], form[action*='/audio/']").count() == 0)
                 if who == "viewer":
                     rp.goto(f"{BASE}/admin/videos?tenant={tid}&folder={course}")
                     check(f"viewer {th}: no upload/edit controls", rp.locator("a[href^='/admin/upload'], details.pop, a[href$='/delete']").count() == 0)
@@ -355,7 +386,8 @@ def main():
         page.evaluate("""() => fetch('/admin/account/theme', {method: 'POST', credentials: 'same-origin',
             headers: {'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content, 'X-Requested-With': 'fetch',
                       'Content-Type': 'application/x-www-form-urlencoded'}, body: 'theme=system'})""")
-        errs = [e for e in errors if "00000000-0000-4000-8000-000000000000" not in e and "409" not in e]
+        errs = [e for e in errors if "00000000-0000-4000-8000-000000000000" not in e and "409" not in e
+                and not ("/subtitles:" in e and "status of 400" in e)]  # the deliberately broken subtitle file
         check("no console errors (CSP violations, 404s, script errors)", not errs, "; ".join(errs)[:400])
         browser.close()
     print(json.dumps(results, indent=1, ensure_ascii=False))

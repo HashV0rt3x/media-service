@@ -44,7 +44,7 @@ drag-and-drop it in the admin UI.
 
 - `docs/ARCHITECTURE.md` — architecture and rules · `docs/ROADMAP.md` — phases
 - `docs/PROGRESS.md` — what was built, evidence, open items ("Needs Jaloliddin"), limitations
-- `docs/adr/` — design decisions · `docs/webhooks.md` · `docs/cost.md` · `docs/deploy.md`
+- `docs/adr/` — design decisions · `docs/webhooks.md` · `docs/tracks.md` (audio languages, subtitles) · `docs/cost.md` · `docs/deploy.md`
 - `deploy/backup/README.md` — backups and restore · `examples/myrobo/` — LMS integration reference
 
 ## Third-party assets
