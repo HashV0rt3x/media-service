@@ -14,7 +14,11 @@
   data-msg-st-skipped="{{t "upload.st_skipped"}}" data-msg-st-waiting="{{t "upload.st_waiting"}}" data-msg-st-duplicate="{{t "upload.st_duplicate"}}"
   data-msg-summary="{{t "upload.summary"}}" data-msg-waiting-note="{{t "upload.waiting_note"}}" data-msg-dup-text="{{t "upload.dup_text"}}"
   data-msg-dup-skipped="{{t "upload.dup_skipped"}}" data-msg-already="{{t "upload.already"}}" data-msg-open="{{t "upload.open_video"}}"
-  data-msg-retry="{{t "upload.retry"}}" data-msg-root="{{t "folders.root_option"}}">
+  data-msg-retry="{{t "upload.retry"}}" data-msg-root="{{t "folders.root_option"}}"
+  data-msg-st-matched="{{t "upload.st_matched"}}" data-msg-no-match="{{t "upload.no_match"}}" data-msg-no-lang="{{t "upload.no_lang"}}"
+  data-msg-unknown-lang="{{t "upload.unknown_lang"}}" data-msg-sidecar-sub="{{t "upload.sidecar_sub"}}" data-msg-sidecar-audio="{{t "upload.sidecar_audio"}}"
+  data-msg-attached="{{t "upload.attached"}}" data-msg-parent-gone="{{t "upload.parent_gone"}}"
+  data-lang-alias="{{.LangAlias}}" data-lang-names="{{.LangNames}}">
 <section class="card">
   <div class="card-head">
     <h2>{{t "upload.destination"}}</h2>
@@ -45,7 +49,8 @@
       <button class="btn" type="button" id="pick-folder">{{icon "folder-plus"}}<span>{{t "upload.choose_folder"}}</span></button>
     </div>
     <p class="small muted formats">{{t "upload.formats"}}</p>
-    <input id="file-input" type="file" multiple accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.mpg,.mpeg,.ts,.mts,.m2ts,.3gp,.wmv,.flv,.ogv" hidden>
+    <p class="small muted formats">{{t "upload.sidecars"}}</p>
+    <input id="file-input" type="file" multiple accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.mpg,.mpeg,.ts,.mts,.m2ts,.3gp,.wmv,.flv,.ogv,.srt,.vtt,.m4a,.mp3,.aac,.wav,.ogg,.opus,.flac,.mka" hidden>
     <input id="dir-input" type="file" webkitdirectory multiple hidden>
   </div>
 </section>

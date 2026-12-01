@@ -19,6 +19,7 @@ import (
 
 	"media-service/internal/auth"
 	"media-service/internal/db"
+	"media-service/internal/lang"
 	"media-service/internal/logx"
 	"media-service/internal/storage"
 	"media-service/internal/tenant"
@@ -750,6 +751,22 @@ type uploadView struct {
 	Folders    []db.FolderPathsRow
 	FolderID   string                  // destination ("" = the tenant's root)
 	Crumbs     []db.FolderAncestorsRow // path of the destination folder
+	LangAlias  string                  // JSON: language tag in file names → ISO 639-1 (sidecars)
+	LangNames  string                  // JSON: ISO 639-1 → endonym
+}
+
+// sidecarLanguages is the language table for matching "lesson1.uz.srt" in the browser.
+func sidecarLanguages() (alias, names string) {
+	a, n := map[string]string{}, map[string]string{}
+	for _, l := range lang.All() {
+		a[l.Code], a[l.Alpha3], n[l.Code] = l.Code, l.Code, l.Name
+		if l.Alpha3B != "" {
+			a[l.Alpha3B] = l.Code
+		}
+	}
+	ab, _ := json.Marshal(a)
+	nb, _ := json.Marshal(n)
+	return string(ab), string(nb)
 }
 
 // uploadPage: destination tenant (platform admins choose; tenant users have exactly one) and
@@ -762,6 +779,7 @@ func (s *Server) uploadPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := uploadView{Tenants: ts}
+	v.LangAlias, v.LangNames = sidecarLanguages()
 	// "Upload here" from a folder view: the folder is the destination and decides the tenant. A
 	// folder outside the user's tenant (or a malformed id) is not found — never a silent fallback.
 	if fid := r.URL.Query().Get("folder"); fid != "" {

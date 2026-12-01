@@ -220,9 +220,11 @@ func (s *Server) Handler() http.Handler {
 }
 
 // contentSecurityPolicy: no inline script or style, nothing from other origins. media/worker
-// blob: are needed by hls.js in the player preview; frames are forbidden entirely.
+// blob: are needed by hls.js in the player preview (media data: for the empty subtitle <track>
+// elements it creates; also the browser-side duration check of audio files); frames are
+// forbidden entirely.
 const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
-	"connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; font-src 'self'; form-action 'self'; " +
+	"connect-src 'self'; media-src 'self' blob: data:; worker-src 'self' blob:; font-src 'self'; form-action 'self'; " +
 	"base-uri 'none'; frame-ancestors 'none'"
 
 func securityHeaders(next http.Handler) http.Handler {
