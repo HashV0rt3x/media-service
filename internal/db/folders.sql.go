@@ -12,7 +12,7 @@ import (
 
 const createFolder = `-- name: CreateFolder :one
 INSERT INTO folders (tenant_id, parent_id, name) VALUES ($1, $2, $3)
-RETURNING id, tenant_id, parent_id, name, created_at, updated_at
+RETURNING id, tenant_id, parent_id, name, created_at, updated_at, kind, privacy_type, privacy_domains
 `
 
 type CreateFolderParams struct {
@@ -31,6 +31,9 @@ func (q *Queries) CreateFolder(ctx context.Context, arg CreateFolderParams) (Fol
 		&i.Name,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Kind,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
 	)
 	return i, err
 }
@@ -210,7 +213,7 @@ func (q *Queries) FolderSubtree(ctx context.Context, id string) ([]FolderSubtree
 }
 
 const getFolder = `-- name: GetFolder :one
-SELECT id, tenant_id, parent_id, name, created_at, updated_at FROM folders WHERE id = $1
+SELECT id, tenant_id, parent_id, name, created_at, updated_at, kind, privacy_type, privacy_domains FROM folders WHERE id = $1
 `
 
 func (q *Queries) GetFolder(ctx context.Context, id string) (Folder, error) {
@@ -223,12 +226,15 @@ func (q *Queries) GetFolder(ctx context.Context, id string) (Folder, error) {
 		&i.Name,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Kind,
+		&i.PrivacyType,
+		&i.PrivacyDomains,
 	)
 	return i, err
 }
 
 const listChildFolders = `-- name: ListChildFolders :many
-SELECT f.id, f.tenant_id, f.parent_id, f.name, f.created_at, f.updated_at,
+SELECT f.id, f.tenant_id, f.parent_id, f.name, f.created_at, f.updated_at, f.kind, f.privacy_type, f.privacy_domains,
   (SELECT count(*) FROM videos v WHERE v.folder_id = f.id AND v.deleted_at IS NULL)::bigint AS video_count,
   (SELECT count(*) FROM folders c WHERE c.parent_id = f.id)::bigint AS folder_count
 FROM folders f
@@ -242,14 +248,17 @@ type ListChildFoldersParams struct {
 }
 
 type ListChildFoldersRow struct {
-	ID          string
-	TenantID    string
-	ParentID    *string
-	Name        string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	VideoCount  int64
-	FolderCount int64
+	ID             string
+	TenantID       string
+	ParentID       *string
+	Name           string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	Kind           string
+	PrivacyType    string
+	PrivacyDomains []string
+	VideoCount     int64
+	FolderCount    int64
 }
 
 func (q *Queries) ListChildFolders(ctx context.Context, arg ListChildFoldersParams) ([]ListChildFoldersRow, error) {
@@ -268,6 +277,9 @@ func (q *Queries) ListChildFolders(ctx context.Context, arg ListChildFoldersPara
 			&i.Name,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Kind,
+			&i.PrivacyType,
+			&i.PrivacyDomains,
 			&i.VideoCount,
 			&i.FolderCount,
 		); err != nil {

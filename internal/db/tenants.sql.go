@@ -12,7 +12,7 @@ import (
 const createTenant = `-- name: CreateTenant :one
 INSERT INTO tenants (name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale
+RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link
 `
 
 type CreateTenantParams struct {
@@ -45,12 +45,14 @@ func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) (Ten
 		&i.BurninPosition,
 		&i.BurninOpacity,
 		&i.BurninScale,
+		&i.CompatStrictDone,
+		&i.CompatStableHlsLink,
 	)
 	return i, err
 }
 
 const getTenant = `-- name: GetTenant :one
-SELECT id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale FROM tenants WHERE id = $1
+SELECT id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link FROM tenants WHERE id = $1
 `
 
 func (q *Queries) GetTenant(ctx context.Context, id string) (Tenant, error) {
@@ -69,12 +71,14 @@ func (q *Queries) GetTenant(ctx context.Context, id string) (Tenant, error) {
 		&i.BurninPosition,
 		&i.BurninOpacity,
 		&i.BurninScale,
+		&i.CompatStrictDone,
+		&i.CompatStableHlsLink,
 	)
 	return i, err
 }
 
 const getTenantForUpdate = `-- name: GetTenantForUpdate :one
-SELECT id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale FROM tenants WHERE id = $1 FOR UPDATE
+SELECT id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link FROM tenants WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetTenantForUpdate(ctx context.Context, id string) (Tenant, error) {
@@ -93,12 +97,14 @@ func (q *Queries) GetTenantForUpdate(ctx context.Context, id string) (Tenant, er
 		&i.BurninPosition,
 		&i.BurninOpacity,
 		&i.BurninScale,
+		&i.CompatStrictDone,
+		&i.CompatStableHlsLink,
 	)
 	return i, err
 }
 
 const listTenants = `-- name: ListTenants :many
-SELECT id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale FROM tenants ORDER BY created_at
+SELECT id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link FROM tenants ORDER BY created_at
 `
 
 func (q *Queries) ListTenants(ctx context.Context) ([]Tenant, error) {
@@ -123,6 +129,8 @@ func (q *Queries) ListTenants(ctx context.Context) ([]Tenant, error) {
 			&i.BurninPosition,
 			&i.BurninOpacity,
 			&i.BurninScale,
+			&i.CompatStrictDone,
+			&i.CompatStableHlsLink,
 		); err != nil {
 			return nil, err
 		}
@@ -138,7 +146,7 @@ const setTenantBurnin = `-- name: SetTenantBurnin :one
 UPDATE tenants
 SET burnin_logo_key = $1, burnin_position = $2,
     burnin_opacity = $3, burnin_scale = $4, updated_at = now()
-WHERE id = $5 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale
+WHERE id = $5 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link
 `
 
 type SetTenantBurninParams struct {
@@ -171,6 +179,8 @@ func (q *Queries) SetTenantBurnin(ctx context.Context, arg SetTenantBurninParams
 		&i.BurninPosition,
 		&i.BurninOpacity,
 		&i.BurninScale,
+		&i.CompatStrictDone,
+		&i.CompatStableHlsLink,
 	)
 	return i, err
 }
@@ -190,7 +200,7 @@ func (q *Queries) TenantStorageUsed(ctx context.Context, tenantID string) (int64
 }
 
 const updateTenantDomains = `-- name: UpdateTenantDomains :one
-UPDATE tenants SET allowed_domains = $1, updated_at = now() WHERE id = $2 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale
+UPDATE tenants SET allowed_domains = $1, updated_at = now() WHERE id = $2 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link
 `
 
 type UpdateTenantDomainsParams struct {
@@ -214,6 +224,8 @@ func (q *Queries) UpdateTenantDomains(ctx context.Context, arg UpdateTenantDomai
 		&i.BurninPosition,
 		&i.BurninOpacity,
 		&i.BurninScale,
+		&i.CompatStrictDone,
+		&i.CompatStableHlsLink,
 	)
 	return i, err
 }
@@ -222,7 +234,7 @@ const updateTenantLimits = `-- name: UpdateTenantLimits :one
 UPDATE tenants
 SET max_upload_bytes = $1, max_duration_seconds = $2,
     storage_quota_bytes = $3, updated_at = now()
-WHERE id = $4 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale
+WHERE id = $4 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link
 `
 
 type UpdateTenantLimitsParams struct {
@@ -253,6 +265,8 @@ func (q *Queries) UpdateTenantLimits(ctx context.Context, arg UpdateTenantLimits
 		&i.BurninPosition,
 		&i.BurninOpacity,
 		&i.BurninScale,
+		&i.CompatStrictDone,
+		&i.CompatStableHlsLink,
 	)
 	return i, err
 }

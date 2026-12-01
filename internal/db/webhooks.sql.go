@@ -54,7 +54,7 @@ func (q *Queries) CreateWebhookDelivery(ctx context.Context, arg CreateWebhookDe
 const createWebhookEndpoint = `-- name: CreateWebhookEndpoint :one
 INSERT INTO webhook_endpoints (tenant_id, url, secret_enc, events)
 VALUES ($1, $2, $3, $4)
-RETURNING id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at
+RETURNING id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc
 `
 
 type CreateWebhookEndpointParams struct {
@@ -81,6 +81,10 @@ func (q *Queries) CreateWebhookEndpoint(ctx context.Context, arg CreateWebhookEn
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Format,
+		&i.Name,
+		&i.BasicLogin,
+		&i.BasicPasswordEnc,
 	)
 	return i, err
 }
@@ -103,7 +107,7 @@ func (q *Queries) DeleteWebhookEndpoint(ctx context.Context, arg DeleteWebhookEn
 }
 
 const getTenantWebhookEndpoint = `-- name: GetTenantWebhookEndpoint :one
-SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at FROM webhook_endpoints WHERE id = $1 AND tenant_id = $2
+SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc FROM webhook_endpoints WHERE id = $1 AND tenant_id = $2
 `
 
 type GetTenantWebhookEndpointParams struct {
@@ -123,6 +127,10 @@ func (q *Queries) GetTenantWebhookEndpoint(ctx context.Context, arg GetTenantWeb
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Format,
+		&i.Name,
+		&i.BasicLogin,
+		&i.BasicPasswordEnc,
 	)
 	return i, err
 }
@@ -153,7 +161,7 @@ func (q *Queries) GetWebhookDelivery(ctx context.Context, id string) (WebhookDel
 }
 
 const getWebhookEndpoint = `-- name: GetWebhookEndpoint :one
-SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at FROM webhook_endpoints WHERE id = $1
+SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc FROM webhook_endpoints WHERE id = $1
 `
 
 func (q *Queries) GetWebhookEndpoint(ctx context.Context, id string) (WebhookEndpoint, error) {
@@ -168,12 +176,16 @@ func (q *Queries) GetWebhookEndpoint(ctx context.Context, id string) (WebhookEnd
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Format,
+		&i.Name,
+		&i.BasicLogin,
+		&i.BasicPasswordEnc,
 	)
 	return i, err
 }
 
 const listEndpointsForEvent = `-- name: ListEndpointsForEvent :many
-SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at FROM webhook_endpoints
+SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc FROM webhook_endpoints
 WHERE tenant_id = $1 AND enabled AND $2::text = ANY (events)
 `
 
@@ -200,6 +212,10 @@ func (q *Queries) ListEndpointsForEvent(ctx context.Context, arg ListEndpointsFo
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Format,
+			&i.Name,
+			&i.BasicLogin,
+			&i.BasicPasswordEnc,
 		); err != nil {
 			return nil, err
 		}
@@ -259,7 +275,7 @@ func (q *Queries) ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeli
 }
 
 const listWebhookEndpoints = `-- name: ListWebhookEndpoints :many
-SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at FROM webhook_endpoints WHERE tenant_id = $1 ORDER BY created_at
+SELECT id, tenant_id, url, secret_enc, events, enabled, created_at, updated_at, format, name, basic_login, basic_password_enc FROM webhook_endpoints WHERE tenant_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListWebhookEndpoints(ctx context.Context, tenantID string) ([]WebhookEndpoint, error) {
@@ -280,6 +296,10 @@ func (q *Queries) ListWebhookEndpoints(ctx context.Context, tenantID string) ([]
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Format,
+			&i.Name,
+			&i.BasicLogin,
+			&i.BasicPasswordEnc,
 		); err != nil {
 			return nil, err
 		}
