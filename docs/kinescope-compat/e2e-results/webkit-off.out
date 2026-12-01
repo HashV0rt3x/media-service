@@ -1,0 +1,10 @@
+ok   webkit switch=off privacy=anywhere direct (want False, got False)
+ok   webkit switch=off privacy=anywhere allowed iframe (want False, got False)
+ok   webkit switch=off privacy=anywhere evil iframe (want False, got False)
+ok   webkit switch=off privacy=domains direct (want False, got False)
+ok   webkit switch=off privacy=domains allowed iframe (want False, got False)
+ok   webkit switch=off privacy=domains evil iframe (want False, got False)
+ok   webkit switch=off privacy=nowhere direct (want False, got False)
+ok   webkit switch=off privacy=nowhere allowed iframe (want False, got False)
+ok   webkit switch=off privacy=nowhere evil iframe (want False, got False)
+{"browser": "webkit", "switch": false, "checks": 9, "failed": 0}

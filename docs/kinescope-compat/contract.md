@@ -360,11 +360,9 @@ Public poster URLs on the player host: `/<id>/poster.{jpg,webp}`, `/<id>/poster/
 | PUT | `/v1/privacy-domains/:domain_id` | `domain`, `archived` (bool → `archived_at`) | `{"data": PrivacyDomain}` (unknown — verify) |
 | DELETE | `/v1/privacy-domains/:domain_id` | | 200 `{"data":{"success":true}}` (unknown — verify) |
 
-**How we enforce it (our security stays on):** the effective `frame-ancestors` list is the video's
-(or else its project's) `custom` domains **intersected with** the tenant's allowed domains;
-`anywhere` means "the tenant's allowed domains", not the whole internet; `nowhere` blocks all
-embedding (`frame-ancestors 'none'`), direct play links still work for signed sessions. This is a
-documented deviation. The workspace privacy-domain list maps to the tenant's allowed domains.
+**How we enforce it** — see §12.4 (decisions D7/D8). The workspace privacy-domain list maps to
+the tenant's allowed domains (used for pages opened with our signed token); a video's or
+project's own `privacy_type` / `privacy_domains` decide token-less playback.
 
 DRM (`/v1/drm/*`) → 501501.
 
@@ -499,12 +497,39 @@ Booleans accept `true|false|1|0`; a bare `?name` means true.
 - The `postMessage` protocol between script and iframe is **not documented** [IA..AC]; ours is our
   own design (versioned, origin-checked). Consequence: a page must load **our** script — Kinescope's
   script will not drive our iframe and vice versa.
+- Fragments (`seek`/`duration`): playback starts at `seek`, stops after `duration`, seeking is
+  kept inside the fragment; the timeline of the controls still shows the whole video (Kinescope
+  cuts the HLS playlist so it starts at 0:00) — documented difference.
 - Web component `<kinescope-iframe-player>` [WC] is marked experimental by Kinescope → out of
   scope for Phase 14.
 - npm packages [LB] (`@kinescope/react-kinescope-player`, `vue-…`, `angular-…`,
   `player-iframe-api-loader`, `react-native-kinescope-video`): they load Kinescope's script from
   Kinescope's host; whether their script URL is configurable is **unknown — verify**. Not part of
   our compatibility promise in Phase 14.
+
+### 12.4 Who may watch (decisions D7, D8)
+
+Kinescope's `embed_link` and `play_link` carry no token. We serve them token-less only for
+tenants whose platform administrator turned on **`compat_tokenless_embed`** (default off,
+audited). The rules for `/embed/<id>` and `/<id>`:
+
+| switch | video privacy (video, else project) | direct (address bar, link) | iframe on a listed domain | iframe elsewhere |
+|--------|------------------------------------|----------------------------|---------------------------|------------------|
+| off | any | 403 | 403 | 403 |
+| on | `anywhere` | plays | plays | plays |
+| on | `custom` + domains | 403 | plays | 403 |
+| on | `nowhere` / `custom` without domains | 403 | 403 | 403 |
+
+A page opened with our signed `?token=` follows the native rules in every case (tenant allowed
+domains, viewer watermark). "Iframe on a listed domain" means: `Sec-Fetch-Dest` is `iframe` (or
+absent), the `Referer` host matches a privacy domain (`a.uz`, `a.uz:8443`, `*.a.uz`), and the
+browser enforces `frame-ancestors` with the same list. Consequence: customer pages must send a
+Referer (no `Referrer-Policy: no-referrer`). Media URLs inside the page are always signed and
+short-lived. Without a token there is no viewer identity: the moving watermark shows the
+tenant's name (or the documented `watermark` parameter) and the tenant's burned-in logo stays —
+**a token-less view cannot be traced to a viewer**. No QoE beacons are sent for token-less
+views. Posters (`/<id>/poster…`) redirect to the signed active poster only for token-less tenants;
+the stable `hls_link` (§7.2) is independent of this switch.
 
 ## 13. Webhooks [IN, WT]
 
@@ -555,7 +580,7 @@ auto subtitles, `/v1/access-tokens*` (tokens are issued with `mediactl`/admin), 
 | 4 | `hls_link` | long-lived | short-lived signed (default) or stable redirect URL (`compat_stable_hls_link`), §7.2 |
 | 5 | Fast publish | `done` when processed | `done` when first quality plays (default) or strict (`compat_strict_done`), §7.1 |
 | 6 | Delete non-empty project/folder | not documented | 409, nothing deleted |
-| 7 | `privacy_type: anywhere` | any site | the tenant's allowed domains (§10) |
+| 7 | Token-less playback | always (embed/play links have no token) | only with the tenant switch `compat_tokenless_embed` (D7), rules of §12.4 (D8) |
 | 8 | Rate limits | published 10 req/s, no `Retry-After` | per-tenant limits, `Retry-After` on 429 |
 | 9 | Webhooks | unsigned, Basic auth | Basic auth **plus** our signature headers; payload unchanged |
 | 10 | IFrame API | Kinescope script and protocol | our own script and protocol, same public JS interface |
@@ -565,6 +590,11 @@ auto subtitles, `/v1/access-tokens*` (tokens are issued with `mediactl`/admin), 
 | 14 | Access tokens | `/v1/access-tokens` API | issued with `mediactl`/admin; API → 501 |
 | 15 | Replace | any video | only a `done` video; refused when it has uploaded audio languages; new version has muxed audio |
 | 16 | `X-Video-URL` status | `uploading` | `pending` until the download job starts |
+| 17 | Watermark without a token | viewer data is optional in Kinescope too | tenant name/logo only: a token-less view cannot be traced to a viewer |
+| 18 | Domain-restricted videos | — | never playable directly; customer pages must send a Referer |
+| 19 | Fragments | playlist cut, timeline from 0:00 | playback limited to the fragment, timeline shows the whole video |
+| 20 | Poster sizes / WebP | xs/sm/md/lg, JPEG and WebP | one JPEG size behind every name (302) |
+| 21 | IFrame API | Kinescope's script and protocol | our script (`/latest/iframe.player.js`) with the same public interface; `setPip` is refused, playlists are a single item |
 
 ## 16. Open items — verify with a real account (owner)
 

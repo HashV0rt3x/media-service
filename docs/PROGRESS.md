@@ -7,7 +7,7 @@
 
 - **Current phase:** 14 — Kinescope-compatible API (VOD core) + importer (branch
   `feat/kinescope-compat`, from `main`, which already holds Phase 13; the `feat/multilang` branch
-  no longer exists). Plan approved 2026-12-01; Parts 1–4 done; Part 5 waits for owner decisions D7–D8 (see "Phase 14" at the end).
+  no longer exists). Plan approved 2026-12-01; Parts 1–5 done; next Part 6 — importer (see "Phase 14" at the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -29,7 +29,7 @@
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
-| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–4 done; Part 5 waits for D7–D8) |
+| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–5 done; next Part 6) |
 
 ## Environment (Phase 0)
 
@@ -1448,13 +1448,46 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
   operations are still pending.
 - `go test -race -p 1 ./...` with Postgres: all packages ok; `make lint` 0 issues.
 
-### Waiting for the owner — Part 5 decisions (2026-12-02)
-Kinescope's `embed_link` / `play_link` carry no token, so the compat player host must serve
-token-less pages. Our native embed requires a signed playback token. Not covered by D1–D6:
-- **D7** which tenants' videos the player host may serve token-less (recommended: an explicit
-  per-tenant switch, default off — a native tenant's videos never become token-less by accident);
-- **D8** whether a player page opened directly (not inside an iframe on an allowed domain) plays
-  (recommended: no — only framed by an allowed domain, checked by CSP frame-ancestors plus
-  `Sec-Fetch-Dest`/`Referer`; direct share links are a documented difference).
-Parts 6–7 do not depend on this.
+### Decisions (owner, 2026-12-02)
+- Replacement limits (muxed audio, refused with uploaded audio languages, only `done` videos):
+  accepted, documented as differences.
+- **D7** per-tenant `compat_tokenless_embed`, default off, platform admin only, audited. MyRobo
+  (the first compat customer) will have it on during the pilot. Token-less views have no viewer
+  watermark: tenant name/logo instead — a documented security difference.
+- **D8** Kinescope semantics: with the switch on, `anywhere` plays directly and in any page; a
+  domain list plays only inside an iframe on those domains (frame-ancestors + Sec-Fetch-Dest /
+  Referer), never directly; switch off: nothing plays without a signed token. All combinations
+  tested.
+
+### Evidence — Part 5: player host (2026-12-02)
+- Migration `00011` (`tenants.compat_tokenless_embed`, default false, reversible); the switch is
+  on the tenant page (platform admins only — the route is in the role matrix as "tenants"),
+  `mediactl tenant set-compat --tokenless-embed` (flags not given keep their value), audited.
+- `kinescopecompat.NewPlayer` on `COMPAT_PLAYER_HOST` (and `COMPAT_PLAYER_SCRIPT_HOST`):
+  `/embed/<id>` and `/<id>` (any id form incl. imported aliases) with the D7/D8 gate
+  (contract §12.4), the documented query parameters (autoplay, muted, loop, playsinline, preload,
+  background, controls, title, t, seek/duration fragment, quality, texttrack, audiotrack,
+  no_poster, watermark, transparent, enableIframeApi, …), signed short-lived media, the tenant
+  watermark without a token; `/<id>/master.m3u8` (stable `hls_link`, D6: 302 + `no-store`,
+  Origin/Referer check, per-IP and per-video limits, logged); poster names → 302 to the signed
+  active poster; `/latest/iframe.player.js`.
+- Front end, all ours: `web/embed/compat.html` + `compat-player.js` (parameters, versioned
+  origin-checked postMessage channel, events) and `iframe-api.js` (`onKinescopeIframeAPIReady`,
+  factory `create`/`Events.Created`/on/once/off, all documented player methods and events,
+  auto-connect). `player.js` gained only a fullscreen hook. No Kinescope code, assets or UI text.
+- Demo page `examples/kinescope-client/iframe-demo.html` (uses only the documented IFrame API).
+- Tests: `TestTokenlessMatrix` (switch on/off × anywhere/domains/nowhere × 7 request kinds × both
+  page paths, CSP frame-ancestors, watermark, signed token in every combination, token of another
+  video); `TestPlayerPageDetails` (parameters → player config, alias id, escaping, poster,
+  409/404, script, assets); `TestStableLinkAndPosters` (settings off/on, Origin/Referer, nowhere,
+  all poster names); all 47 contract operations now covered (`pendingOps` is empty).
+- **Browsers** (`e2e/compat_player_e2e.py` in `localhost/media-e2e`, Chrome, Firefox, WebKit;
+  branch API on a copy of the dev database, media from the dev nginx): the 9-case matrix with the
+  switch on and off in all three browsers, plus 14 IFrame API checks with the switch on
+  (create, Playing/Pause/Seeked/PlaybackRateChange/Destroy events, getCurrentTime/getDuration,
+  volume, rate, quality list, playlist item, PiP refused, destroy removes the iframe, factory
+  Created, fragment `seek=2&duration=2` → 2.0 s … 4.1 s then paused, auto-connect):
+  **96/96 checks passed** (23 × 3 with the switch on, 9 × 3 off). Output in
+  `docs/kinescope-compat/e2e-results/`, 36 screenshots in `docs/kinescope-compat/screenshots/`.
+- `go test -race -p 1 ./...` with Postgres and `make lint`: see the end of Part 7.
 
