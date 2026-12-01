@@ -30,6 +30,8 @@ type fixture struct {
 	userA, userB    db.Admin // tenant_viewer targets for user management
 	folderA         db.Folder
 	folderB         db.Folder
+	subA, subB      string // subtitle track IDs
+	audioA, audioB  string // audio track IDs
 	platform        db.Admin
 	adminA, editorA db.Admin
 	viewerA, adminB db.Admin
@@ -91,6 +93,8 @@ func newFixture(t *testing.T) *fixture {
 			t.Fatal(err)
 		}
 	}
+	f.subA, f.subB = f.newSubtitle(f.videoA), f.newSubtitle(f.videoB)
+	f.audioA, f.audioB = f.newAudio(f.videoA), f.newAudio(f.videoB)
 	f.platform = e.createAdmin("platform@example.uz")
 	f.adminA = e.createUser("admin-a@example.uz", admin.RoleTenantAdmin, &f.tA.ID)
 	f.editorA = e.createUser("editor-a@example.uz", admin.RoleTenantEditor, &f.tA.ID)
@@ -108,6 +112,29 @@ func newFixture(t *testing.T) *fixture {
 		f.browsers[name] = b
 	}
 	return f
+}
+
+var trackSeq int
+
+// newSubtitle/newAudio create a track of v directly in the database (unique labels).
+func (f *fixture) newSubtitle(v db.Video) string {
+	trackSeq++
+	var id string
+	if err := f.e.pool.QueryRow(context.Background(), `INSERT INTO subtitle_tracks (tenant_id, video_id, language, label, source, vtt, cue_count)
+		VALUES ($1, $2, 'ru', $3, 'upload', 'WEBVTT', 1) RETURNING id`, v.TenantID, v.ID, "sub-"+itoa(trackSeq)).Scan(&id); err != nil {
+		f.e.t.Fatal(err)
+	}
+	return id
+}
+
+func (f *fixture) newAudio(v db.Video) string {
+	trackSeq++
+	var id string
+	if err := f.e.pool.QueryRow(context.Background(), `INSERT INTO audio_tracks (tenant_id, video_id, language, label, source, status)
+		VALUES ($1, $2, 'ru', $3, 'upload', 'pending') RETURNING id`, v.TenantID, v.ID, "audio-"+itoa(trackSeq)).Scan(&id); err != nil {
+		f.e.t.Fatal(err)
+	}
+	return id
 }
 
 // routePerm is the permission every admin route requires. A route missing here fails the test,
@@ -132,6 +159,10 @@ var routePerm = map[string]string{
 	"POST /admin/folders":        "edit", "POST /admin/folders/{id}/rename": "edit", "POST /admin/folders/{id}/move": "edit",
 	"GET /admin/folders/{id}/delete": "edit", "POST /admin/folders/{id}/delete": "edit",
 	"POST /admin/videos/{id}/test-link": "links",
+	"POST /admin/videos/{id}/subtitles": "edit", "POST /admin/videos/{id}/subtitles/{sid}/update": "edit",
+	"POST /admin/videos/{id}/subtitles/{sid}/replace": "edit", "POST /admin/videos/{id}/subtitles/{sid}/delete": "edit",
+	"POST /admin/videos/{id}/audio": "edit", "POST /admin/videos/{id}/audio/{aid}/update": "edit",
+	"POST /admin/videos/{id}/audio/{aid}/delete": "edit",
 }
 
 var rolePermsWant = map[string]map[string]bool{
@@ -166,7 +197,15 @@ func (f *fixture) objectPath(pattern string) (string, bool) {
 	default:
 		f.e.t.Fatalf("no fixture for %s", pattern)
 	}
-	return strings.Replace(pattern, "{id}", id, 1), true
+	p := strings.Replace(pattern, "{id}", id, 1)
+	// a fresh track of tenant A's video for every request (delete routes remove it)
+	if i := strings.Index(p, "{sid}"); i >= 0 {
+		p = p[:i] + f.newSubtitle(f.videoA) + p[i+len("{sid}"):]
+	}
+	if i := strings.Index(p, "{aid}"); i >= 0 {
+		p = p[:i] + f.newAudio(f.videoA) + p[i+len("{aid}"):]
+	}
+	return p, true
 }
 
 // TestRoleMatrix: every route × every role, including a cross-tenant tenant_admin.
@@ -190,6 +229,9 @@ func TestRoleMatrix(t *testing.T) {
 		path, hasObj := f.objectPath(rt[1])
 		for _, role := range []string{"viewer-a", "editor-a", "admin-a", "admin-b", "platform"} {
 			b := f.browsers[role]
+			if strings.Contains(rt[1], "{sid}") || strings.Contains(rt[1], "{aid}") {
+				path, _ = f.objectPath(rt[1]) // a new track per role: a successful delete removes it
+			}
 			var r *http.Response
 			if rt[0] == http.MethodGet {
 				r, _ = b.get(path)
@@ -216,7 +258,7 @@ func TestRoleMatrix(t *testing.T) {
 			}
 		}
 	}
-	if seen < 42 { // every non-public route except logout (42 with test-link)
+	if seen < 49 { // every non-public route except logout (49 with test-link and tracks)
 		t.Fatalf("only %d routes checked", seen)
 	}
 }
@@ -266,6 +308,19 @@ func TestIDORCrossTenant(t *testing.T) {
 		"POST /admin/folders/" + f.folderB.ID + "/rename": "edit", "POST /admin/folders/" + f.folderB.ID + "/move": "edit",
 		"GET /admin/folders/" + f.folderB.ID + "/delete": "edit", "POST /admin/folders/" + f.folderB.ID + "/delete": "edit",
 		"POST /admin/videos/" + f.videoB.ID + "/test-link": "links",
+		// another tenant's video, and the own video with another tenant's track
+		"POST /admin/videos/" + f.videoB.ID + "/subtitles":                        "edit",
+		"POST /admin/videos/" + f.videoB.ID + "/subtitles/" + f.subB + "/update":  "edit",
+		"POST /admin/videos/" + f.videoB.ID + "/subtitles/" + f.subB + "/replace": "edit",
+		"POST /admin/videos/" + f.videoB.ID + "/subtitles/" + f.subB + "/delete":  "edit",
+		"POST /admin/videos/" + f.videoA.ID + "/subtitles/" + f.subB + "/update":  "edit",
+		"POST /admin/videos/" + f.videoA.ID + "/subtitles/" + f.subB + "/delete":  "edit",
+		"POST /admin/videos/" + f.videoB.ID + "/audio":                            "edit",
+		"POST /admin/videos/" + f.videoB.ID + "/audio/" + f.audioB + "/update":    "edit",
+		"POST /admin/videos/" + f.videoB.ID + "/audio/" + f.audioB + "/delete":    "edit",
+		"POST /admin/videos/" + f.videoA.ID + "/audio/" + f.audioB + "/update":    "edit",
+		"POST /admin/videos/" + f.videoA.ID + "/audio/" + f.audioB + "/delete":    "edit",
+		"GET /admin/videos/" + f.videoB.ID + "?tab=tracks":                        "view",
 	}
 	for _, role := range []string{"viewer-a", "editor-a", "admin-a"} {
 		b := f.browsers[role]
@@ -275,7 +330,7 @@ func TestIDORCrossTenant(t *testing.T) {
 			if method == http.MethodGet {
 				r, _ = b.get(path)
 			} else {
-				r, _ = b.post(path, url.Values{"role": {"tenant_admin"}, "name": {"hijack"}, "domains": {"evil.example"},
+				r, _ = b.post(path, url.Values{"role": {"tenant_admin"}, "name": {"hijack"}, "label": {"hijack"}, "language": {"en"}, "domains": {"evil.example"},
 					"max_upload_gb": {"1"}, "max_duration_min": {"1"}, "quota_gb": {"1"}})
 			}
 			want := http.StatusNotFound
@@ -299,6 +354,12 @@ func TestIDORCrossTenant(t *testing.T) {
 	}
 	if u, _ := f.e.q.GetAdmin(ctx, f.platform.ID); u.DisabledAt != nil {
 		t.Error("platform admin was disabled by a tenant user")
+	}
+	if st, err := f.e.q.GetSubtitleTrack(ctx, f.subB); err != nil || st.Label == "hijack" {
+		t.Errorf("B's subtitle track changed or deleted: %+v %v", st, err)
+	}
+	if at, err := f.e.q.GetAudioTrack(ctx, f.audioB); err != nil || at.Label == "hijack" {
+		t.Errorf("B's audio track changed or deleted: %+v %v", at, err)
 	}
 	if ds, _ := f.e.q.AdminListDeliveries(ctx, db.AdminListDeliveriesParams{EndpointID: f.hookB.ID, Lim: 10}); len(ds) != 1 {
 		t.Errorf("B's delivery was resent: %d deliveries", len(ds))

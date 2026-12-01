@@ -28,6 +28,7 @@ import (
 	"media-service/internal/dbtest"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
+	"media-service/internal/tracks"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 )
@@ -56,6 +57,7 @@ type env struct {
 	videos *video.Service
 	store  *storage.LocalFS
 	routes chi.Routes
+	jobs   *jobRecorder
 }
 
 type jobRecorder struct {
@@ -95,7 +97,7 @@ func newEnv(t *testing.T, mutate func(*admin.Config)) *env {
 	s, err := admin.New(admin.Deps{
 		Config: cfg, Pool: pool, Videos: vs, Store: store, Sealer: sealer,
 		Signer: auth.NewSigner(strings.Repeat("t", 32)), Links: auth.NewSecureLinker(strings.Repeat("s", 32)),
-		Queue: jobs, WebhookMaxAttempts: 5, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: ck.now,
+		Queue: jobs, Tracks: tracks.New(pool, store, nil, nil), WebhookMaxAttempts: 5, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: ck.now,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +114,7 @@ func newEnv(t *testing.T, mutate func(*admin.Config)) *env {
 		})
 	})
 	root.Mount("/admin", h)
-	e := &env{t: t, srv: httptest.NewServer(root), pool: pool, q: db.New(pool), clock: ck, sealer: sealer, videos: vs, store: store, routes: h.(chi.Routes)}
+	e := &env{t: t, srv: httptest.NewServer(root), pool: pool, q: db.New(pool), clock: ck, sealer: sealer, videos: vs, store: store, routes: h.(chi.Routes), jobs: jobs}
 	t.Cleanup(e.srv.Close)
 	return e
 }

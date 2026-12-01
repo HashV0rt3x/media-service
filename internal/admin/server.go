@@ -170,6 +170,16 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/folders/{id}/delete", s.deleteFolder)
 			})
 			r.With(s.require(permTestLinks)).Post("/videos/{id}/test-link", s.createTestLink)
+			// Audio languages and subtitles: the same permission as other video changes.
+			r.With(s.require(permEditContent)).Group(func(r chi.Router) {
+				r.Post("/videos/{id}/subtitles", s.addSubtitle)
+				r.Post("/videos/{id}/subtitles/{sid}/update", s.updateSubtitle)
+				r.Post("/videos/{id}/subtitles/{sid}/replace", s.replaceSubtitle)
+				r.Post("/videos/{id}/subtitles/{sid}/delete", s.deleteSubtitle)
+				r.Post("/videos/{id}/audio", s.createAudio)
+				r.Post("/videos/{id}/audio/{aid}/update", s.updateAudio)
+				r.Post("/videos/{id}/audio/{aid}/delete", s.deleteAudio)
+			})
 			r.With(s.require(permManageKeys)).Group(func(r chi.Router) {
 				r.Get("/apikeys", s.apiKeysPage)
 				r.Post("/apikeys", s.createAPIKey)

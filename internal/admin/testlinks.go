@@ -130,7 +130,7 @@ func (s *Server) createTestLink(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusCreated, link)
 		return
 	}
-	s.renderVideo(w, r, vid, &link)
+	s.renderVideo(w, r, vid, videoOpts{Link: &link})
 }
 
 // publicBase is the external base URL of the deployment (PUBLIC_BASE_URL), the same one the
