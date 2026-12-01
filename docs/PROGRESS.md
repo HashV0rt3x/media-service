@@ -7,7 +7,7 @@
 
 - **Current phase:** 14 — Kinescope-compatible API (VOD core) + importer (branch
   `feat/kinescope-compat`, from `main`, which already holds Phase 13; the `feat/multilang` branch
-  no longer exists). Plan approved 2026-12-01; Parts 1–6 done; next Part 7 — sample client, ADR (see "Phase 14" at the end).
+  no longer exists). Plan approved 2026-12-01; **done** (all "Done when" criteria verified — table at the end of Phase 14). Not merged to `main`. Next: owner item 21 (Kinescope test account).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -29,7 +29,7 @@
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
-| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Parts 1–6 done; next Part 7) |
+| 14 | Kinescope-compatible API (VOD core) + importer | done (2026-12-02) |
 
 ## Environment (Phase 0)
 
@@ -1489,7 +1489,7 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
   Created, fragment `seek=2&duration=2` → 2.0 s … 4.1 s then paused, auto-connect):
   **96/96 checks passed** (23 × 3 with the switch on, 9 × 3 off). Output in
   `docs/kinescope-compat/e2e-results/`, 36 screenshots in `docs/kinescope-compat/screenshots/`.
-- `go test -race -p 1 ./...` with Postgres and `make lint`: see the end of Part 7.
+- `go test -race -p 1 ./...` with Postgres and `make lint`: see Part 7.
 
 ### Evidence — Part 6: importer (2026-12-02)
 - `mediactl import kinescope --tenant ID [--apply] [--project ID,…] [--rps 5] [--report f.json]
@@ -1526,4 +1526,44 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
   elsewhere, same id in this tenant not from the import), `TestClient` (401 not retried, rate
   limit 3 requests at 2/s ≥ 0.9 s).
 - A run against a real Kinescope account is owner item 21.
+
+### Evidence — Part 7: sample client, docs, final checks (2026-12-02)
+- `examples/kinescope-client/`: `curl/walkthrough.sh` (bash + curl + jq) and `goclient` (standard
+  library only — `TestSampleClientImportsNothingOfOurs` fails if it ever imports this
+  repository), both written from the Kinescope docs: projects, folders, single-request upload,
+  `/v2/init` + tus in two chunks with HEAD offsets, wait for `done`, PATCH, filtered list, move,
+  subtitle add/rename/list, frame poster → active, webhook create/delete (password never echoed),
+  clean-up. Configured only by `KINESCOPE_API`, `KINESCOPE_UPLOADER`, `KINESCOPE_TOKEN`.
+- Runs: `TestSampleGoClient` (our API + uploader hosts, real River workers and ffmpeg); and both
+  clients against live branch binaries (api + worker, hosts `127.0.0.2/3/4:18080`, a token from
+  `mediactl compat-token create`, a copy of the dev database): **curl 12/12 steps OK, Go 12/12
+  OK** (`docs/kinescope-compat/e2e-results/sample-clients.out`).
+- Docs: `docs/adr/0013-kinescope-compatible-api.md` (decisions D1–D8, security trade-offs),
+  `docs/kinescope-compat/README.md` (operator setup, customer switch-over table, importer),
+  contract differences §15 (21 rows). `COMPAT_*` settings in `docker-compose.yml`,
+  `deploy/stack.yml` and `.env.example` (empty = off).
+- Role/tenant/IDOR: admin role matrix and IDOR tests cover the new admin routes (Part 2 and the
+  D7 switch: platform admins only); every compat API route with another tenant's ids → 404
+  (Part 3); uploader: replace and upload into another tenant's video/project refused (Part 4);
+  token scopes per method (Part 3).
+- **Final up → down → up on a fresh copy of the dev database** (v8, 483 videos, 115 ready):
+  up to 12 (00009–00012), down to 8 (4 steps), up to 12 again. Playback fingerprints of all
+  live videos (native API, playback token, embed page — with the asset version string scrubbed,
+  since `player.js` gained the fullscreen hook — and signed master + variant playlists through the
+  dev nginx) **identical at all four stages, 115/115 playing**; row counts of the 19 existing
+  tables unchanged; schema after down identical to before. The copies were dropped; the real dev
+  database is still at version 8 (the running dev stack was not rebuilt).
+- `go test -race -p 1 ./...` with Postgres: all 21 packages ok; `make lint` 0 issues;
+  govulncheck: no vulnerabilities.
+
+### Phase 14 — Done when (verified 2026-12-02)
+| Criterion | Evidence |
+|---|---|
+| contract.md with source URLs | `docs/kinescope-compat/contract.md` (18 doc pages, a source per section; open points §16) |
+| Contract tests pass for every in-scope endpoint | 47/47 operations validated against `kinescope-compat.yaml`; `TestContractCoverage` has no pending operations |
+| Sample client (curl + Go) works against our compat hosts by changing only base URLs and token | `TestSampleGoClient`; live run curl 12/12 + Go 12/12 |
+| Embed and IFrame API demo work in Chrome, Firefox, WebKit | `e2e/compat_player_e2e.py`: 96/96 checks (D7/D8 matrix with the switch on and off, 14 IFrame API checks, fragment, auto-connect) |
+| Importer tested against a mock Kinescope server (real account later) | `internal/kinescopeimport` tests (dry run, apply/resume/idempotence, 4 collision cases, client); real account = owner item 21 |
+| Role/tenant/IDOR tests extended to compat routes | admin role matrix + IDOR (compat tokens, switches), `TestTenantIsolation` (29 routes), uploader cross-tenant cases, scopes |
+| ADR written | `docs/adr/0013-kinescope-compatible-api.md` |
 
