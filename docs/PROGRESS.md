@@ -6,7 +6,7 @@
 ## Status
 
 - **Current phase:** 15 — Customer documentation page (branch `feat/docs-site`, from
-  `feat/kinescope-compat`). Plan approved 2026-12-02; in progress (see "Phase 15" at the end).
+  `feat/kinescope-compat`). Plan approved 2026-12-02; done 2026-12-02 (see "Phase 15" at the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -29,7 +29,7 @@
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
 | 14 | Kinescope-compatible API (VOD core) + importer | done (2026-12-02) |
-| 15 | Customer documentation page | in progress |
+| 15 | Customer documentation page | done (2026-12-02) |
 
 ## Environment (Phase 0)
 
@@ -123,6 +123,11 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
 21. **Kinescope test account (Phase 14)** — a Kinescope account or a customer's read-only API
     token, to settle the open points in `docs/kinescope-compat/contract.md` §16 and to run
     `mediactl import kinescope` against real data (until then: mock server only).
+22. **Documentation page text (Phase 15)** — the Uzbek and English guides in
+    `docs-site/guides/` were not written by a native speaker; please have one read the Uzbek
+    text before customers see it. Parameter/field/response descriptions come from the English
+    specs and are shown in English in both languages (translating them needs Uzbek fields in
+    the specs — say if you want that). The docs-e2e CI job has never run on GitHub (item 2).
 
 ## Decisions log
 
@@ -1590,3 +1595,44 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
    them with test values and checks each status. Screenshots (desktop/mobile × light/dark) in
    `docs/admin-screenshots/docs-html/`. ADR 0014.
 
+### What was built
+- `docs/api/openapi.yaml` (22 native operations) + `TestNativeContract` (every response of every
+  operation validated with the Phase 14 harness, coverage check).
+- `internal/docsmd` — escape-by-default Markdown subset (malicious-input tests).
+- `internal/docsgen` + `tools/gendocs` (`make docs-html`, `make docs-check`) — builds
+  `docs-site/integration.html` from both specs, `docs-site/examples.yaml` (69 operation examples
+  + 8 snippets, every one runnable) and the guides in `docs-site/guides/{uz,en}/` (quick start,
+  authentication, uploads, playback incl. IFrame API and token-less trade-offs, audio and
+  subtitles, webhooks with HMAC in curl/openssl, Go, Python, Node, PHP, Basic auth and retries,
+  migration from Kinescope with the differences table and the importer dry run, errors, limits,
+  pagination, sorting, status diagram, FAQ, changelog). Safety gate before writing.
+- `docs-site` — the embedded page at `/docs` on the main and the compatible API host, hash CSP.
+- `tools/docsrun` + `make docs-e2e` — runs every example against a stack.
+- CI: `gendocs -check` (test job), gitleaks also on `docs-site/`, `docs-e2e` job (compose dev
+  stack; image push waits for it).
+- `e2e/docs_shots.py` — browser checks + screenshots. ADR 0014.
+
+### Found and fixed while verifying
+- The api image did not build: `deploy/Dockerfile` did not copy `docs-site/` (found by the
+  compose run of docs-e2e).
+- page.js stopped for every returning English reader (`filterNav` before the search box variable
+  was set) — found by the browser checks.
+- Mobile: the grid column `1fr` let long code lines widen the page; the first horizontal-scroll
+  check compared against `innerWidth`, which mobile emulation widens, so it passed — now it
+  compares against the device width and failed on the old CSS before the fix.
+- gitleaks full-history scan flagged the Phase 14 fake key `msk_0123456789ab_x` in a test →
+  reviewed allowlist entry (`.gitleaks.toml`).
+
+### Phase 15 — Done when (verified 2026-12-02)
+| Criterion | Evidence |
+|---|---|
+| Generator output equals the committed file (CI) | `go run ./tools/gendocs -check` in the test job; deterministic (`TestBuildDeterministicAndSafe`) |
+| CI starts the dev stack and runs every curl example; each returns the documented status | `docs-e2e` job / `make docs-e2e`; local run on the compose stack (separate project, nginx, compat hosts 127.0.0.2–4): 77/77 — `docs/admin-screenshots/docs-html/docs-e2e.out` |
+| Native API contract tests pass | `TestNativeContract`: 22/22 operations, coverage check |
+| Markdown converter malicious-input tests pass | `internal/docsmd` `TestMaliciousInput` (script, javascript:/data:/vbscript: links, raw HTML, attribute injection) |
+| gitleaks clean | gitleaks v8.30.1: `dir docs-site` no leaks; full history no leaks (after the allowlist above) |
+| Screenshots desktop/mobile, light/dark | 14 in `docs/admin-screenshots/docs-html/` (+ uz/en); `checks.json` 35/35 |
+| Decisions in an ADR | `docs/adr/0014-customer-documentation-page.md` (D3 of ADR 0013 widened to test and build tools) |
+
+Also: `go test -race -p 1 ./...` with Postgres all packages ok; `make lint` 0 issues; actionlint
+and the action-pin check pass. Not verified: the CI jobs on GitHub itself (owner item 2).
