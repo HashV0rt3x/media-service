@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
+	"media-service/internal/fetch"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
 	"media-service/internal/tracks"
@@ -25,6 +26,10 @@ type Deps struct {
 	IncompleteTTL time.Duration
 	Log           *slog.Logger
 	Observer      Observer
+	// Compatibility uploader (Phase 14): downloads from URLs and replacement encodes.
+	Fetch    *fetch.Fetcher
+	Jobs     ReplaceEnqueuer
+	MaxBytes int64
 }
 
 // Register adds the transcode, audio track, poster, purge and maintenance workers.
@@ -37,7 +42,11 @@ func Register(workers *river.Workers, d Deps) {
 		Pool: d.Pool, Videos: d.Videos, Tracks: d.Tracks, Store: d.Store, Tools: d.Tools, WorkDir: d.WorkDir,
 		Timeouts: d.Timeouts, Log: d.Log,
 	})
-	river.AddWorker(workers, &PosterWorker{Pool: d.Pool, Store: d.Store, Tools: d.Tools, WorkDir: d.WorkDir, Log: d.Log})
+	river.AddWorker(workers, &ImportWorker{Pool: d.Pool, Videos: d.Videos, Tracks: d.Tracks, Store: d.Store, Fetch: d.Fetch,
+		Jobs: d.Jobs, MaxBytes: d.MaxBytes, Log: d.Log})
+	river.AddWorker(workers, &ReplaceWorker{Pool: d.Pool, Tracks: d.Tracks, Store: d.Store, Tools: d.Tools, WorkDir: d.WorkDir,
+		Timeouts: d.Timeouts, Log: d.Log})
+	river.AddWorker(workers, &PosterWorker{Pool: d.Pool, Store: d.Store, Tools: d.Tools, Images: d.Fetch, WorkDir: d.WorkDir, Log: d.Log})
 	river.AddWorker(workers, &PurgeWorker{Store: d.Store, Tracks: d.Tracks, Log: d.Log})
 	river.AddWorker(workers, &MaintenanceWorker{Videos: d.Videos, Tracks: d.Tracks, Store: d.Store, IncompleteTTL: d.IncompleteTTL, Log: d.Log})
 }

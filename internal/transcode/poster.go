@@ -19,12 +19,16 @@ import (
 	"github.com/riverqueue/river"
 
 	"media-service/internal/db"
+	"media-service/internal/fetch"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
 )
 
-// PosterSourceFrame: a frame of the video at from_time (compat "create poster by time").
-const PosterSourceFrame = "frame"
+// Poster sources (posters.source).
+const (
+	PosterSourceFrame = "frame" // a frame of the video at from_time (compat "create poster by time")
+	PosterSourceURL   = "url"   // an image downloaded from source_url (compat /v2/poster)
+)
 
 // PermanentError marks a failure that retrying cannot fix (bad input).
 type PermanentError struct{ Msg string }
@@ -37,6 +41,7 @@ type PosterWorker struct {
 	Pool    *pgxpool.Pool
 	Store   storage.Storage
 	Tools   *Tools
+	Images  *fetch.Fetcher // URL posters
 	WorkDir string
 	Log     *slog.Logger
 }
@@ -61,6 +66,12 @@ func (w *PosterWorker) Work(ctx context.Context, job *river.Job[queue.PosterArgs
 	switch p.Source {
 	case PosterSourceFrame:
 		data, err = w.frame(ctx, q, p)
+	case PosterSourceURL:
+		if w.Images == nil || p.SourceUrl == nil {
+			err = &PermanentError{Msg: "image download is not configured"}
+		} else if data, err = w.Images.ImageJPEG(ctx, *p.SourceUrl); err != nil && fetch.Permanent(err) {
+			err = &PermanentError{Msg: "poster image: " + err.Error()}
+		}
 	default:
 		err = &PermanentError{Msg: "unknown poster source " + p.Source}
 	}
@@ -105,7 +116,7 @@ func (w *PosterWorker) frame(ctx context.Context, q *db.Queries, p db.Poster) ([
 	if best == nil {
 		return nil, errors.New("no ready rendition yet")
 	}
-	pl, err := w.Store.Open(ctx, storage.RenditionKey(v.ID, best.Name, "index.m3u8"))
+	pl, err := w.Store.Open(ctx, storage.VersionedRenditionKey(v.ID, v.Version, best.Name, "index.m3u8"))
 	if err != nil {
 		return nil, fmt.Errorf("open playlist: %w", err)
 	}
@@ -120,7 +131,7 @@ func (w *PosterWorker) frame(ctx context.Context, q *db.Queries, p db.Poster) ([
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 	src := filepath.Join(work, "frag.mp4")
-	if err := w.concat(ctx, src, storage.RenditionKey(v.ID, best.Name, "init.mp4"), storage.RenditionKey(v.ID, best.Name, seg)); err != nil {
+	if err := w.concat(ctx, src, storage.VersionedRenditionKey(v.ID, v.Version, best.Name, "init.mp4"), storage.VersionedRenditionKey(v.ID, v.Version, best.Name, seg)); err != nil {
 		return nil, err
 	}
 	out := filepath.Join(work, "poster.jpg")
