@@ -21,6 +21,8 @@ commands:
   compat-token create --tenant ID [--name N] [--scopes read,write,delete]   prints the token once
   compat-token list [--tenant ID] | revoke --id TOKENID   (Kinescope-compatible API tokens)
   tenant set-compat --id ID [--strict-done] [--stable-hls-link] [--tokenless-embed]
+  import kinescope --tenant ID [--apply] [--project ID,…] [--rps 5] [--report f.json]
+                                   copy a Kinescope workspace (KINESCOPE_API_TOKEN env); dry run by default
   admin create --email E [--name N]      create an admin (password from stdin)
   admin list | unlock --email E | reset-2fa --email E | set-password --email E
   demo-init                        idempotent demo setup (admin, tenant, API key, sample video)
@@ -53,6 +55,8 @@ func run(ctx context.Context, args []string) error {
 		return cmdAPIKey(ctx, args[1:])
 	case "compat-token":
 		return cmdCompatToken(ctx, args[1:])
+	case "import":
+		return cmdImport(ctx, args[1:])
 	case "admin":
 		return cmdAdmin(ctx, args[1:])
 	case "demo-init":
