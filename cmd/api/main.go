@@ -88,11 +88,12 @@ func run() error {
 		adminHandler = as.Handler()
 	}
 	compatHosts := map[string]http.Handler{}
-	if cfg.CompatAPIHost != "" {
+	if cfg.CompatAPIHost != "" || cfg.CompatPlayerHost != "" {
 		cd := kinescopecompat.Deps{
 			Pool: pool, Videos: videos, Tracks: trk, Store: store, Links: auth.NewSecureLinker(cfg.SecureLinkSecret),
 			Sealer: sealer, Jobs: jobs, Tokens: auth.NewCompatTokenAuthenticator(db.New(pool)),
-			Fetch: fetch.New(cfg.WebhookAllowPrivate), Uploads: store,
+			Signer: auth.NewSigner(cfg.TokenSecret),
+			Fetch:  fetch.New(cfg.WebhookAllowPrivate), Uploads: store,
 			PlayerBaseURL: cfg.CompatURL(cfg.CompatPlayerHost), MediaBaseURL: cfg.PublicBaseURL.String(),
 			UploaderBaseURL: cfg.CompatURL(cfg.CompatUploaderHost), MaxUploadBytes: cfg.MaxUploadBytes,
 			LinkTTL: cfg.PlaybackTTL, WebhookAllowPrivate: cfg.WebhookAllowPrivate,
@@ -101,7 +102,14 @@ func run() error {
 			PublicLimit:   ratelimit.New(cfg.PublicRateRPS, cfg.PublicRateBurst),
 			ClientIP:      httpapi.ClientIPFrom,
 		}
-		compatHosts[cfg.CompatAPIHost] = kinescopecompat.NewAPI(cd)
+		if cfg.CompatAPIHost != "" {
+			compatHosts[cfg.CompatAPIHost] = kinescopecompat.NewAPI(cd)
+		}
+		if cfg.CompatPlayerHost != "" {
+			ph := kinescopecompat.NewPlayer(cd)
+			compatHosts[cfg.CompatPlayerHost] = ph
+			compatHosts[cfg.CompatPlayerScriptHost] = ph // the same host unless configured
+		}
 		if cfg.CompatUploaderHost != "" {
 			up, err := kinescopecompat.NewUploader(cd)
 			if err != nil {

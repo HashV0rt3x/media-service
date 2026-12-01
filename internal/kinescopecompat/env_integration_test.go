@@ -43,6 +43,8 @@ type env struct {
 	tracks *tracks.Service
 	srv    *httptest.Server
 	up     *httptest.Server // uploader host
+	player *httptest.Server // player host
+	signer *auth.Signer
 	spec   *contracttest.Spec
 	sealer *webhook.Sealer
 }
@@ -76,12 +78,16 @@ func newEnv(t *testing.T) *env {
 	d := kinescopecompat.Deps{
 		Pool: pool, Videos: e.videos, Tracks: e.tracks, Store: store, Links: auth.NewSecureLinker(strings.Repeat("s", 32)),
 		Sealer: sealer, Jobs: jobs, Tokens: auth.NewCompatTokenAuthenticator(e.q), Fetch: fetch.New(true), Uploads: store,
+		Signer:        auth.NewSigner(strings.Repeat("t", 32)),
 		PlayerBaseURL: playerBase, MediaBaseURL: mediaBase, UploaderBaseURL: e.up.URL, MaxUploadBytes: 1 << 30,
 		LinkTTL: time.Hour, WebhookAllowPrivate: true,
 		TokenLimit: ratelimit.New(1000, 1000), AuthFailLimit: ratelimit.New(1000, 1000), PublicLimit: ratelimit.New(1000, 1000),
 	}
 	e.srv = httptest.NewServer(kinescopecompat.NewAPI(d))
 	t.Cleanup(e.srv.Close)
+	e.signer = d.Signer
+	e.player = httptest.NewServer(kinescopecompat.NewPlayer(d))
+	t.Cleanup(e.player.Close)
 	var err2 error
 	if uh, err2 = kinescopecompat.NewUploader(d); err2 != nil {
 		t.Fatal(err2)
@@ -156,6 +162,9 @@ func (e *env) stateVideo(tenantID, title, status string, partial bool, reason *s
 	return v
 }
 
+// noRedirect returns 3xx responses as they are (redirects are part of the contract).
+var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
 type resp struct {
 	contracttest.Response
 	req *http.Request
@@ -211,7 +220,7 @@ func (e *env) callURL(method, url, token string, body []byte, hdr map[string]str
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := noRedirect.Do(req)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -245,7 +254,7 @@ func (e *env) call(method, path, token string, body any, ct ...string) resp {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := noRedirect.Do(req)
 	if err != nil {
 		e.t.Fatal(err)
 	}

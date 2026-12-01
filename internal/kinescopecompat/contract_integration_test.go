@@ -8,10 +8,7 @@ import (
 
 // pendingOps are contract operations served by hosts implemented in later parts of Phase 14;
 // the list must shrink to empty by the end of the phase (TestContractCoverage).
-var pendingOps = []string{
-	// player host (Part 5)
-	"embedPage", "playPage", "stableHLSLink", "posterJPEG", "posterWebP", "posterSized", "iframeAPIScript",
-}
+var pendingOps = []string{}
 
 // covered collects the operations exercised by TestContractAPIHost.
 var covered = map[string]bool{}
