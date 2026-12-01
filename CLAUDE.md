@@ -71,3 +71,4 @@ docs/               ROADMAP.md, ADRs
 - Follow `docs/ROADMAP.md` phase by phase. Do not start a phase before the previous one's "Done when" criteria pass.
 - Before writing code for a phase, propose a short plan and wait for approval.
 - Keep changes small; one logical change per commit.
+- Do not add Co-Authored-By or other AI attribution trailers to commits.
