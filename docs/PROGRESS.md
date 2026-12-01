@@ -1402,7 +1402,7 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
   signing secret shown once; webhook URLs through the existing SSRF validation; JSON bodies
   ≤ 1 MB, subtitle uploads ≤ 10 MB; list SQL built from a whitelist only.
 - Tests (real Postgres): `TestContractAPIHost` calls every API-host operation (success and error
-  cases, 74 calls) and validates each response against the OpenAPI file; `TestContractCoverage`
+  cases, 55 calls) and validates each response against the OpenAPI file; `TestContractCoverage`
   fails if an operation has no contract test (13 uploader/player operations pending for Parts
   4–5); `TestContractOutOfScope` (every `x-out-of-scope` API entry → 501501); `TestAuthAndScopes`;
   `TestRateLimits`; `TestTenantIsolation` (29 routes with tenant B's token on A's ids incl. a numeric
