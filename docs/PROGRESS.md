@@ -7,7 +7,7 @@
 
 - **Current phase:** 14 — Kinescope-compatible API (VOD core) + importer (branch
   `feat/kinescope-compat`, from `main`, which already holds Phase 13; the `feat/multilang` branch
-  no longer exists). **Contract written, plan waiting for approval** (see "Phase 14" at the end).
+  no longer exists). Plan approved 2026-12-01; working on Part 1 (see "Phase 14" at the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -29,7 +29,7 @@
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
-| 14 | Kinescope-compatible API (VOD core) + importer | contract done, plan awaiting approval |
+| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Part 1) |
 
 ## Environment (Phase 0)
 
@@ -121,7 +121,7 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
     4 subtitle tracks — handy to try the player), the folders `tillar-<browser>-…` (sidecar e2e)
     and `e2e-<browser>-…` (folder e2e re-runs). The temporary API key `e2e-multilang` is revoked.
 21. **Kinescope test account (Phase 14)** — a Kinescope account or a customer's read-only API
-    token, to settle the open points in `docs/kinescope-compat/contract.md` §15 and to run
+    token, to settle the open points in `docs/kinescope-compat/contract.md` §16 and to run
     `mediactl import kinescope` against real data (until then: mock server only).
 
 ## Decisions log
@@ -1203,7 +1203,7 @@ by hand from the contract. Findings that shape the plan:
 - The iframe ↔ script `postMessage` protocol is undocumented → our IFrame API script and our
   embed page speak our own protocol; customers switch the script URL too.
 - `hls_link` must stay short-lived and signed (our rule) — documented deviation.
-- 15 points need a real account (§15 of the contract) — owner item, see below.
+- 8 open points need a real account (§16 of the contract) — owner item, see below.
 
 ### Plan
 **Part 1 — spec and test harness.** `docs/kinescope-compat/kinescope-compat.yaml` (OpenAPI 3.1,
@@ -1274,19 +1274,20 @@ ADR 0013; screenshots of the demo page.
 
 Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `make test` + lint before each.
 
-### Decisions needed before code (my recommendation first)
-- **D1 Projects:** a project = a root-level folder with `kind='project'` (reuses folder tree, admin
-  UI and folder upload; no duplicated logic). Videos/folders at the tenant root appear in one
-  virtual "Default" project (UUIDv5 of the tenant). Alternative: a separate `projects` table.
-- **D2 Fast publish:** `ready` with `partial=true` → `done` (video is playable; `progress` < 100
-  shows that more qualities are coming). Alternative: report `processing` until all renditions
-  are done (slower publish for compat clients).
-- **D3 OpenAPI validation in tests:** add `github.com/getkin/kin-openapi` as a **test-only**
-  dependency (not in the approved list). Alternative: hand-written field/type checks only.
-- **D4 Interface names:** the IFrame API needs the global `onKinescopeIframeAPIReady` to be
-  drop-in compatible. It appears only in our JS, never in UI. OK?
-- **D5 Deleting a non-empty project/folder:** refuse with 409 (safe; documented deviation).
-  Alternative: delete everything inside, like a permanent delete.
+### Decisions (approved by the owner, 2026-12-01)
+- **D1** project = root-level folder with `kind='project'`; tenant-root items appear in a virtual
+  "Default" project (UUIDv5 of the tenant).
+- **D2** fast publish reports `done` with `progress` < 100; per-tenant `compat_strict_done`
+  (default off) reports `processing` until every quality is ready. Both documented and tested.
+- **D3** `github.com/getkin/kin-openapi` as a test-only dependency, exact version pinned.
+- **D4** `onKinescopeIframeAPIReady` only as a JS identifier, implemented from scratch; no
+  Kinescope code, assets or UI text.
+- **D5** deleting a non-empty project/folder → 409, listed as a difference.
+- **D6 (owner change)** per-tenant `compat_stable_hls_link` (default off): when on, `hls_link` is
+  `https://<player-host>/<video_id>/master.m3u8`, answering 302 to a freshly signed URL on every
+  request (privacy/referer checks where possible, rate-limited, logged); when off, the
+  short-lived signed link. Trade-off in ADR 0013 and contract §7.2/§15; both modes tested.
+  Part 2 adds both settings to `tenants`; Part 5 serves the stable link.
 
 ### Owner items (new)
 - Item 21 under "Needs Jaloliddin": a Kinescope test account or a customer's read-only token.

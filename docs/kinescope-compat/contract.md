@@ -222,7 +222,7 @@ if the project/folder is not empty (data-loss safety; documented deviation).
 | `additional_materials_enabled`, `annotation_text_enabled`, `annotation_video_enabled` | bool | `false` |
 | `play_link` | string | `https://<COMPAT_PLAYER_HOST>/<id>` |
 | `embed_link` | string | `https://<COMPAT_PLAYER_HOST>/embed/<id>` |
-| `hls_link` | string | **deviation**: a freshly signed, short-lived HLS URL (our security rule); Kinescope's is long-lived |
+| `hls_link` | string | depends on the tenant setting `compat_stable_hls_link` (§7.2); Kinescope's link is long-lived |
 | `subtitles` | []Subtitle | §8 |
 | `subtitles_enabled` | bool | true when any subtitle exists |
 | `tags` | []string | stored, round-tripped |
@@ -249,13 +249,34 @@ need `download_link` on renditions: **unknown — verify** (Kinescope's example 
 | `uploading` | `uploading` | upload % |
 | `uploaded` | `pre-processing` | 0 |
 | `processing` | `processing` | renditions done / planned × 100 |
-| `ready`, `partial=true` | `done` (playable) — **owner decision D2** | renditions done / planned × 100 (< 100) |
+| `ready`, `partial=true` | `done` (playable); `processing` when the tenant setting `compat_strict_done` is on | renditions done / planned × 100 (< 100) |
 | `ready` | `done` | 100 |
 | `failed` | `error` | 0 |
 | upload expired / cancelled | `aborted` | 0 |
 
 Terminal statuses: `done`, `error`, `aborted`; `progress` is not a readiness signal. [VC]
 `suspended` exists only in the webhook list [WT]; we never send it.
+
+`compat_strict_done` (per tenant, default **off**):
+- off — "fast publish": `done` as soon as the first quality plays; `progress` < 100 until every
+  quality is ready. `media.update.status` with `done` is sent once, at that moment.
+- on — `processing` until every quality is ready, then `done` (closest to Kinescope's behaviour
+  for first uploads; slower to publish). `done` is sent once, when the last quality is ready.
+
+### 7.2 `hls_link`
+
+`compat_stable_hls_link` (per tenant, default **off**):
+- off — `hls_link` is a freshly signed, short-lived URL to the master playlist (our default
+  security rule). A client that stores it will see it expire; it must re-read the video.
+- on — `hls_link` is `https://<COMPAT_PLAYER_HOST>/<video_id>/master.m3u8`, a stable URL. Every
+  request answers `302` to a freshly signed short-lived master playlist URL
+  (`Cache-Control: no-store`). Checks on that request: the video exists, is playable and not
+  `nowhere`; when the request carries `Origin` or `Referer`, its host must be allowed by the
+  privacy rules of §10 (requests with neither are allowed, as native apps send neither);
+  per-IP and per-video rate limits (429 with `Retry-After`); every redirect is logged with
+  request ID, video, tenant, client IP and referer host. Trade-off: anyone who has the stable
+  link can play the video for as long as it exists — the same exposure as Kinescope's own
+  long-lived link, and weaker than our signed links (see ADR 0013).
 
 ### Endpoints
 | Method | Path | Request | Response |
@@ -490,7 +511,26 @@ additional materials, playlists, players (`/v1/players*`), tags endpoints, chapt
 auto subtitles, `/v1/access-tokens*` (tokens are issued with `mediactl`/admin), `X-Video-Trim`,
 `preview`, YouTube import.
 
-## 15. Open items — verify with a real account (owner)
+## 15. Deliberate differences from Kinescope
+
+| # | Area | Kinescope (docs) | Us |
+|---|------|------------------|----|
+| 1 | `page=0` | 500500 | 400 / 400400 |
+| 2 | 404 code | 400404 and 404404 both appear | always 400404 |
+| 3 | Out-of-scope endpoints | exist | 501 / 501501 (our code) |
+| 4 | `hls_link` | long-lived | short-lived signed (default) or stable redirect URL (`compat_stable_hls_link`), §7.2 |
+| 5 | Fast publish | `done` when processed | `done` when first quality plays (default) or strict (`compat_strict_done`), §7.1 |
+| 6 | Delete non-empty project/folder | not documented | 409, nothing deleted |
+| 7 | `privacy_type: anywhere` | any site | the tenant's allowed domains (§10) |
+| 8 | Rate limits | published 10 req/s, no `Retry-After` | per-tenant limits, `Retry-After` on 429 |
+| 9 | Webhooks | unsigned, Basic auth | Basic auth **plus** our signature headers; payload unchanged |
+| 10 | IFrame API | Kinescope script and protocol | our own script and protocol, same public JS interface |
+| 11 | `chapters`, `additional_materials`, players, tags endpoints, live fields | supported | constant empty values / 501 |
+| 12 | Upload endpoint | regional host, lifetime unknown | `COMPAT_UPLOADER_HOST`, 24 h |
+| 13 | `X-Video-URL` | any URL incl. YouTube | public direct links only (SSRF-safe); YouTube → 501 |
+| 14 | Access tokens | `/v1/access-tokens` API | issued with `mediactl`/admin; API → 501 |
+
+## 16. Open items — verify with a real account (owner)
 
 1. Required permission per endpoint for `read`/`write`/`delete` scopes.
 2. Status codes for create/delete where the docs are silent (projects, posters, privacy domains,
