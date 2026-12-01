@@ -3,7 +3,11 @@
 #   docker stack deploy -c deploy/stack.yml media
 #
 # Prerequisites (see docs/deploy.md):
-#   * images pushed for linux/arm64 (+amd64) by CI: ${REGISTRY}/media-service-{api,worker,nginx,postgres}:${TAG}
+#   * images pushed for linux/arm64 + amd64 by CI (.github/workflows/ci.yml):
+#       ${IMAGE_PREFIX}/{api,worker,nginx,postgres}:${IMAGE_TAG}
+#     IMAGE_PREFIX defaults to ghcr.io/hashv0rt3x/media-service (GHCR names are lower case);
+#     IMAGE_TAG is required: a release (1.2.0), sha-<short> or main — e.g.
+#       IMAGE_TAG=1.2.0 docker stack deploy -c deploy/stack.yml media
 #   * node labels: one node with `media=true` (holds /srv/media: localfs storage is shared by
 #     api, worker and nginx, so they run on that node) and `media-db=true` for Postgres
 #     (may be the same node)
@@ -32,7 +36,7 @@ x-media-node: &media-node
 
 services:
   postgres:
-    image: ${REGISTRY:?}/media-service-postgres:${TAG:?}
+    image: ${IMAGE_PREFIX:-ghcr.io/hashv0rt3x/media-service}/postgres:${IMAGE_TAG:?set IMAGE_TAG (e.g. 1.2.0 or sha-abc1234)}
     environment:
       POSTGRES_USER: media
       POSTGRES_DB: media
@@ -57,7 +61,7 @@ services:
   # Runs `mediactl migrate up` and exits; Swarm restarts it only on failure (e.g. while
   # Postgres is still starting). Safe to run on every deploy.
   migrate:
-    image: ${REGISTRY}/media-service-api:${TAG}
+    image: ${IMAGE_PREFIX:-ghcr.io/hashv0rt3x/media-service}/api:${IMAGE_TAG:?set IMAGE_TAG}
     entrypoint: ["/usr/local/bin/mediactl", "migrate", "up"]
     environment:
       DATABASE_URL_FILE: /run/secrets/media_db_url
@@ -69,7 +73,7 @@ services:
         limits: {cpus: "0.5", memory: 256M}
 
   api:
-    image: ${REGISTRY}/media-service-api:${TAG}
+    image: ${IMAGE_PREFIX:-ghcr.io/hashv0rt3x/media-service}/api:${IMAGE_TAG:?set IMAGE_TAG}
     environment:
       <<: *app-env
       HTTP_ADDR: ":8080"
@@ -99,7 +103,7 @@ services:
       restart_policy: {condition: any, delay: 5s}
 
   worker:
-    image: ${REGISTRY}/media-service-worker:${TAG}
+    image: ${IMAGE_PREFIX:-ghcr.io/hashv0rt3x/media-service}/worker:${IMAGE_TAG:?set IMAGE_TAG}
     environment:
       <<: *app-env
       METRICS_ADDR: ":9090"
@@ -130,7 +134,7 @@ services:
       restart_policy: {condition: any, delay: 10s}
 
   nginx:
-    image: ${REGISTRY}/media-service-nginx:${TAG}
+    image: ${IMAGE_PREFIX:-ghcr.io/hashv0rt3x/media-service}/nginx:${IMAGE_TAG:?set IMAGE_TAG}
     environment:
       SECURE_LINK_SECRET_FILE: /run/secrets/media_secure_link_secret
     secrets: [media_secure_link_secret]
@@ -152,7 +156,7 @@ services:
       restart_policy: {condition: any, delay: 5s}
 
   pg-backup:
-    image: ${REGISTRY}/media-service-postgres:${TAG}
+    image: ${IMAGE_PREFIX:-ghcr.io/hashv0rt3x/media-service}/postgres:${IMAGE_TAG:?set IMAGE_TAG}
     entrypoint: ["/bin/sh", "/backup/pg-backup.sh"]
     environment:
       PGHOST: postgres
