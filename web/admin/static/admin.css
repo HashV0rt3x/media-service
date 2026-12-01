@@ -144,7 +144,7 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
   border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: 600 14px/20px var(--font); cursor: pointer; white-space: nowrap;
   transition: background-color var(--dur), border-color var(--dur); }
 .btn:hover { text-decoration: none; background: var(--surface-2); }
-.btn-primary { border-color: transparent; background: var(--btn-bg); color: var(--btn-text); }
+.btn-primary { border-color: transparent; background: var(--btn-bg); background-color: var(--btn-hover); color: var(--btn-text); } /* solid colour under the gradient: hover does not fade in from transparent */
 .btn-primary:hover { background: var(--btn-hover); }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn-ghost:hover { color: var(--text); background: var(--surface-2); }
@@ -342,6 +342,18 @@ progress.bar-processing, progress.bar-uploading { color: var(--warn); } progress
 .queue-summary { margin: 0 0 var(--sp-2); font-weight: 600; }
 #queue-overall { margin-bottom: var(--sp-3); }
 #waiting-note { margin: var(--sp-3) 0 0; }
+/* video page: test links */
+#test-links .hint { margin-bottom: var(--sp-4); max-width: 72ch; }
+.tl-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-3); }
+.tl-ttl { display: grid; gap: var(--sp-1); font-size: 13px; line-height: 18px; font-weight: 600; }
+.tl-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.tl-status { margin: var(--sp-3) 0 0; min-height: 16px; }
+.tl-status:empty { display: none; }
+.tl-result { margin-top: var(--sp-3); display: grid; gap: var(--sp-1); }
+.tl-result > label { font-size: 13px; line-height: 18px; font-weight: 600; }
+.tl-result p { margin: 0; }
+.tl-row { display: flex; gap: var(--sp-2); }
+.tl-row input { flex: 1; min-width: 0; font-size: 13px; }
 dialog { max-width: min(480px, calc(100vw - 32px)); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--sp-5);
   background: var(--surface); color: var(--text); box-shadow: var(--raised-shadow); }
 dialog::backdrop { background: rgba(8, 12, 20, .5); }
@@ -391,6 +403,7 @@ dialog h2 { margin-top: 0; }
   .cols { gap: var(--sp-4); margin-bottom: var(--sp-4); }
   .hide-sm { display: none; }
   .queue-actions { width: 100%; }
+  .tl-ttl, .tl-actions, .tl-actions .btn { width: 100%; }
   .brand-top .brand-text { display: none; }
   .signed-out .brand-top .brand-text { display: flex; }
   .page-head { margin-bottom: var(--sp-4); align-items: flex-start; }

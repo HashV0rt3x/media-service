@@ -131,14 +131,15 @@ var routePerm = map[string]string{
 	"POST /admin/upload/folders": "upload",
 	"POST /admin/folders":        "edit", "POST /admin/folders/{id}/rename": "edit", "POST /admin/folders/{id}/move": "edit",
 	"GET /admin/folders/{id}/delete": "edit", "POST /admin/folders/{id}/delete": "edit",
+	"POST /admin/videos/{id}/test-link": "links",
 }
 
 var rolePermsWant = map[string]map[string]bool{
-	"platform": {"self": true, "view": true, "upload": true, "edit": true, "keys": true, "webhooks": true, "users": true, "audit": true, "tenants": true},
-	"admin-a":  {"self": true, "view": true, "upload": true, "edit": true, "keys": true, "webhooks": true, "users": true, "audit": true},
-	"editor-a": {"self": true, "view": true, "upload": true, "edit": true},
+	"platform": {"self": true, "view": true, "upload": true, "edit": true, "links": true, "keys": true, "webhooks": true, "users": true, "audit": true, "tenants": true},
+	"admin-a":  {"self": true, "view": true, "upload": true, "edit": true, "links": true, "keys": true, "webhooks": true, "users": true, "audit": true},
+	"editor-a": {"self": true, "view": true, "upload": true, "edit": true, "links": true},
 	"viewer-a": {"self": true, "view": true},
-	"admin-b":  {"self": true, "view": true, "upload": true, "edit": true, "keys": true, "webhooks": true, "users": true, "audit": true},
+	"admin-b":  {"self": true, "view": true, "upload": true, "edit": true, "links": true, "keys": true, "webhooks": true, "users": true, "audit": true},
 }
 
 // objectPath fills {id} with tenant A's object of the route's kind.
@@ -215,7 +216,7 @@ func TestRoleMatrix(t *testing.T) {
 			}
 		}
 	}
-	if seen < 35 { // 36 routes minus logout
+	if seen < 42 { // every non-public route except logout (42 with test-link)
 		t.Fatalf("only %d routes checked", seen)
 	}
 }
@@ -264,6 +265,7 @@ func TestIDORCrossTenant(t *testing.T) {
 		"GET /admin/videos?folder=" + f.folderB.ID:        "view",
 		"POST /admin/folders/" + f.folderB.ID + "/rename": "edit", "POST /admin/folders/" + f.folderB.ID + "/move": "edit",
 		"GET /admin/folders/" + f.folderB.ID + "/delete": "edit", "POST /admin/folders/" + f.folderB.ID + "/delete": "edit",
+		"POST /admin/videos/" + f.videoB.ID + "/test-link": "links",
 	}
 	for _, role := range []string{"viewer-a", "editor-a", "admin-a"} {
 		b := f.browsers[role]

@@ -87,6 +87,16 @@ single-file upload only. It also needed a modern, consistent look.
   a trusted proxy). The absolute `PUBLIC_BASE_URL` broke uploads from a second origin of the same
   deployment under `connect-src 'self'`.
 
+### Test links (added 2026-12-01)
+- The video page can issue the same short-lived playback URLs the API gives a tenant's backend
+  (embed page with a `met.` token, or the nginx `secure_link` HLS URL), so staff can check a
+  video or an embed without writing code. Own permission `links` (platform_admin, tenant_admin,
+  tenant_editor), the video's tenant from the scoped lookup, lifetimes limited to 5 min / 1 h /
+  24 h (the API's maximum), a fresh token per click, the generator's email in the watermark.
+- Every generation is audited (kind, lifetime, expiry; the token itself is a credential and is
+  never logged) and rate-limited per user. Links cannot be revoked before they expire — the
+  same property as API-issued links, hence the short lifetimes.
+
 ## Consequences
 - A new admin route without an entry in the test's route→permission table fails
   `TestRoleMatrix`; IDOR tests cover every object kind. This is the guard against regressions.

@@ -162,6 +162,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
         desk = browser.new_context(**DESK)
+        desk.grant_permissions(["clipboard-read", "clipboard-write"], origin=BASE)
         page = watch(desk.new_page())
         login(page, EMAIL, PASSWORD)
         check("platform admin signed in", "/admin/login" not in page.url, page.url)
@@ -242,6 +243,7 @@ def main():
         queue = page.evaluate("() => localStorage.getItem('admin-upload-queue:v1')")
 
         mob = browser.new_context(**MOB)
+        mob.grant_permissions(["clipboard-read", "clipboard-write"], origin=BASE)
         mob.add_cookies([c for c in desk.cookies() if c["name"].startswith("__Host-ms_admin")])
         mpage = watch(mob.new_page())
         mpage.goto(f"{BASE}/admin/")
@@ -276,6 +278,16 @@ def main():
                     pg.goto(BASE + path)
                     audit(pg, f"{ctx_name} {th} {name}")
                     shot(pg, f"{ctx_name}-{th}-{name}")
+            # video page: a freshly generated test link (desktop and phone)
+            for ctx_name, pg in (("desktop", page), ("mobile", mpage)):
+                pg.goto(f"{BASE}/admin/videos/{vid}")
+                pg.select_option("#tl-ttl", "3600")
+                pg.click("#tl-form button[value=embed]")
+                pg.wait_for_function("() => ['copied', 'generated', 'error'].includes(document.getElementById('tl-form').dataset.state)", timeout=15000)
+                check(f"{ctx_name} {th}: test link generated and copied", pg.get_attribute("#tl-form", "data-state") == "copied" and
+                      f"/embed/{vid}?token=met." in pg.input_value("#tl-url") and pg.text_content("#tl-exp").strip() != "")
+                audit(pg, f"{ctx_name} {th} video-test-link")
+                shot(pg, f"{ctx_name}-{th}-video-test-link")
             # duplicate prompt (desktop): the name exists in 01-Kirish on the server; forget this
             # folder's earlier queue entries so the file is queued again
             page.evaluate("""(base) => { const k = 'admin-upload-queue:v1';
@@ -306,7 +318,8 @@ def main():
                 audit(tp, f"{ctx_name} {th} totp")
                 shot(tp, f"{ctx_name}-{th}-totp")
             # role views: tenant admin and viewer (menus and buttons follow the role)
-            for who, views in (("tenant-admin", [("overview", "/admin/"), ("users", "/admin/users"), ("folder", f"/admin/videos?tenant={tid}&folder={course}")]),
+            for who, views in (("tenant-admin", [("overview", "/admin/"), ("users", "/admin/users"), ("folder", f"/admin/videos?tenant={tid}&folder={course}"),
+                                                 ("video", f"/admin/videos/{vid}")]),
                                ("viewer", [("folder", f"/admin/videos?tenant={tid}&folder={course}"), ("video", f"/admin/videos/{vid}")])):
                 rp = roles[who]
                 rp.goto(f"{BASE}/admin/account")
@@ -317,6 +330,10 @@ def main():
                     rp.goto(BASE + path)
                     audit(rp, f"{who} {th} {name}")
                     shot(rp, f"desktop-{th}-{who}-{name}")
+                rp.goto(f"{BASE}/admin/videos/{vid}")
+                check(f"{who} {th}: test links box {'shown' if who == 'tenant-admin' else 'hidden'}",
+                      rp.url.endswith(f"/admin/videos/{vid}") and rp.locator("#player").count() == 1 and
+                      (rp.locator("#test-links").count() == 1) == (who == "tenant-admin"), rp.url)
                 if who == "viewer":
                     rp.goto(f"{BASE}/admin/videos?tenant={tid}&folder={course}")
                     check(f"viewer {th}: no upload/edit controls", rp.locator("a[href^='/admin/upload'], details.pop, a[href$='/delete']").count() == 0)

@@ -586,6 +586,9 @@ type videoView struct {
 	Viewer     string
 	CanRetry   bool
 	SourceOK   bool
+	Playable   bool          // ready and not deleted: preview and test links
+	TestLink   testLink      // just generated (no-JavaScript form submit); URL empty otherwise
+	LinkTTLs   []testLinkTTL // choices of the test-link lifetime
 }
 
 func (s *Server) videoPage(w http.ResponseWriter, r *http.Request) {
@@ -594,13 +597,24 @@ func (s *Server) videoPage(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
 		return
 	}
-	ctx := r.Context()
-	vid, err := s.Videos.GetAny(ctx, id)
+	vid, err := s.Videos.GetAny(r.Context(), id)
 	if err != nil || !inScope(s.scope(r), vid.TenantID) {
 		s.notFound(w, r)
 		return
 	}
-	v := videoView{Video: vid}
+	s.renderVideo(w, r, vid, nil)
+}
+
+// renderVideo renders the detail page of vid (already checked against the user's scope),
+// optionally with a freshly generated test link (the no-JavaScript path of createTestLink).
+func (s *Server) renderVideo(w http.ResponseWriter, r *http.Request, vid db.Video, link *testLink) {
+	ctx := r.Context()
+	id := vid.ID
+	var err error
+	v := videoView{Video: vid, LinkTTLs: testLinkTTLs}
+	if link != nil {
+		v.TestLink = *link
+	}
 	if t, err := s.q.GetTenant(ctx, vid.TenantID); err == nil {
 		v.TenantName = t.Name
 	}
@@ -653,6 +667,7 @@ func (s *Server) videoPage(w http.ResponseWriter, r *http.Request) {
 		if sess, ok := sessionFrom(ctx); ok {
 			v.Viewer = "admin:" + sess.Admin.Email
 		}
+		v.Playable = true
 	}
 	pd := s.base(r, "videos", "nav.videos")
 	pd.Data = v

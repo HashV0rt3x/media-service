@@ -141,6 +141,14 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"videos.search_ph": "Sarlavha yoki ID", "videos.include_deleted": "O'chirilganlarni ham", "videos.none": "Videolar topilmadi.",
 		"video.failure": "Xato sababi", "video.preview_help": "15 daqiqalik imzolangan havola orqali ko'rish; watermark — sizning emailingiz.",
 		"video.no_preview": "Ko'rish faqat tayyor videolar uchun.", "video.retry": "Qayta transkodlash",
+		"links.title": "Test havolalar", "links.help": "Har bosishda yangi, qisqa muddatli playback token yaratiladi va havola nusxalanadi. Har bir yaratish audit jurnaliga yoziladi; embed watermarkida sizning emailingiz ko'rinadi.",
+		"links.ttl": "Amal qilish muddati", "links.ttl_5m": "5 daqiqa", "links.ttl_1h": "1 soat", "links.ttl_24h": "24 soat",
+		"links.copy_embed": "Embed URL nusxalash", "links.copy_hls": "HLS URL nusxalash", "links.copy": "Nusxalash",
+		"links.label_embed": "Embed URL", "links.label_hls": "HLS URL (master.m3u8)", "links.working": "Havola yaratilmoqda…",
+		"links.copied": "Yangi havola yaratildi va nusxalandi.", "links.generated": "Yangi havola yaratildi.",
+		"links.copy_failed": "Havola yaratildi, lekin avtomatik nusxalab bo'lmadi — quyidagi maydondan nusxalang.",
+		"links.expires":     "Amal qiladi:", "links.tz": "gacha (Toshkent vaqti)",
+		"links.err_rate":      "Juda ko'p havola yaratildi. Birozdan keyin qayta urinib ko'ring.",
 		"video.retry_confirm": "Transkodlashni qayta boshlaysizmi?", "video.delete_confirm": "Videoni o'chirasizmi? Webhook yuboriladi, fayllar o'chiriladi.",
 		"video.details": "Tafsilotlar", "video.resolution": "O'lcham", "video.source": "Asl fayl", "video.source_gone": "mavjud emas",
 		"video.ready_at": "Tayyor bo'lgan", "video.renditions": "Sifatlar (renditions)", "video.bitrate": "Bitreyt",
@@ -288,6 +296,14 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"videos.search_ph": "Title or ID", "videos.include_deleted": "Include deleted", "videos.none": "No videos found.",
 		"video.failure": "Failure reason", "video.preview_help": "Preview through a 15-minute signed link; the watermark is your email.",
 		"video.no_preview": "Preview is available for ready videos only.", "video.retry": "Retry transcoding",
+		"links.title": "Test links", "links.help": "Each click creates a fresh short-lived playback token and copies the link. Every generation is written to the audit log; the embed watermark shows your email.",
+		"links.ttl": "Valid for", "links.ttl_5m": "5 minutes", "links.ttl_1h": "1 hour", "links.ttl_24h": "24 hours",
+		"links.copy_embed": "Copy embed URL", "links.copy_hls": "Copy HLS URL", "links.copy": "Copy",
+		"links.label_embed": "Embed URL", "links.label_hls": "HLS URL (master.m3u8)", "links.working": "Generating link…",
+		"links.copied": "New link generated and copied.", "links.generated": "New link generated.",
+		"links.copy_failed": "Link generated, but it couldn't be copied automatically — copy it from the field below.",
+		"links.expires":     "Valid until", "links.tz": "(Tashkent time)",
+		"links.err_rate":      "Too many links generated. Please try again shortly.",
 		"video.retry_confirm": "Restart transcoding?", "video.delete_confirm": "Delete this video? A webhook is sent and files are removed.",
 		"video.details": "Details", "video.resolution": "Resolution", "video.source": "Source file", "video.source_gone": "not available",
 		"video.ready_at": "Ready at", "video.renditions": "Renditions", "video.bitrate": "Bitrate",
@@ -388,12 +404,19 @@ func pctOf(a, b int64) float64 {
 // baseFuncs are placeholders so templates parse; funcsFor binds the language per render.
 var baseFuncs = funcsFor(defaultLang)
 
-func funcsFor(lang string) template.FuncMap {
-	loc, _ := time.LoadLocation("Asia/Tashkent")
-	if loc == nil {
-		loc = time.UTC
+// displayLoc is the time zone of every time shown in the panel.
+var displayLoc = func() *time.Location {
+	if loc, err := time.LoadLocation("Asia/Tashkent"); err == nil {
+		return loc
 	}
-	tsf := func(t time.Time) string { return t.In(loc).Format("2006-01-02 15:04") }
+	return time.UTC
+}()
+
+// localTime formats t the way the panel shows times.
+func localTime(t time.Time) string { return t.In(displayLoc).Format("2006-01-02 15:04") }
+
+func funcsFor(lang string) template.FuncMap {
+	tsf := localTime
 	return template.FuncMap{
 		"t":     func(key string, args ...any) string { return tr(lang, key, args...) },
 		"bytes": humanBytes,

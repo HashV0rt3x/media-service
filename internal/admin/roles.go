@@ -39,6 +39,7 @@ const (
 	permViewContent    perm = "view"     // overview, videos, video detail, folders
 	permUpload         perm = "upload"   // upload page, create uploads, create folders while uploading
 	permEditContent    perm = "edit"     // retry/delete videos, create/rename/move/delete folders
+	permTestLinks      perm = "links"    // generate short-lived playback (test) links for a video
 	permManageKeys     perm = "keys"     // API keys
 	permManageWebhooks perm = "webhooks" // webhook endpoints and deliveries
 	permManageUsers    perm = "users"    // users and invites (own tenant; platform: all)
@@ -47,11 +48,11 @@ const (
 )
 
 var rolePerms = map[string]map[perm]bool{
-	RolePlatformAdmin: {permViewContent: true, permUpload: true, permEditContent: true, permManageKeys: true,
-		permManageWebhooks: true, permManageUsers: true, permViewAudit: true, permManageTenants: true},
-	RoleTenantAdmin: {permViewContent: true, permUpload: true, permEditContent: true, permManageKeys: true,
-		permManageWebhooks: true, permManageUsers: true, permViewAudit: true},
-	RoleTenantEditor: {permViewContent: true, permUpload: true, permEditContent: true},
+	RolePlatformAdmin: {permViewContent: true, permUpload: true, permEditContent: true, permTestLinks: true,
+		permManageKeys: true, permManageWebhooks: true, permManageUsers: true, permViewAudit: true, permManageTenants: true},
+	RoleTenantAdmin: {permViewContent: true, permUpload: true, permEditContent: true, permTestLinks: true,
+		permManageKeys: true, permManageWebhooks: true, permManageUsers: true, permViewAudit: true},
+	RoleTenantEditor: {permViewContent: true, permUpload: true, permEditContent: true, permTestLinks: true},
 	RoleTenantViewer: {permViewContent: true},
 }
 

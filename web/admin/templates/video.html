@@ -45,6 +45,33 @@
   </section>
 </div>
 
+{{if and $.Can.links .Playable}}
+{{$link := .TestLink}}
+<section class="card" id="test-links" aria-labelledby="tl-title">
+  <h2 id="tl-title">{{t "links.title"}}</h2>
+  <p class="hint">{{t "links.help"}}</p>
+  <form method="post" action="/admin/videos/{{.Video.ID}}/test-link" class="tl-form" id="tl-form"
+    data-msg-working="{{t "links.working"}}" data-msg-copied="{{t "links.copied"}}" data-msg-copy-failed="{{t "links.copy_failed"}}"
+    data-msg-error="{{t "upload.error"}}" data-label-embed="{{t "links.label_embed"}}" data-label-hls="{{t "links.label_hls"}}">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <label class="tl-ttl">{{t "links.ttl"}}<select name="ttl" id="tl-ttl">{{range .LinkTTLs}}<option value="{{.Seconds}}"{{if eq .Seconds $link.TTLSeconds}} selected{{end}}>{{t .Label}}</option>{{end}}</select></label>
+    <div class="tl-actions">
+      <button class="btn btn-primary" type="submit" name="kind" value="embed">{{icon "copy"}}<span>{{t "links.copy_embed"}}</span></button>
+      <button class="btn" type="submit" name="kind" value="hls">{{icon "copy"}}<span>{{t "links.copy_hls"}}</span></button>
+    </div>
+  </form>
+  <p class="tl-status small" id="tl-status" role="status">{{if $link.URL}}{{t "links.generated"}}{{end}}</p>
+  <div class="tl-result" id="tl-result"{{if not $link.URL}} hidden{{end}}>
+    <label for="tl-url" id="tl-label">{{if eq $link.Kind "hls"}}{{t "links.label_hls"}}{{else}}{{t "links.label_embed"}}{{end}}</label>
+    <div class="tl-row">
+      <input id="tl-url" class="mono" type="text" readonly autocomplete="off" spellcheck="false" value="{{$link.URL}}">
+      <button class="btn" type="button" data-copy="#tl-url">{{icon "copy"}}<span>{{t "links.copy"}}</span></button>
+    </div>
+    <p class="small"><span class="muted">{{t "links.expires"}}</span> <time id="tl-exp"{{if $link.URL}} datetime="{{$link.ExpiresAt.Format "2006-01-02T15:04:05Z07:00"}}"{{end}}>{{$link.ExpiresText}}</time> <span class="muted">{{t "links.tz"}}</span></p>
+  </div>
+</section>
+{{end}}
+
 <section class="card">
   <h2>{{t "video.renditions"}}</h2>
   <div class="table-wrap"><table class="table stack">
