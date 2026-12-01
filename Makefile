@@ -112,6 +112,24 @@ docs-html: ## Generate docs-site/integration.html from the API specs, examples a
 docs-check: ## Fail if docs-site/integration.html is not the generator's output
 	$(GO) run ./tools/gendocs -check
 
+# Runs every curl example of docs-site/integration.html against the running stack and checks the
+# documented status (CI job docs-e2e). The stack needs COMPAT_API_HOST=127.0.0.2:<port>,
+# COMPAT_UPLOADER_HOST=127.0.0.3:<port> and COMPAT_PLAYER_HOST=127.0.0.4:<port> in .env.
+# Creates a test tenant and test data: development and CI stacks only.
+DOCS_PORT  ?= 8000
+DOCS_FILES ?= lesson.mp4=testdata/docs_lesson.mp4,lesson.uz.srt=testdata/docs_lesson.uz.srt,lesson.ru.m4a=testdata/audio_8s.m4a
+
+.PHONY: docs-e2e
+docs-e2e: engine ## Run the documentation page's curl examples against the local stack (dev/CI only)
+	@set -euo pipefail; ctl() { $(COMPOSE) exec -T api mediactl "$$@"; }; \
+	t=$$(ctl tenant create --name "Docs e2e $$(date +%s)" --domains lms.example.com | jq -er '.ID // .id'); \
+	key=$$(ctl apikey create --tenant "$$t" --name docs-e2e | jq -er .api_key); \
+	tok=$$(ctl compat-token create --tenant "$$t" --name docs-e2e | jq -er .token); \
+	ctl tenant set-compat --id "$$t" --tokenless-embed --stable-hls-link >/dev/null; \
+	BASE_URL=http://127.0.0.1:$(DOCS_PORT) API_KEY="$$key" COMPAT_TOKEN="$$tok" \
+	COMPAT_API=http://127.0.0.2:$(DOCS_PORT) COMPAT_UPLOADER=http://127.0.0.3:$(DOCS_PORT) \
+	PLAYER=http://127.0.0.4:$(DOCS_PORT) $(GO) run ./tools/docsrun -page docs-site/integration.html -map "$(DOCS_FILES)"
+
 .PHONY: lint
 lint: ## go vet + golangci-lint
 	$(GO) vet ./...
