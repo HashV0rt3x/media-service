@@ -140,6 +140,7 @@ def main():
         while refused["n"] == 0 and time.time() < end:
             page.wait_for_timeout(250)
         check("big upload interrupted after its first chunk", refused["n"] > 0, f"refused={refused['n']}")
+        check("before reload: no resume note", not page.is_visible("#waiting-note"))
         big = page.locator("#queue-list li", has_text="katta-video")
         shot(page, f"upload-queue-{BROWSER}")
         page.reload()
