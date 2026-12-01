@@ -7,7 +7,7 @@
 
 - **Current phase:** 14 — Kinescope-compatible API (VOD core) + importer (branch
   `feat/kinescope-compat`, from `main`, which already holds Phase 13; the `feat/multilang` branch
-  no longer exists). Plan approved 2026-12-01; working on Part 1 (see "Phase 14" at the end).
+  no longer exists). Plan approved 2026-12-01; Part 1 done; next Part 2 — data and auth (see "Phase 14" at the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -29,7 +29,7 @@
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
-| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Part 1) |
+| 14 | Kinescope-compatible API (VOD core) + importer | in progress (Part 1 done; next Part 2) |
 
 ## Environment (Phase 0)
 
@@ -1294,4 +1294,25 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
 
 ### Done when
 - See docs/ROADMAP.md, 14-bosqich.
+
+### Evidence — Part 1: spec and test harness (2026-12-01)
+- `docs/kinescope-compat/kinescope-compat.yaml`: OpenAPI 3.0.3, 47 operations on three hosts
+  (API 34, uploader 6, player 7), each with `x-source` (docs.kinescope.com URL) and `x-contract`
+  (section of contract.md); strict response schemas (`additionalProperties: false`); 25
+  out-of-scope endpoints in `x-out-of-scope` (→ 501 / 501501); webhook payload schema
+  `MediaUpdateStatusEvent`; our extensions marked `x-extension` (stable `master.m3u8`, webhook
+  `secret`, `short_id`).
+- `internal/kinescopecompat/contracttest`: loads and validates the YAML once, validates a
+  response for an operationId (status must be listed, headers, content type, JSON body against the
+  schema; HTML/JS/images: content type only), validates named schemas (webhook payloads), and
+  `Missing()` for the per-operation coverage check that Parts 3–5 will enforce.
+- Self-tests: contract valid; every operation has a docs source and a contract section; every
+  authenticated operation documents 401 and uses the Kinescope error envelope; out-of-scope list
+  well-formed; validator rejects a missing field, an extra field, a wrong type, a status outside
+  the enum, progress > 100, an undocumented status code, a list without `meta`, `DESC`, a string
+  error code, a plain-text 404, `success:false`, JSON for an HTML page, and a cacheable stable-HLS
+  redirect; webhook payload checks (wrong event, `ready`, extra field).
+- `github.com/getkin/kin-openapi v0.153.0` (released 2026-11-07), marked test-only in go.mod;
+  `TestNotLinkedIntoCommands` fails if any `cmd/...` binary depends on it or on `contracttest`.
+- `make test` ok, `make lint` 0 issues, govulncheck: no vulnerabilities.
 
