@@ -1,5 +1,6 @@
 -- name: ListAudioTracks :many
-SELECT * FROM audio_tracks WHERE video_id = $1 ORDER BY position, created_at, id;
+-- Source streams in file order first, then uploaded languages in the order they were added.
+SELECT * FROM audio_tracks WHERE video_id = $1 ORDER BY (source = 'upload'), stream_index, position, created_at, id;
 
 -- name: GetAudioTrack :one
 SELECT * FROM audio_tracks WHERE id = $1;

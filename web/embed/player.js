@@ -206,4 +206,282 @@
   });
   window.MSPlayer.fullscreenMode = useNativeFS ? "native" : "pseudo";
   window.MSPlayer.toggleFullscreen = toggle;
+
+  // ---- audio languages and subtitles ---------------------------------------------------------
+  // Menus for the HLS alternate audio ("aud") and subtitle ("subs") groups. Cues are drawn by
+  // us above the watermark (also in the iPhone pseudo fullscreen); the browser's own cue
+  // rendering is kept hidden. The viewer's choice is remembered in localStorage.
+  var ENDONYM = { uz: "O\u02bbzbekcha", ru: "\u0420\u0443\u0441\u0441\u043a\u0438\u0439", en: "English",
+    kk: "\u049a\u0430\u0437\u0430\u049b\u0448\u0430", tg: "\u0422\u043e\u04b7\u0438\u043a\u04e3",
+    ky: "\u041a\u044b\u0440\u0433\u044b\u0437\u0447\u0430", tr: "T\u00fcrk\u00e7e" };
+  var UI = {
+    uz: { audio: "Audio tili", subs: "Subtitrlar", off: "O\u02bbchiq" },
+    ru: { audio: "\u042f\u0437\u044b\u043a \u0430\u0443\u0434\u0438\u043e", subs: "\u0421\u0443\u0431\u0442\u0438\u0442\u0440\u044b", off: "\u0412\u044b\u043a\u043b." },
+    en: { audio: "Audio language", subs: "Subtitles", off: "Off" }
+  };
+  var prefs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""])
+    .map(function (l) { return String(l).toLowerCase().split("-")[0]; });
+  var T = UI[prefs.filter(function (l) { return UI[l]; })[0] || "en"];
+  var store = {
+    get: function (k) { try { return window.localStorage.getItem("ms-player:" + k); } catch (e) { return null; } },
+    set: function (k, v) { try { window.localStorage.setItem("ms-player:" + k, v); } catch (e) { /* private mode */ } }
+  };
+  var lang2 = function (l) { return String(l || "").toLowerCase().split("-")[0]; };
+  var nameOf = function (t) { return t.name || t.label || ENDONYM[lang2(t.lang || t.language)] || lang2(t.lang || t.language) || "?"; };
+
+  var bar = document.createElement("div");
+  bar.className = "ctl-bar";
+  root.appendChild(bar);
+  bar.appendChild(fsBtn);
+  var cueBox = document.createElement("div");
+  cueBox.className = "cues";
+  cueBox.setAttribute("aria-live", "off");
+  cueBox.hidden = true;
+  root.appendChild(cueBox);
+
+  // A menu button with a role="menu" list of radio items; arrows, Home/End, Escape, Tab.
+  function makeMenu(id, label, text) {
+    var wrap = document.createElement("div");
+    wrap.className = "ctl-wrap";
+    wrap.hidden = true;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ctl-btn";
+    btn.id = id + "-btn";
+    btn.textContent = text;
+    btn.setAttribute("aria-haspopup", "menu");
+    btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-controls", id + "-menu");
+    btn.setAttribute("aria-label", label);
+    var menu = document.createElement("div");
+    menu.className = "ctl-menu";
+    menu.id = id + "-menu";
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", label);
+    menu.hidden = true;
+    wrap.appendChild(btn);
+    wrap.appendChild(menu);
+    bar.insertBefore(wrap, fsBtn);
+    var m = { wrap: wrap, btn: btn, menu: menu, label: label, onpick: null };
+    var items = function () { return Array.prototype.slice.call(menu.querySelectorAll("[role=menuitemradio]")); };
+    m.open = function (focusLast) {
+      closeAll();
+      menu.hidden = false;
+      bar.classList.add("open");
+      btn.setAttribute("aria-expanded", "true");
+      var list = items(), cur = menu.querySelector("[aria-checked=true]") || list[0];
+      (focusLast ? list[list.length - 1] : cur).focus();
+    };
+    m.close = function (refocus) {
+      if (menu.hidden) return;
+      menu.hidden = true;
+      bar.classList.remove("open");
+      btn.setAttribute("aria-expanded", "false");
+      if (refocus) btn.focus();
+    };
+    btn.addEventListener("click", function () { if (menu.hidden) m.open(false); else m.close(false); });
+    btn.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); m.open(e.key === "ArrowUp"); }
+    });
+    menu.addEventListener("keydown", function (e) {
+      var list = items(), i = list.indexOf(document.activeElement);
+      var go = function (n) { e.preventDefault(); list[(n + list.length) % list.length].focus(); };
+      switch (e.key) {
+        case "ArrowDown": go(i + 1); break;
+        case "ArrowUp": go(i - 1); break;
+        case "Home": go(0); break;
+        case "End": go(list.length - 1); break;
+        case "Escape": e.preventDefault(); m.close(true); break;
+        case "Tab": m.close(false); break;
+        case "Enter": case " ": e.preventDefault(); if (document.activeElement.click) document.activeElement.click(); break;
+      }
+    });
+    m.set = function (entries, current) { // entries: [{key, label, lang}]
+      menu.textContent = "";
+      entries.forEach(function (en) {
+        var it = document.createElement("button");
+        it.type = "button";
+        it.setAttribute("role", "menuitemradio");
+        it.setAttribute("aria-checked", en.key === current ? "true" : "false");
+        it.tabIndex = -1;
+        it.dataset.key = en.key;
+        if (en.lang) it.lang = en.lang;
+        it.textContent = en.label;
+        it.addEventListener("click", function () { m.close(true); if (m.onpick) m.onpick(en.key); });
+        menu.appendChild(it);
+      });
+    };
+    m.check = function (key) {
+      items().forEach(function (it) { it.setAttribute("aria-checked", it.dataset.key === key ? "true" : "false"); });
+    };
+    return m;
+  }
+  var menus = [];
+  function closeAll() { menus.forEach(function (m) { m.close(false); }); }
+  var audioMenu = makeMenu("audio", T.audio, "\u266b");
+  var subsMenu = makeMenu("subs", T.subs, "CC");
+  menus.push(audioMenu, subsMenu);
+  document.addEventListener("click", function (e) { if (!bar.contains(e.target)) closeAll(); });
+
+  // Track access for hls.js and for native HLS (Safari/iOS).
+  var A = {
+    list: function () {
+      if (hls) return hls.audioTracks.map(function (t, i) { return { key: String(i), label: nameOf(t), lang: lang2(t.lang), def: !!t.default }; });
+      var at = video.audioTracks, out = [];
+      for (var i = 0; at && i < at.length; i++) out.push({ key: String(i), label: nameOf(at[i]), lang: lang2(at[i].language), def: at[i].enabled });
+      return out;
+    },
+    current: function () {
+      if (hls) return String(hls.audioTrack);
+      var at = video.audioTracks;
+      for (var i = 0; at && i < at.length; i++) if (at[i].enabled) return String(i);
+      return "0";
+    },
+    select: function (key) {
+      var i = parseInt(key, 10);
+      if (hls) { hls.audioTrack = i; return; }
+      var at = video.audioTracks;
+      for (var j = 0; at && j < at.length; j++) at[j].enabled = j === i;
+    }
+  };
+  var nativeText = function () {
+    var out = [], tt = video.textTracks;
+    for (var i = 0; tt && i < tt.length; i++) if (tt[i].kind === "subtitles" || tt[i].kind === "captions" || tt[i].kind === "forced") out.push(tt[i]);
+    return out;
+  };
+  var S = {
+    list: function () {
+      if (hls) return hls.subtitleTracks.map(function (t, i) { return { key: String(i), label: nameOf(t), lang: lang2(t.lang), def: !!t.default, forced: !!t.forced }; });
+      return nativeText().map(function (t, i) { return { key: String(i), label: nameOf(t), lang: lang2(t.language), def: false, forced: t.kind === "forced" }; });
+    },
+    select: function (key) { // "off" or index
+      var i = key === "off" ? -1 : parseInt(key, 10);
+      if (hls) { hls.subtitleDisplay = false; hls.subtitleTrack = i; }
+      nativeText().forEach(function (t, j) { if (!hls) t.mode = j === i ? "hidden" : "disabled"; });
+      hookCues();
+    }
+  };
+  var chosenSubs = "off";
+
+  // Cues: render the active cues of the selected (hidden) text track.
+  function renderCues() {
+    cueBox.textContent = "";
+    var shown = 0;
+    nativeText().forEach(function (t) {
+      if (t.mode === "showing") t.mode = "hidden"; // we draw the cues ourselves
+      if (t.mode !== "hidden" || !t.activeCues) return;
+      for (var i = 0; i < t.activeCues.length; i++) {
+        var c = t.activeCues[i], line = document.createElement("div");
+        line.className = "cue";
+        if (typeof c.getCueAsHTML === "function") line.appendChild(c.getCueAsHTML());
+        else line.textContent = String(c.text || "").replace(/<[^>]*>/g, "");
+        cueBox.appendChild(line);
+        shown++;
+      }
+    });
+    cueBox.hidden = shown === 0;
+    root.dataset.cue = cueBox.textContent;
+  }
+  function hookCues() {
+    nativeText().forEach(function (t) {
+      if (!t.msHooked) { t.msHooked = true; t.addEventListener("cuechange", renderCues); }
+    });
+    renderCues();
+  }
+  if (video.textTracks && video.textTracks.addEventListener) {
+    video.textTracks.addEventListener("addtrack", hookCues);
+    video.textTracks.addEventListener("change", function () { setTimeout(renderCues, 0); });
+  }
+
+  // Preferred choice: stored by the viewer, else the browser's languages, else the video's default.
+  function pick(list, stored, useBrowser) {
+    var byLang = function (l) { return list.filter(function (t) { return t.lang === l && !t.forced; })[0]; };
+    if (stored && byLang(stored)) return byLang(stored).key;
+    if (useBrowser) {
+      for (var i = 0; i < prefs.length; i++) if (byLang(prefs[i])) return byLang(prefs[i]).key;
+    }
+    var d = list.filter(function (t) { return t.def && !t.forced; })[0];
+    return d ? d.key : null;
+  }
+  function audioLang() {
+    var cur = A.current(), t = A.list().filter(function (x) { return x.key === cur; })[0];
+    return t ? t.lang : "";
+  }
+  function applySubs(key) { // forced subtitles follow the audio language when subtitles are off
+    var list = S.list();
+    var real = key;
+    if (key === "off") {
+      var f = list.filter(function (t) { return t.forced && t.lang === audioLang(); })[0];
+      if (f) real = f.key;
+    }
+    S.select(real);
+    subsMenu.check(key);
+    var t = list.filter(function (x) { return x.key === key; })[0];
+    root.dataset.subsLang = t ? t.lang : "off";
+    subsMenu.btn.classList.toggle("on", key !== "off");
+    subsMenu.btn.setAttribute("aria-label", T.subs + ": " + (t ? t.label : T.off));
+  }
+  function refreshAudioLabel() {
+    var cur = A.current(), t = A.list().filter(function (x) { return x.key === cur; })[0];
+    audioMenu.check(cur);
+    root.dataset.audioLang = t ? t.lang : "";
+    audioMenu.btn.textContent = t && t.lang && t.lang !== "und" ? t.lang.toUpperCase() : "\u266b";
+    audioMenu.btn.setAttribute("aria-label", T.audio + ": " + (t ? t.label : ""));
+  }
+  var initialised = { audio: false, subs: false };
+  function setupAudio() {
+    var list = A.list();
+    audioMenu.wrap.hidden = list.length < 2;
+    audioMenu.set(list, A.current());
+    if (!initialised.audio && list.length) {
+      initialised.audio = true;
+      var k = pick(list, store.get("audio"), true);
+      if (k !== null && k !== A.current()) A.select(k);
+    }
+    refreshAudioLabel();
+  }
+  function setupSubs() {
+    var list = S.list().filter(function (t) { return !t.forced; });
+    subsMenu.wrap.hidden = list.length === 0;
+    var entries = [{ key: "off", label: T.off }].concat(list);
+    if (!initialised.subs && S.list().length) {
+      initialised.subs = true;
+      var stored = store.get("subs");
+      chosenSubs = stored === "off" ? "off" : (pick(list, stored, false) || "off");
+    }
+    subsMenu.set(entries, chosenSubs);
+    applySubs(chosenSubs);
+  }
+  audioMenu.onpick = function (key) {
+    A.select(key);
+    var t = A.list().filter(function (x) { return x.key === key; })[0];
+    if (t) store.set("audio", t.lang);
+    refreshAudioLabel();
+    applySubs(chosenSubs); // forced subtitles follow the audio
+  };
+  subsMenu.onpick = function (key) {
+    chosenSubs = key;
+    var t = S.list().filter(function (x) { return x.key === key; })[0];
+    store.set("subs", t ? t.lang : "off");
+    applySubs(key);
+  };
+  if (hls) {
+    hls.subtitleDisplay = false;
+    hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, setupAudio);
+    hls.on(window.Hls.Events.AUDIO_TRACK_SWITCHED, refreshAudioLabel);
+    hls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, setupSubs);
+    hls.on(window.Hls.Events.MANIFEST_PARSED, function () { setupAudio(); setupSubs(); });
+  } else {
+    video.addEventListener("loadedmetadata", function () { setupAudio(); setupSubs(); });
+    if (video.audioTracks && video.audioTracks.addEventListener) video.audioTracks.addEventListener("change", refreshAudioLabel);
+  }
+  window.MSPlayer.tracks = {
+    audio: function () { return { list: A.list(), current: A.current() }; },
+    subtitles: function () { return { list: S.list(), current: chosenSubs }; },
+    setAudio: function (lang) { var t = A.list().filter(function (x) { return x.lang === lang; })[0]; if (t) audioMenu.onpick(t.key); },
+    setSubtitles: function (lang) {
+      var t = S.list().filter(function (x) { return x.lang === lang && !x.forced; })[0];
+      subsMenu.onpick(t ? t.key : "off");
+    }
+  };
 })();

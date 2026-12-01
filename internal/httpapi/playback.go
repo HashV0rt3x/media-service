@@ -110,8 +110,10 @@ type errorPage struct {
 	Message      string
 }
 
+// embedCSP: no inline script or style. media-src data: is for the empty <track src="data:,WEBVTT">
+// elements hls.js creates for subtitle tracks (media data cannot run script).
 const embedCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
-	"media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; "
+	"media-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; "
 
 func setPageHeaders(w http.ResponseWriter, frameAncestors string) {
 	h := w.Header()

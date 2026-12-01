@@ -341,9 +341,10 @@ func (q *Queries) GetSubtitleTrack(ctx context.Context, id string) (SubtitleTrac
 }
 
 const listAudioTracks = `-- name: ListAudioTracks :many
-SELECT id, tenant_id, video_id, language, label, source, stream_index, is_default, status, error, dir, codecs, bitrate_bps, channels, size_bytes, upload_size_bytes, duration_seconds, position, created_at, updated_at FROM audio_tracks WHERE video_id = $1 ORDER BY position, created_at, id
+SELECT id, tenant_id, video_id, language, label, source, stream_index, is_default, status, error, dir, codecs, bitrate_bps, channels, size_bytes, upload_size_bytes, duration_seconds, position, created_at, updated_at FROM audio_tracks WHERE video_id = $1 ORDER BY (source = 'upload'), stream_index, position, created_at, id
 `
 
+// Source streams in file order first, then uploaded languages in the order they were added.
 func (q *Queries) ListAudioTracks(ctx context.Context, videoID string) ([]AudioTrack, error) {
 	rows, err := q.db.Query(ctx, listAudioTracks, videoID)
 	if err != nil {
