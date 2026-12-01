@@ -1218,18 +1218,24 @@ func (q *Queries) SetReplacementStatus(ctx context.Context, arg SetReplacementSt
 
 const setTenantCompat = `-- name: SetTenantCompat :one
 UPDATE tenants SET compat_strict_done = $1, compat_stable_hls_link = $2,
-    updated_at = now()
-WHERE id = $3 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link
+    compat_tokenless_embed = $3, updated_at = now()
+WHERE id = $4 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link, compat_tokenless_embed
 `
 
 type SetTenantCompatParams struct {
-	CompatStrictDone    bool
-	CompatStableHlsLink bool
-	ID                  string
+	CompatStrictDone     bool
+	CompatStableHlsLink  bool
+	CompatTokenlessEmbed bool
+	ID                   string
 }
 
 func (q *Queries) SetTenantCompat(ctx context.Context, arg SetTenantCompatParams) (Tenant, error) {
-	row := q.db.QueryRow(ctx, setTenantCompat, arg.CompatStrictDone, arg.CompatStableHlsLink, arg.ID)
+	row := q.db.QueryRow(ctx, setTenantCompat,
+		arg.CompatStrictDone,
+		arg.CompatStableHlsLink,
+		arg.CompatTokenlessEmbed,
+		arg.ID,
+	)
 	var i Tenant
 	err := row.Scan(
 		&i.ID,
@@ -1246,6 +1252,7 @@ func (q *Queries) SetTenantCompat(ctx context.Context, arg SetTenantCompatParams
 		&i.BurninScale,
 		&i.CompatStrictDone,
 		&i.CompatStableHlsLink,
+		&i.CompatTokenlessEmbed,
 	)
 	return i, err
 }

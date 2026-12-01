@@ -198,20 +198,21 @@ type SubtitleTrack struct {
 }
 
 type Tenant struct {
-	ID                  string
-	Name                string
-	AllowedDomains      []string
-	MaxUploadBytes      int64
-	MaxDurationSeconds  int32
-	StorageQuotaBytes   int64
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
-	BurninLogoKey       *string
-	BurninPosition      string
-	BurninOpacity       float32
-	BurninScale         float32
-	CompatStrictDone    bool
-	CompatStableHlsLink bool
+	ID                   string
+	Name                 string
+	AllowedDomains       []string
+	MaxUploadBytes       int64
+	MaxDurationSeconds   int32
+	StorageQuotaBytes    int64
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	BurninLogoKey        *string
+	BurninPosition       string
+	BurninOpacity        float32
+	BurninScale          float32
+	CompatStrictDone     bool
+	CompatStableHlsLink  bool
+	CompatTokenlessEmbed bool
 }
 
 type TrackGarbage struct {

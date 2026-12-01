@@ -143,6 +143,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"compat.scope_read": "O'qish", "compat.scope_write": "Yozish", "compat.scope_delete": "O'chirish",
 		"compat.settings": "Moslik API sozlamalari", "compat.settings_help": "Faqat moslik API'siga ta'sir qiladi; asosiy API va pleyer o'zgarmaydi.",
 		"compat.strict_done": "Barcha sifatlar tayyor bo'lgandagina \"done\" holati", "compat.strict_done_hint": "O'chiq bo'lsa, video birinchi sifat bilan ijro etila boshlashi bilan \"done\" bo'ladi (progress 100 dan kichik).",
+		"compat.tokenless": "Moslik pleyerida tokensiz sahifalar", "compat.tokenless_hint": "Yoqilsa, \"anywhere\" videolar to'g'ridan-to'g'ri havola orqali ham, domen ro'yxatli videolar faqat shu domenlardagi iframe ichida tokensiz ijro etiladi. Tomoshabin nomli watermark bo'lmaydi (faqat kompaniya nomi/logotipi). Faqat platforma administratori o'zgartiradi.",
 		"compat.stable_hls": "Doimiy hls_link", "compat.stable_hls_hint": "Yoqilsa, hls_link o'zgarmaydigan manzil bo'ladi va har so'rovda yangi imzolangan havolaga yo'naltiradi. Havolani bilgan har kim videoni ko'ra oladi — ADR 0013 ga qarang.",
 
 		"videos.search_ph": "Sarlavha yoki ID", "videos.include_deleted": "O'chirilganlarni ham", "videos.none": "Videolar topilmadi.",
@@ -330,6 +331,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"compat.scope_read": "Read", "compat.scope_write": "Write", "compat.scope_delete": "Delete",
 		"compat.settings": "Compatibility API settings", "compat.settings_help": "Affects only the compatibility API; the main API and player are unchanged.",
 		"compat.strict_done": "Report \"done\" only when every quality is ready", "compat.strict_done_hint": "When off, a video is \"done\" as soon as its first quality plays (progress below 100).",
+		"compat.tokenless": "Token-less pages on the compatibility player", "compat.tokenless_hint": "When on, \"anywhere\" videos play from a direct link and in any page; videos with a domain list play only inside an iframe on those domains — without a signed token. There is no viewer watermark (company name/logo only). Platform administrators only.",
 		"compat.stable_hls": "Stable hls_link", "compat.stable_hls_hint": "When on, hls_link is a permanent address that redirects to a freshly signed link on every request. Anyone who has the link can play the video — see ADR 0013.",
 
 		"videos.search_ph": "Title or ID", "videos.include_deleted": "Include deleted", "videos.none": "No videos found.",
