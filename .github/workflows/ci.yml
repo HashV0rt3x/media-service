@@ -119,21 +119,24 @@ jobs:
         env:
           ARM64_RUNNER: ${{ vars.ARM64_RUNNER }}
         run: |
-          # every service with a build section, all profiles, without interpolation (the file
-          # requires secrets via ${VAR:?}); the image name is "media-service-<name>"
-          images=$(docker compose -f docker-compose.yml --profile '*' config --no-interpolate --format json | jq -c --arg root "$PWD" '
+          set -euo pipefail
+          # Read docker-compose.yml itself (yq resolves the YAML anchors) instead of asking the
+          # docker compose CLI, whose flags differ between versions. Every service with a build
+          # section is an image; its name comes from "media-service-<name>" in the image field.
+          yq --version
+          images=$(yq -o=json 'explode(.)' docker-compose.yml | jq -c '
             [.services | to_entries[] | select(.value.build != null) | .value as $s
-             | ($s.build.context | if . == $root then "." else ltrimstr($root + "/") end) as $ctx
+             | ($s.build.context // ".") as $ctx
              | {name: (($s.image // "") | capture("media-service-(?<n>[a-z0-9-]+)").n // .key),
                 context: $ctx,
                 file: ($ctx + "/" + ($s.build.dockerfile // "Dockerfile")),
                 target: ($s.build.target // "")}]
             | unique_by(.name)')
-          if [ "$(jq length <<<"$images")" -eq 0 ]; then
+          if ! jq -e 'type == "array" and length > 0' <<<"$images" >/dev/null; then
             echo "::error::no images with a build section found in docker-compose.yml"; exit 1
           fi
           arm_runner="${ARM64_RUNNER:-ubuntu-24.04}"
-          arm_qemu=$([ -n "$ARM64_RUNNER" ] && echo false || echo true)
+          arm_qemu=$([ -n "${ARM64_RUNNER:-}" ] && echo false || echo true)
           builds=$(jq -c --arg r "$arm_runner" --argjson q "$arm_qemu" '{include: [.[] |
             (. + {arch: "amd64", platform: "linux/amd64", runner: "ubuntu-24.04", qemu: false}),
             (. + {arch: "arm64", platform: "linux/arm64", runner: $r, qemu: $q})]}' <<<"$images")
