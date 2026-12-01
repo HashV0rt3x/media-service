@@ -5,9 +5,8 @@
 
 ## Status
 
-- **Current phase:** 12 — Admin v2 (branch `feat/admin-v2`) — **done**: all "Done when" criteria verified (table at the end). Parts 1 (design, palette B),
-  2 (users, roles, tenant isolation) and 3 (folders, folder upload) are complete; branch not yet
-  merged to `main`. Next: owner items 13–17 under "Needs Jaloliddin", then the pilot decision.
+- **Current phase:** 13 — Multi-language audio and subtitles (branch `feat/multilang`, from
+  `feat/admin-v2`) — **in progress**. Phase 12 is done (branch `feat/admin-v2`, not merged).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -28,6 +27,7 @@
 | 10 | Admin dashboard | done |
 | 11 | Pilot decision | not a code phase (owner) |
 | 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
+| 13 | Multi-language audio and subtitles | in progress |
 
 ## Environment (Phase 0)
 
@@ -1058,4 +1058,56 @@ reload-safe), duplicate handling, role checks; Playwright in Chrome/Firefox/WebK
 - Also fixed: primary buttons flashed pale on hover (the gradient vanished while the hover colour
   faded in from transparent); the hover colour now sits under the gradient.
 - Temporary accounts used for the runs were deleted afterwards.
+
+## Phase 13 — Multi-language audio and subtitles
+
+### Plan
+**Packaging.** New transcodes publish video and audio separately: video renditions are encoded
+once without audio (`360p/…`), every source audio stream is encoded once to AAC-LC 128 kb/s
+stereo into its own HLS fMP4 rendition (`audio/<dir>/…`), and the master playlist links them with
+`EXT-X-MEDIA TYPE=AUDIO,GROUP-ID="aud"` (one group shared by all variants). Subtitles are
+segmented WebVTT (`subs/<dir>/index.m3u8` + `seg_NNNNN.vtt`, `EXT-X-MEDIA TYPE=SUBTITLES`).
+Every new or changed track gets a fresh random directory name (segments are cached `immutable`
+for a year); replaced directories are deleted later by the maintenance job. Videos transcoded
+before this phase keep their muxed audio (`videos.audio_layout = 'muxed'`); they get subtitles,
+and extra audio languages need a one-time re-transcode (explicit error, documented).
+
+**Data.** Migration: `audio_tracks` and `subtitle_tracks` (tenant-scoped with composite FKs,
+language, label, default/forced flags, offset, status, storage dir, one default per video by
+partial unique index, unique label per video), `videos.audio_layout`, `videos.ignored_streams`,
+`track_garbage` (directories to delete after a grace period).
+
+**Code.**
+- `internal/lang`: ISO 639-1/639-2 mapping, endonyms (Oʻzbekcha, Русский, English, …), sidecar
+  suffix parsing.
+- `internal/subtitle`: encoding detection (UTF-8, UTF-8 BOM, UTF-16 LE/BE, Windows-1251
+  fallback), SRT and WebVTT parsers with line-numbered errors, cue sanitizer (only `b`/`i`/`u`,
+  entities re-escaped, `script`/`style` content dropped), offset, HLS segmentation.
+- `internal/tracks`: track service (CRUD, validation, events) and the master playlist writer
+  shared by api and worker, serialised per video with a transaction-level advisory lock.
+- Worker: probe lists every audio/subtitle stream; audio tracks encoded before the first video
+  rendition (fast publish still works); text subtitle streams extracted and sanitised;
+  image-based ones recorded as ignored with a reason; new job `audio_track` for uploaded audio
+  (ffprobe, duration ±1 s check, AAC encode) — never a video transcode.
+- API: `GET /v1/videos/{id}/tracks`, subtitles add/replace/patch/delete, audio track
+  create (returns a tus upload token scoped to the track)/patch/delete; tus accepts uploads
+  for audio tracks; webhook `video.tracks_updated`.
+- nginx: allow `audio/…` and `subs/…` file names, `text/vtt`.
+- Admin: "Til va subtitrlar" tab on the video page (list, upload, replace, rename, offset,
+  default, forced, delete, language for untagged audio, add audio); viewers read-only;
+  routes in the role matrix and IDOR tests. Folder upload matches sidecars
+  (`name.uz.srt`, `name.ru.vtt`, `name.ru.m4a`) and shows matches before starting.
+- Player: audio and subtitle menus (buttons + `role=menu` with arrow keys/Escape), endonym
+  labels, default from video or browser language, choice remembered in `localStorage`
+  (try/catch); cues rendered in an overlay above the watermark, also in the iOS pseudo
+  fullscreen.
+
+**Tests.** Unit (encodings, Uzbek characters, malicious SRT, line-numbered errors, offsets,
+segmentation, master playlist, sidecar matching), integration (tracks service, API and admin
+routes, role matrix/IDOR, "no transcode job" on subtitle add, audio duration check, worker with
+a real 2-language source), Playwright in Chrome/Firefox/WebKit (audio switch, subtitles, iPhone
+emulation), screenshots, ADR 0012.
+
+### Done when
+- See docs/ROADMAP.md, 13-bosqich.
 
