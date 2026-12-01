@@ -259,8 +259,13 @@ func TestNotLinkedIntoCommands(t *testing.T) {
 		t.Fatalf("go list: %v\n%s", err, out)
 	}
 	for _, line := range strings.Split(string(out), "\n") {
-		if strings.HasPrefix(line, "github.com/getkin/kin-openapi") || strings.Contains(line, "/contracttest") {
-			t.Fatalf("a command depends on %s (test-only)", line)
+		// Test and build tools only (ADR 0013 D3, widened by ADR 0014): the spec parser, the
+		// documentation generator and its YAML reader never ship in a binary.
+		if strings.HasPrefix(line, "github.com/getkin/kin-openapi") || strings.Contains(line, "/contracttest") ||
+			strings.HasPrefix(line, "go.yaml.in/yaml") || strings.HasPrefix(line, "gopkg.in/yaml") ||
+			strings.HasSuffix(line, "/internal/docsgen") || strings.HasSuffix(line, "/internal/docsmd") ||
+			strings.Contains(line, "/tools/") {
+			t.Fatalf("a command depends on %s (test and build tools only)", line)
 		}
 	}
 }

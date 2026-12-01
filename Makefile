@@ -104,6 +104,14 @@ test-integration: .env engine ## Start Postgres and run all tests against it
 	TEST_DATABASE_URL="postgres://media:$${POSTGRES_PASSWORD}@127.0.0.1:$${POSTGRES_PORT:-55432}/media?sslmode=disable" \
 	$(GO) test -race -count=1 -p 1 ./...
 
+.PHONY: docs-html
+docs-html: ## Generate docs-site/integration.html from the API specs, examples and guides
+	$(GO) run ./tools/gendocs
+
+.PHONY: docs-check
+docs-check: ## Fail if docs-site/integration.html is not the generator's output
+	$(GO) run ./tools/gendocs -check
+
 .PHONY: lint
 lint: ## go vet + golangci-lint
 	$(GO) vet ./...
