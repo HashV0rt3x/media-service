@@ -58,9 +58,41 @@ single-file upload only. It also needed a modern, consistent look.
   object's tenant when a platform admin acts on it) and the client IP; tenant admins see only
   their tenant's entries. Permission denials are audited (`access.denied`).
 
+### Folders and folder upload
+- `folders` (per tenant, nested, max 20 levels, names unique per parent case-insensitively,
+  1–255 characters without slashes/control characters). **Composite foreign keys**
+  `(tenant_id, parent_id)` and `(tenant_id, folder_id)` make a parent or a video folder in another
+  tenant impossible in the database, below the handler checks (`folderInScope` → 404).
+- Browsing lives in the Videos page (breadcrumbs, folder tiles, the folder's own videos); any
+  search filter switches to a flat search over the tenant that names each video's folder.
+  Create/rename/move (cycle and depth checks) need `edit`; deleting a non-empty folder needs a
+  confirmation enforced by the server (GET confirmation page, POST with `confirm=1`); its videos
+  are soft-deleted exactly like single deletes (events, purge jobs), the folders cascade.
+- Upload: files, multiple files, folders through `webkitdirectory` and drag-and-drop
+  (`webkitGetAsEntry`, `readEntries` until empty). Only video files are queued (extension + MIME);
+  the server still validates every file with ffprobe. `POST /admin/upload/folders` creates the
+  folder paths below the chosen folder (get-or-create, idempotent) and the browser maps each file
+  to its folder. Title = file name without extension (server-side).
+- Duplicate names: `video.Service.CreateIn` checks for an existing live video with the same title
+  in the folder **after locking the tenant row** (the quota check already does), so the check is
+  serialised per tenant: `reject` → 409 and the browser asks skip / replace / keep both (with
+  "apply to all"); `replace` soft-deletes the old video(s) in the same transaction (needs `edit`);
+  `keep` picks the first free "title (n)". The public API keeps allowing duplicate titles.
+- Queue: at most 3 parallel tus uploads (8 MiB chunks), per-file and overall progress, pause/resume
+  all, retry failed, state in `localStorage`. Browsers do not keep file handles across a reload,
+  so after a reload unfinished items wait until the same files are chosen or dropped again; they
+  are matched by tenant, destination, relative path, size and mtime and resume from the server's
+  offset (tus fingerprint includes the video id). Upload tokens live 24 h; older items start over.
+- tus `Location` now follows the request origin (relative base path, forwarded headers only behind
+  a trusted proxy). The absolute `PUBLIC_BASE_URL` broke uploads from a second origin of the same
+  deployment under `connect-src 'self'`.
+
 ## Consequences
 - A new admin route without an entry in the test's route→permission table fails
   `TestRoleMatrix`; IDOR tests cover every object kind. This is the guard against regressions.
 - Tenant users see jobs, storage and failures of their tenant only (queue counts are joined to
   the owning video or webhook delivery).
-- Platform admins still see everything; there is no "acting as tenant" mode.
+- Platform admins still see everything; there is no "acting as tenant" mode. Grafana links are
+  shown to platform admins only (Grafana shows every tenant's metrics).
+- Folder upload after a reload needs the user to choose the same files again (documented in the
+  UI); a File System Access API based resume would be Chromium-only.

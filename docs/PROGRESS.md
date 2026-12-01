@@ -5,9 +5,9 @@
 
 ## Status
 
-- **Current phase:** 12 — Admin v2 (branch `feat/admin-v2`). Part 1 design approved; **Part 2
-  (users, roles, tenant isolation) done** (tests below). Now: Part 3 (folders + folder upload),
-  then screenshots of every page and the final Phase 12 evidence.
+- **Current phase:** 12 — Admin v2 (branch `feat/admin-v2`) — **done**: all "Done when" criteria verified (table at the end). Parts 1 (design, palette B),
+  2 (users, roles, tenant isolation) and 3 (folders, folder upload) are complete; branch not yet
+  merged to `main`. Next: owner items 13–17 under "Needs Jaloliddin", then the pilot decision.
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -27,7 +27,7 @@
 | 9 | Hardening | done (Swarm deploy untested on a real cluster) |
 | 10 | Admin dashboard | done |
 | 11 | Pilot decision | not a code phase (owner) |
-| 12 | Admin v2: design, roles, folder upload | in progress (design gate) |
+| 12 | Admin v2: design, roles, folder upload | done (2026-12-01) |
 
 ## Environment (Phase 0)
 
@@ -71,8 +71,8 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
    never deployed (no Swarm here). Needed: registry path (`REGISTRY`), public domain + TLS for
    `PUBLIC_BASE_URL`, node labels, `/srv/media` disk, Swarm secrets (docs/deploy.md), then a
    test deploy on the MyRobo ARM64 nodes.
-10. **Admin accounts** — create the real operators with `mediactl admin create` (only
-    `ops@media.local` exists in dev). Decide whether `/admin` is reachable only from an office/VPN
+10. **Admin accounts** — create the real platform operators with `mediactl admin create`;
+    tenant users (MyRobo staff) are invited from Users in the panel (Phase 12). Decide whether `/admin` is reachable only from an office/VPN
     IP range (recommended; do it at the TLS proxy). A QR code for 2FA enrolment was skipped (would
     need a new dependency) — say if you want it.
 11. **Docker path of the root compose** — verified with rootless podman (`podman compose`).
@@ -86,6 +86,22 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
     old observability compose (the new file uses `grafana`, `prometheus`, `loki`).
 9. **Off-host backups** — set `RESTIC_REPOSITORY` to an SFTP/S3 target and copy `pg/` dumps
    off the server; decide the retention you need.
+13. **Failing demo webhook** — `https://lms.example.invalid/hooks/media` on the Demo tenant (kept on
+    request); it keeps ~200 retrying deliveries in the queue. **Remove before the pilot**
+    (`DELETE /v1/webhooks/{id}` with the demo key).
+14. **Invite delivery** — the panel shows a single-use invite link that the admin sends to the
+    person (chat, e-mail by hand). Automatic invite e-mails need an SMTP decision (provider,
+    sender address); say if you want them.
+15. **Folder drag-and-drop on real desktops** — folder upload is verified in Chrome, Firefox and
+    WebKit through the folder picker (automated). Dropping a folder from the OS file manager
+    (`webkitGetAsEntry`) cannot be automated here; please drag one course folder once in Chrome,
+    Firefox and Safari before the pilot.
+16. **Dev data from Phase 12 tests** (dev database only): folder "Robototexnika kursi" (≈25 small
+    videos), tenant "Akademiya" and 6 seed videos from the screenshot runs. Delete if unwanted.
+    Your `admin@media.local` has 2FA enabled (done in the browser at 09:39 on 2026-12-01, not by
+    me); all browser runs used temporary accounts, which are deleted.
+17. **`PUBLIC_BASE_URL` in production** must be the address people open: invite links are built
+    from it.
 
 ## Decisions log
 
@@ -939,4 +955,42 @@ reload-safe), duplicate handling, role checks; Playwright in Chrome/Firefox/WebK
     `access.denied` audited.
   - `TestNavigationFollowsRole`: menus show only usable entries (cosmetic).
 - `make test-integration`: all packages ok. `make lint`: 0 issues.
+
+### Evidence — Part 3: folders and folder upload (2026-12-01)
+- Migration `00007_folders.sql` (folders, `videos.folder_id`, composite tenant foreign keys,
+  case-insensitive unique names per parent). Code: `internal/admin/folders.go`, folder browsing in
+  `pages.go`/`videos.html`, `folder_delete.html`, new `upload.html` + `upload.js` (queue),
+  `video.Service.CreateIn` (folder + duplicate modes). Design: ADR 0011.
+- Go tests (real Postgres): `TestFolders` (create/duplicate/invalid names, rename, move, cycles,
+  20-level limit, idempotent folder paths, titles from file names, 409 / keep both "(2)", "(3)" /
+  replace, folder view vs. flat search, confirm-before-delete, empty delete, audit, viewer
+  read-only), `TestCreateInFolderAndDuplicates` (service; DB refuses another tenant's folder),
+  `TestTitleFromFilename`, `TestCleanFolderName`; role matrix and IDOR extended to the 6 folder
+  routes and to B's folder IDs inside A's create/move/upload/folder-path requests.
+- Browser e2e `e2e/folder_upload_e2e.py` with `e2e/make_folder_fixture.py` (nested "Kurs": 21
+  videos in mp4/mov/mkv/webm/avi on 3 levels incl. a 20.6 MB file, 6 non-video files), run in
+  **Chrome, Firefox and WebKit: 15/15 checks each** — destination folder made in the UI; folder
+  picker; 6 non-video files skipped; the 20 MB file's 2nd chunk refused, page reloaded → it waits
+  for the file, resume note shown (and hidden before); same folder chosen again → resumed at
+  offset 8 388 608 (not 0), no video created twice; folder tree and titles read back through the
+  UI equal the fixture; non-video names absent; duplicate → keep both → "(2)", skip → unchanged;
+  uploads transcode to ready; no console/CSP errors (WebKit: Playwright's screenshot tool injects
+  a `<style>` that the CSP refuses — counted apart, the app produces none; a WebKit run without
+  screenshots had zero console errors).
+- Found and fixed on the way: tus `Location` used `PUBLIC_BASE_URL`, so uploads from the https
+  listener (WebKit) were blocked by `connect-src 'self'` — now relative/request-based, with a
+  regression test (`TestUploadLocationFollowsRequestOrigin`); the `[hidden]` resume note was
+  always visible (`.flash` display) — fixed and asserted; mobile icon-only page actions hid their
+  text from screen readers (`display:none`) — now visually hidden, and the label check counts only
+  rendered text; Grafana links hidden from tenant users (tested).
+
+### Phase 12 — Done when (verified 2026-12-01)
+| Criterion | Evidence |
+|---|---|
+| Design approved and applied to all pages; sidebar on desktop and mobile; both themes | approved round 3; `e2e/admin_shots.py` **111/111 checks**, 100 screenshots in `docs/admin-screenshots/v2/` (every page × desktop/mobile × light/dark, role views, drawer, collapsed sidebar, English): no horizontal scroll, images sized/loaded, 3D icons never upscaled, every control labelled, 26 colour pairs ≥ 4.5:1 per page, theme per user, no console errors |
+| Role matrix, cross-tenant, IDOR, invite tests pass | `TestRoleMatrix` (41 routes — all non-public ones except logout — × 5 users), `TestIDORCrossTenant`, `TestInvites`, `TestLastAdminAndSelfProtection`, `TestUserManagementAndAudit`, `TestFolders` — `make test-integration`: all 12 packages ok |
+| tests, lint, govulncheck, Trivy (no HIGH/CRITICAL) | `make test-integration` ok, `make lint` 0 issues, `make security`: govulncheck "No vulnerabilities found"; Trivy 0.76.2 HIGH/CRITICAL on the api and worker images (alpine 3.24.4 packages, api/worker/mediactl binaries): **0** |
+| Nested folder (≥20 videos + non-video files) uploads in Chrome, Firefox, WebKit; structure kept; titles = file names; non-videos skipped; interrupted upload resumes after reload | `e2e/folder_upload_e2e.py` 15/15 in each browser (above); screenshots `docs/admin-screenshots/v2/e2e/` |
+| Updated screenshots of every page | `docs/admin-screenshots/v2/` (index in `docs/admin-screenshots/README.md`) |
+| New ADR; evidence in PROGRESS | `docs/adr/0011-admin-v2-roles-folders.md`; this section |
 
