@@ -158,4 +158,3 @@ func (c *Client) Resume(ctx context.Context, uploadURL string, src io.ReadSeeker
 	}
 	return nil
 }
-
