@@ -133,7 +133,7 @@ jobs:
         run: make DOCKER=docker DOCS_PORT=8000 docs-e2e
       - name: Stack logs (on failure)
         if: failure()
-        run: docker compose logs --no-color --tail=300 api worker nginx
+        run: docker compose logs --no-color --tail=300 prepare init api worker nginx
 
   images:
     name: discover images

@@ -63,16 +63,19 @@ services:
       timeout: 3s
       retries: 30
 
-  # One-shot: media volume owned by the app user (uid 10001) + self-signed dev TLS certificate.
+  # One-shot: media and init-state volumes owned by the app user (uid 10001) + self-signed dev TLS
+  # certificate. Docker creates new named volumes owned by root (podman gives them to the
+  # container user), so without the chown init cannot write /state.
   prepare:
     <<: *oneshot
     build: *api-build
     image: localhost/media-service-api:local
     user: "0:0"
-    entrypoint: ["sh", "-c", "chown 10001:10001 /data/media && chmod 0755 /data/media && mediactl dev-cert --dir /certs --hosts localhost,127.0.0.1"]
+    entrypoint: ["sh", "-c", "chown 10001:10001 /data/media /state && chmod 0755 /data/media && chmod 0700 /state && mediactl dev-cert --dir /certs --hosts localhost,127.0.0.1"]
     volumes:
       - media:/data/media
       - certs:/certs
+      - init-state:/state
 
   # One-shot: goose + River migrations.
   migrate:

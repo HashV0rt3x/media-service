@@ -55,7 +55,7 @@ define start_stack
 	$(COMPOSE) $(1) up -d --no-recreate init
 	@$(COMPOSE) wait init >/dev/null 2>&1; rc=$$?; \
 	$(COMPOSE) logs --no-log-prefix init 2>/dev/null | sed -n '/^=====/,$$p' | tail -n 16; \
-	if [ $$rc -ne 0 ]; then echo "init failed, see: $(COMPOSE) logs init"; exit 1; fi
+	if [ $$rc -ne 0 ]; then $(COMPOSE) logs --no-log-prefix --tail=30 init; echo "init failed, see: $(COMPOSE) logs init"; exit 1; fi
 endef
 
 .PHONY: up
