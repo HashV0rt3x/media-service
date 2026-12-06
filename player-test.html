@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video pleyer testi</title>
+<style>
+  :root{
+    --bg:#f6f8fb; --card:#fff; --text:#0f172a; --muted:#475569; --border:#dbe2ea;
+    --accent:#2563eb; --accent-2:#1d4ed8; --ok:#15803d; --warn:#b45309; --err:#b91c1c;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#1c1f26; --card:#252a33; --text:#f1f5f9; --muted:#cbd5e1; --border:#3a414d;
+           --accent:#82a8ff; --accent-2:#a5c0ff; --ok:#4ade80; --warn:#fbbf24; --err:#f87171; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  header{padding:16px 20px;border-bottom:1px solid var(--border);background:var(--card)}
+  header h1{margin:0;font-size:18px;font-weight:600}
+  header p{margin:4px 0 0;color:var(--muted);font-size:13px}
+  main{max-width:1200px;margin:0 auto;padding:20px;display:grid;grid-template-columns:420px 1fr;gap:20px}
+  @media (max-width:900px){ main{grid-template-columns:1fr} }
+  .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px}
+  .card h2{margin:0 0 12px;font-size:15px;font-weight:600}
+  label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
+  input,textarea,select{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:13px var(--mono)}
+  textarea{min-height:110px;resize:vertical}
+  .hint{font-size:12px;color:var(--muted);margin-top:4px}
+  .tabs{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+  .tabs button{flex:1;min-width:110px}
+  button{padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:600 13px system-ui;cursor:pointer}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  @media (prefers-color-scheme: dark){ button.primary{color:#0f172a} }
+  button.active{border-color:var(--accent);color:var(--accent)}
+  .row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  .stage{aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+  .stage iframe,.stage video{width:100%;height:100%;border:0;display:block}
+  .placeholder{color:#94a3b8;font-size:14px;text-align:center;padding:20px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:12px}
+  .stat{border:1px solid var(--border);border-radius:8px;padding:8px 10px}
+  .stat b{display:block;font-size:12px;color:var(--muted);font-weight:600}
+  .stat span{font:600 14px var(--mono)}
+  #log{margin-top:12px;height:220px;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px;font:12px/1.5 var(--mono);white-space:pre-wrap}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .err{color:var(--err)}
+  .banner{margin-top:12px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);font-size:13px;color:var(--muted)}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Video pleyer testi</h1>
+  <p>Video ma'lumotlarini qo'ying va "Ochish" tugmasini bosing. Embed (iframe) yoki to'g'ridan-to'g'ri HLS (.m3u8) havolasini sinash mumkin.</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>1. Video ma'lumotlari</h2>
+
+    <div class="tabs" role="tablist">
+      <button type="button" data-mode="embed" class="active">Embed URL</button>
+      <button type="button" data-mode="hls">HLS (.m3u8)</button>
+      <button type="button" data-mode="json">JSON</button>
+    </div>
+
+    <div data-panel="embed">
+      <label for="embedUrl">Embed URL</label>
+      <input id="embedUrl" placeholder="http://localhost:8000/embed/VIDEO_ID?token=...">
+      <div class="hint">Admin panel → video sahifasi yoki <code>make demo</code> chiqargan embed havolasi.</div>
+    </div>
+
+    <div data-panel="hls" class="hidden">
+      <label for="hlsUrl">HLS master playlist URL</label>
+      <input id="hlsUrl" placeholder="http://localhost:8080/hls/TOKEN/EXPIRES/VIDEO_ID/master.m3u8">
+      <div class="hint">Imzolangan <code>master.m3u8</code> havolasi. Sifatlar, buferlanish va xatolarni o'lchash uchun.</div>
+    </div>
+
+    <div data-panel="json" class="hidden">
+      <label for="jsonData">JSON (API javobi yoki qo'lda)</label>
+      <textarea id="jsonData" placeholder='{"embed_url":"http://localhost:8000/embed/...","hls_url":"http://.../master.m3u8"}'></textarea>
+      <div class="hint">Ichidan <code>embed_url</code> / <code>hls_url</code> / <code>playback_url</code> yoki <code>.m3u8</code> va <code>/embed/</code> bilan tugaydigan istalgan havola avtomatik topiladi.</div>
+    </div>
+
+    <label for="startAt">Boshlanish vaqti (soniya, ixtiyoriy)</label>
+    <input id="startAt" type="number" min="0" step="1" placeholder="0">
+
+    <div class="row">
+      <button type="button" class="primary" id="openBtn">Ochish</button>
+      <button type="button" id="clearBtn">Tozalash</button>
+      <button type="button" id="linkBtn">Havolani nusxalash</button>
+    </div>
+
+    <div class="banner">
+      <b>Muhim:</b> Embed domen bilan cheklangan. Bu faylni <code>file://</code> orqali emas, kichik server orqali oching
+      (masalan <code>python3 -m http.server 5500</code>) va <code>http://localhost:5500</code> ni tenant'ning ruxsat etilgan domenlariga qo'shing.
+      Aks holda pleyer bloklanadi va bu xato emas, himoya ishlayapti degani.
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Pleyer</h2>
+    <div class="stage" id="stage"><div class="placeholder">Hali video ochilmagan</div></div>
+
+    <div class="stats" id="stats">
+      <div class="stat"><b>Rejim</b><span id="sMode">—</span></div>
+      <div class="stat"><b>Boshlanish vaqti</b><span id="sStartup">—</span></div>
+      <div class="stat"><b>Sifat</b><span id="sLevel">—</span></div>
+      <div class="stat"><b>Sifatlar soni</b><span id="sLevels">—</span></div>
+      <div class="stat"><b>Buferlanish</b><span id="sStalls">—</span></div>
+      <div class="stat"><b>Xatolar</b><span id="sErrors">—</span></div>
+    </div>
+
+    <div id="log" aria-live="polite"></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+<script>
+(function(){
+  const $ = (id) => document.getElementById(id);
+  let mode = 'embed', hls = null, t0 = 0, stalls = 0, stallStart = 0, stallTotal = 0, errors = 0;
+
+  function log(msg, cls){
+    const line = document.createElement('div');
+    if (cls) line.className = cls;
+    line.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+    $('log').appendChild(line);
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+  function setStat(id, v){ $(id).textContent = v; }
+  function resetStats(){
+    stalls = 0; stallTotal = 0; stallStart = 0; errors = 0;
+    ['sMode','sStartup','sLevel','sLevels','sStalls','sErrors'].forEach(i => setStat(i,'—'));
+  }
+
+  // Tabs
+  document.querySelectorAll('[data-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      mode = btn.dataset.mode;
+      document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== mode));
+    });
+  });
+
+  function validUrl(u){
+    try { const x = new URL(u); return x.protocol === 'http:' || x.protocol === 'https:'; }
+    catch { return false; }
+  }
+
+  // Find embed / HLS URLs anywhere inside pasted JSON
+  function extractFromJson(text){
+    let data;
+    try { data = JSON.parse(text); }
+    catch (e) { log('JSON xato: ' + e.message, 'err'); return null; }
+    const found = { embed: null, hls: null };
+    const walk = (v, key) => {
+      if (v && typeof v === 'object') { for (const k in v) walk(v[k], k); return; }
+      if (typeof v !== 'string' || !validUrl(v)) return;
+      const k = (key || '').toLowerCase();
+      if (!found.hls && (v.includes('.m3u8') || k.includes('hls') || k.includes('playlist'))) found.hls = v;
+      else if (!found.embed && (v.includes('/embed/') || k.includes('embed') || k.includes('player'))) found.embed = v;
+    };
+    walk(data, '');
+    return found;
+  }
+
+  function destroy(){
+    if (hls) { hls.destroy(); hls = null; }
+    $('stage').innerHTML = '<div class="placeholder">Hali video ochilmagan</div>';
+  }
+
+  function openEmbed(url){
+    destroy(); resetStats();
+    setStat('sMode', 'Embed (iframe)');
+    const start = parseInt($('startAt').value, 10);
+    let finalUrl = url;
+    if (start > 0) {
+      const u = new URL(url); u.searchParams.set('t', String(start)); finalUrl = u.toString();
+    }
+    const iframe = document.createElement('iframe');
+    iframe.src = finalUrl;
+    iframe.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
+    iframe.allowFullscreen = true;
+    iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+    t0 = performance.now();
+    iframe.addEventListener('load', () => {
+      setStat('sStartup', Math.round(performance.now() - t0) + ' ms (sahifa)');
+      log('iframe yuklandi. Agar ichi bo\'sh yoki xato bo\'lsa: token muddati, domen ruxsati yoki CSP (frame-ancestors) ni tekshiring.', 'ok');
+    });
+    $('stage').innerHTML = '';
+    $('stage').appendChild(iframe);
+    setStat('sLevel', 'pleyer ichida'); setStat('sLevels', 'pleyer ichida');
+    setStat('sStalls', 'pleyer ichida'); setStat('sErrors', 'pleyer ichida');
+    log('Embed ochilmoqda: ' + finalUrl);
+    log('Eslatma: brauzer boshqa domendagi iframe ichini o\'qishga ruxsat bermaydi, shuning uchun aniq o\'lchovlar HLS rejimida.', 'warn');
+  }
+
+  function openHls(url){
+    destroy(); resetStats();
+    const video = document.createElement('video');
+    video.controls = true; video.playsInline = true; video.muted = true; video.autoplay = true;
+    $('stage').innerHTML = ''; $('stage').appendChild(video);
+    const start = parseInt($('startAt').value, 10) || 0;
+    t0 = performance.now();
+
+    video.addEventListener('playing', () => {
+      if ($('sStartup').textContent === '—') {
+        const ms = Math.round(performance.now() - t0);
+        setStat('sStartup', ms + ' ms');
+        log('Video boshlandi: ' + ms + ' ms', ms < 2000 ? 'ok' : 'warn');
+      }
+      if (stallStart) { stallTotal += performance.now() - stallStart; stallStart = 0; updateStalls(); }
+    });
+    video.addEventListener('waiting', () => {
+      if ($('sStartup').textContent === '—') return; // initial load is not a stall
+      stalls++; stallStart = performance.now(); updateStalls();
+      log('Buferlanish boshlandi', 'warn');
+    });
+    video.addEventListener('error', () => {
+      errors++; setStat('sErrors', String(errors));
+      log('Video elementi xatosi: ' + (video.error ? video.error.message || video.error.code : 'noma\'lum'), 'err');
+    });
+
+    if (window.Hls && Hls.isSupported()) {
+      setStat('sMode', 'HLS (hls.js)');
+      hls = new Hls({ startPosition: start });
+      hls.on(Hls.Events.MANIFEST_PARSED, (_, d) => {
+        const names = d.levels.map(l => (l.height ? l.height + 'p' : '?') + ' @ ' + Math.round((l.bitrate||0)/1000) + ' kbps');
+        setStat('sLevels', String(d.levels.length));
+        log('Playlist o\'qildi. Sifatlar: ' + names.join(', '), 'ok');
+        video.play().catch(() => log('Avtomatik ijro bloklandi, pleyerda ▶ ni bosing', 'warn'));
+      });
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_, d) => {
+        const l = hls.levels[d.level];
+        setStat('sLevel', l && l.height ? l.height + 'p' : String(d.level));
+        log('Sifat almashdi: ' + (l && l.height ? l.height + 'p' : d.level));
+      });
+      hls.on(Hls.Events.ERROR, (_, d) => {
+        errors++; setStat('sErrors', String(errors));
+        const code = d.response && d.response.code ? ' HTTP ' + d.response.code : '';
+        log('HLS xato: ' + d.type + ' / ' + d.details + code + (d.fatal ? ' (fatal)' : ''), d.fatal ? 'err' : 'warn');
+        if (d.response && d.response.code === 403) log('403: token buzilgan yoki muddati o\'tgan (bu himoya to\'g\'ri ishlayotganini bildiradi).', 'warn');
+        if (d.details === 'manifestLoadError' && !code) log('Javob kelmadi: CORS yoki tarmoq. nginx HLS uchun CORS sarlavhasini berishini tekshiring.', 'warn');
+      });
+      hls.loadSource(url);
+      hls.attachMedia(video);
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      setStat('sMode', 'HLS (Safari native)');
+      video.src = url;
+      video.addEventListener('loadedmetadata', () => {
+        if (start) video.currentTime = start;
+        video.play().catch(() => log('Avtomatik ijro bloklandi, ▶ ni bosing', 'warn'));
+      }, { once: true });
+      setStat('sLevels', 'Safari ichida');
+      log('Safari o\'z HLS pleyerini ishlatyapti (sifat statistikasi cheklangan).');
+    } else {
+      log('Bu brauzer HLS ni qo\'llamaydi va hls.js yuklanmadi (internet yoki CDN?).', 'err');
+      return;
+    }
+    log('HLS ochilmoqda: ' + url);
+  }
+
+  function updateStalls(){
+    setStat('sStalls', stalls + ' marta / ' + (stallTotal/1000).toFixed(1) + ' s');
+  }
+
+  function open(){
+    let embed = null, hlsUrl = null;
+    if (mode === 'embed') embed = $('embedUrl').value.trim();
+    if (mode === 'hls') hlsUrl = $('hlsUrl').value.trim();
+    if (mode === 'json') {
+      const f = extractFromJson($('jsonData').value);
+      if (!f) return;
+      embed = f.embed; hlsUrl = f.hls;
+      if (!embed && !hlsUrl) { log('JSON ichida embed yoki .m3u8 havola topilmadi', 'err'); return; }
+      log('JSON\'dan topildi: ' + [embed && 'embed', hlsUrl && 'HLS'].filter(Boolean).join(' + '));
+    }
+    if (hlsUrl) { if (!validUrl(hlsUrl)) return log('HLS havola noto\'g\'ri', 'err'); return openHls(hlsUrl); }
+    if (embed)  { if (!validUrl(embed))  return log('Embed havola noto\'g\'ri', 'err'); return openEmbed(embed); }
+    log('Havola kiritilmagan', 'err');
+  }
+
+  $('openBtn').addEventListener('click', open);
+  $('clearBtn').addEventListener('click', () => { destroy(); resetStats(); $('log').innerHTML = ''; });
+  $('linkBtn').addEventListener('click', () => {
+    const u = new URL(location.href);
+    u.search = '';
+    if (mode === 'embed' && $('embedUrl').value) u.searchParams.set('embed', $('embedUrl').value.trim());
+    if (mode === 'hls' && $('hlsUrl').value) u.searchParams.set('hls', $('hlsUrl').value.trim());
+    navigator.clipboard.writeText(u.toString())
+      .then(() => log('Test havolasi nusxalandi (token muddati o\'tsa ishlamaydi)', 'ok'))
+      .catch(() => log('Nusxalab bo\'lmadi: ' + u.toString(), 'warn'));
+  });
+
+  // Prefill from ?embed=... or ?hls=...
+  const p = new URLSearchParams(location.search);
+  if (p.get('hls')) { document.querySelector('[data-mode="hls"]').click(); $('hlsUrl').value = p.get('hls'); open(); }
+  else if (p.get('embed')) { $('embedUrl').value = p.get('embed'); open(); }
+
+  log('Tayyor. Sahifa manzili: ' + location.origin + (location.protocol === 'file:' ? '  ⚠ file:// — embed domen tekshiruvidan o\'tmaydi' : ''),
+      location.protocol === 'file:' ? 'warn' : 'ok');
+})();
+</script>
+</body>
+</html>
