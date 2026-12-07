@@ -4,7 +4,7 @@
 # image layer carries a whiteout and scanners no longer see the old binary.
 FROM docker.io/library/postgres:18-alpine
 RUN apk add --no-cache su-exec \
- && apk upgrade --no-cache libxml2 \
+ && apk upgrade --no-cache \
  && sed -i 's/\bgosu\b/su-exec/g' /usr/local/bin/docker-entrypoint.sh \
  && rm /usr/local/bin/gosu \
  && su-exec nobody true

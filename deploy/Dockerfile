@@ -18,7 +18,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 
 # ---------------------------------------------------------------------------
 FROM alpine:3.24 AS api
-RUN apk add --no-cache ca-certificates tzdata \
+# apk upgrade: security fixes released after the base image was built (Trivy gate in CI)
+RUN apk upgrade --no-cache \
+ && apk add --no-cache ca-certificates tzdata \
  && addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app \
  && mkdir -p /data/media && chown app:app /data/media
 COPY --from=build /out/api /out/mediactl /usr/local/bin/
@@ -30,7 +32,8 @@ ENTRYPOINT ["/usr/local/bin/api"]
 FROM alpine:3.24 AS worker
 # ffmpeg runs as the unprivileged "app" user; CPU/memory limits come from the
 # orchestrator (compose / Swarm deploy.resources).
-RUN apk add --no-cache ca-certificates tzdata ffmpeg \
+RUN apk upgrade --no-cache \
+ && apk add --no-cache ca-certificates tzdata ffmpeg \
  && addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app \
  && mkdir -p /data/media /work && chown app:app /data/media /work
 COPY --from=build /out/worker /out/mediactl /usr/local/bin/
