@@ -186,7 +186,7 @@ services:
         limits: {cpus: "1", memory: 512M}
 
   media-backup:
-    image: restic/restic:0.19.1
+    image: restic/restic:0.20.0
     entrypoint: ["/bin/sh", "/backup/media-backup.sh"]
     environment:
       RESTIC_PASSWORD_FILE: /run/secrets/media_restic_password

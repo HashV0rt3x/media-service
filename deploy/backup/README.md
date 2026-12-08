@@ -34,7 +34,7 @@ $P run --rm --no-deps --entrypoint /bin/sh -v $B:/backups:ro pg-backup /backup/r
 
 # 3. media (latest snapshot; pass a snapshot id to pick another)
 docker run --rm -e RESTIC_PASSWORD -v media-restore_media:/data/media -v $B:/backups:ro \
-  -v "$PWD/deploy/backup:/backup:ro" --entrypoint /bin/sh restic/restic:0.19.1 /backup/restore-media.sh
+  -v "$PWD/deploy/backup:/backup:ro" --entrypoint /bin/sh restic/restic:0.20.0 /backup/restore-media.sh
 
 # 4. start everything (migrate reports "nothing to do")
 $P up -d --wait
