@@ -132,6 +132,12 @@
     var r = rates[id];
     return r && Date.now() - r.t < 3000 ? r.bps : 0;
   }
+  // An upload URL stored as http:// (a proxy that hid https from the server) would be blocked as
+  // mixed content on this https page forever; resume it over https instead.
+  function secureUrl(prev) {
+    if (location.protocol === "https:" && /^http:/.test(prev.uploadUrl || "")) prev.uploadUrl = prev.uploadUrl.replace(/^http:/, "https:");
+    return prev;
+  }
   function fmt(tpl, vals) { return tpl.replace(/\{(\w+)\}/g, function (_, k) { return vals[k] !== undefined ? vals[k] : ""; }); }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
   function tenant() { return app.dataset.tenant; }
@@ -282,7 +288,7 @@
     });
     uploads[sc.id] = up;
     up.findPreviousUploads().then(function (prev) {
-      if (prev.length) up.resumeFromPreviousUpload(prev[0]);
+      if (prev.length) up.resumeFromPreviousUpload(secureUrl(prev[0]));
       if (sc.status === "uploading") up.start();
     });
   }
@@ -336,7 +342,7 @@
     });
     uploads[it.id] = up;
     up.findPreviousUploads().then(function (prev) {
-      if (prev.length) up.resumeFromPreviousUpload(prev[0]);
+      if (prev.length) up.resumeFromPreviousUpload(secureUrl(prev[0]));
       if (it.status === "uploading") up.start();
     });
     save(); render();
