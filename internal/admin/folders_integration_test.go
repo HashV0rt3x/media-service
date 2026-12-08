@@ -286,3 +286,77 @@ func TestUploadHere(t *testing.T) {
 		t.Errorf("B folder paths under A's folder: %d, want 404", r.StatusCode)
 	}
 }
+
+// Cancelling an upload deletes the video only while its upload is unfinished, within scope.
+func TestUploadCancel(t *testing.T) {
+	f := newFixture(t)
+	e, ctx := f.e, context.Background()
+	ed := f.browsers["editor-a"]
+	tok := formCSRF(mustPage(ed, "/admin/account"))
+	hdr := map[string]string{"X-CSRF-Token": tok}
+	create := func(name string) string {
+		t.Helper()
+		r, body := ed.do(http.MethodPost, "/admin/upload/create", url.Values{"folder_id": {f.folderA.ID}, "filename": {name}, "size": {"10"}}, hdr)
+		m := regexp.MustCompile(`"video_id":"([0-9a-f-]{36})"`).FindStringSubmatch(body)
+		if r.StatusCode != http.StatusCreated || m == nil {
+			t.Fatalf("create %s: %d %s", name, r.StatusCode, body)
+		}
+		return m[1]
+	}
+	cancel := func(b *browser, id, csrf string) int {
+		r, _ := b.do(http.MethodPost, "/admin/upload/cancel", url.Values{"video_id": {id}}, map[string]string{"X-CSRF-Token": csrf})
+		return r.StatusCode
+	}
+
+	// a started (uploading) upload: other tenants and viewers cannot touch it, the uploader can
+	started := create("started.mp4")
+	if _, err := e.videos.BeginUpload(ctx, f.tA.ID, started, 10); err != nil {
+		t.Fatal(err)
+	}
+	if c := cancel(f.browsers["admin-b"], started, formCSRF(mustPage(f.browsers["admin-b"], "/admin/account"))); c != http.StatusNotFound {
+		t.Errorf("tenant B cancels A's upload: %d, want 404", c)
+	}
+	if c := cancel(f.browsers["viewer-a"], started, formCSRF(mustPage(f.browsers["viewer-a"], "/admin/account"))); c != http.StatusForbidden {
+		t.Errorf("viewer cancels: %d, want 403", c)
+	}
+	if c := cancel(ed, started, tok); c != http.StatusOK {
+		t.Fatalf("cancel: %d", c)
+	}
+	if v, err := e.videos.GetAny(ctx, started); err == nil && v.DeletedAt == nil {
+		t.Error("cancelled video not deleted")
+	}
+	if c := cancel(ed, started, tok); c != http.StatusNotFound {
+		t.Errorf("second cancel: %d, want 404", c)
+	}
+	// created but never started: also cancellable
+	if c := cancel(ed, create("never-started.mp4"), tok); c != http.StatusOK {
+		t.Errorf("cancel before the first byte: %d", c)
+	}
+	// a finished upload is never deleted through cancel
+	done := create("done.mp4")
+	if _, err := e.videos.BeginUpload(ctx, f.tA.ID, done, 10); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.videos.CompleteUpload(ctx, done, 10); err != nil {
+		t.Fatal(err)
+	}
+	if c := cancel(ed, done, tok); c != http.StatusConflict {
+		t.Errorf("cancel a finished upload: %d, want 409", c)
+	}
+	if v, err := e.videos.GetAny(ctx, done); err != nil || v.DeletedAt != nil {
+		t.Error("finished video deleted by cancel")
+	}
+	if c := cancel(ed, "not-a-uuid", tok); c != http.StatusBadRequest {
+		t.Errorf("invalid id: %d, want 400", c)
+	}
+	rows, _ := e.q.ListAudit(ctx, db.ListAuditParams{Lim: 500, TenantID: &f.tA.ID})
+	n := 0
+	for _, row := range rows {
+		if row.Action == "video.upload.cancel" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d cancels audited, want 2", n)
+	}
+}

@@ -27,6 +27,7 @@ var (
 	ErrInvalidCursor   = errors.New("invalid pagination cursor")
 	ErrInvalidArgument = errors.New("invalid argument")
 	ErrDuplicate       = errors.New("a video with this title already exists in the folder")
+	ErrUploadFinished  = errors.New("upload already finished")
 )
 
 // Webhook event types emitted on lifecycle changes.
@@ -367,6 +368,25 @@ func (s *Service) Fail(ctx context.Context, videoID, reason string) (db.Video, e
 // Delete soft-deletes a tenant's video, emits video.deleted and schedules media removal.
 func (s *Service) Delete(ctx context.Context, tenantID, videoID string) error {
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error { return s.deleteTx(ctx, tx, tenantID, videoID) })
+}
+
+// CancelUpload deletes a video whose upload has not finished (created or uploading), e.g. when
+// the uploader cancels it. The row is locked first, so an upload that completes at the same
+// moment is never deleted by a cancel: that returns ErrUploadFinished.
+func (s *Service) CancelUpload(ctx context.Context, tenantID, videoID string) error {
+	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		v, err := s.q.WithTx(tx).GetVideoForUpdate(ctx, videoID)
+		if err != nil {
+			return notFound(err)
+		}
+		if v.TenantID != tenantID || v.DeletedAt != nil {
+			return ErrNotFound
+		}
+		if st := Status(v.Status); st != StatusCreated && st != StatusUploading {
+			return ErrUploadFinished
+		}
+		return s.deleteTx(ctx, tx, tenantID, videoID)
+	})
 }
 
 func (s *Service) deleteTx(ctx context.Context, tx pgx.Tx, tenantID, videoID string) error {

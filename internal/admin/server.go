@@ -162,6 +162,7 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/upload", s.uploadPage)
 				r.Post("/upload/create", s.uploadCreate)
 				r.Post("/upload/folders", s.ensureFolders)
+				r.Post("/upload/cancel", s.uploadCancel)
 			})
 			r.With(s.require(permEditContent)).Group(func(r chi.Router) {
 				r.Post("/videos/{id}/retry", s.retryVideo)

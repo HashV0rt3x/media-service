@@ -19,6 +19,7 @@
   data-msg-unknown-lang="{{t "upload.unknown_lang"}}" data-msg-sidecar-sub="{{t "upload.sidecar_sub"}}" data-msg-sidecar-audio="{{t "upload.sidecar_audio"}}"
   data-msg-attached="{{t "upload.attached"}}" data-msg-parent-gone="{{t "upload.parent_gone"}}"
   data-msg-progress="{{t "upload.progress"}}" data-msg-eta="{{t "upload.eta"}}"
+  data-msg-cancel="{{t "upload.cancel"}}" data-msg-cancel-all="{{t "upload.cancel_all_confirm"}}"
   data-lang-alias="{{.LangAlias}}" data-lang-names="{{.LangNames}}">
 <section class="card">
   <div class="card-head">
@@ -62,6 +63,7 @@
       <button class="btn btn-sm" type="button" data-q="pause">{{icon "pause"}}<span>{{t "upload.pause_all"}}</span></button>
       <button class="btn btn-sm" type="button" data-q="resume">{{icon "play"}}<span>{{t "upload.resume_all"}}</span></button>
       <button class="btn btn-sm" type="button" data-q="retry">{{icon "rotate-ccw"}}<span>{{t "upload.retry_failed"}}</span></button>
+      <button class="btn btn-sm btn-danger" type="button" data-q="cancel">{{icon "x"}}<span>{{t "upload.cancel_all"}}</span></button>
       <button class="btn btn-sm btn-ghost" type="button" data-q="clear">{{icon "check"}}<span>{{t "upload.clear_done"}}</span></button>
     </div>
   </div>

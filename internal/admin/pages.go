@@ -965,6 +965,35 @@ func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// uploadCancel deletes a video created by the upload page whose upload has not finished. It
+// needs only the upload permission: a finished video is never deleted here (409), that stays
+// with the edit permission (deleteVideo).
+func (s *Server) uploadCancel(w http.ResponseWriter, r *http.Request) {
+	id := r.PostFormValue("video_id")
+	if !validID(id) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
+		return
+	}
+	v, err := s.Videos.GetAny(r.Context(), id)
+	if err != nil || !inScope(s.scope(r), v.TenantID) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	}
+	switch err := s.Videos.CancelUpload(r.Context(), v.TenantID, id); {
+	case errors.Is(err, video.ErrUploadFinished):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "upload already finished"})
+		return
+	case errors.Is(err, video.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	case err != nil:
+		s.internal(w, r, err)
+		return
+	}
+	s.auditT(r, &v.TenantID, s.actor(r), "", "video.upload.cancel", "video", id, map[string]any{"tenant_id": v.TenantID, "title": v.Title}, true)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "cancelled"})
+}
+
 // ---- webhooks -------------------------------------------------------------------------------
 
 type webhooksView struct {

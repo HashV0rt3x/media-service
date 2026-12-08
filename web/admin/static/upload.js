@@ -4,7 +4,8 @@
  *   server checks every upload with ffprobe anyway.
  * - Folder structure is recreated below the chosen destination folder (POST /admin/upload/folders),
  *   titles are the file names without extension (the server derives them).
- * - At most MAX_PARALLEL uploads run at once; pause/resume all, retry failed.
+ * - At most MAX_PARALLEL uploads run at once; pause/resume all, retry failed, cancel one or all
+ *   (cancelling deletes the video created for an unfinished upload).
  * - The queue is kept in localStorage. Browsers do not keep file handles across a reload, so after
  *   a reload unfinished items wait until the same files are chosen or dropped again; they are
  *   matched by path, size and modification time and continue from the server's offset (tus).
@@ -298,6 +299,10 @@
     it.status = "creating";
     post("/admin/upload/create", { tenant_id: it.tenant, folder_id: it.folderId || "", filename: it.name, size: String(it.size),
       on_duplicate: it.dup || "" }).then(function (res) {
+      if (it.cancelled) { // cancelled while the video was being created: delete it again
+        if (res.status === 201) cancelOnServer(res.body.video_id);
+        return;
+      }
       if (res.status === 201) {
         it.videoId = res.body.video_id; it.token = res.body.upload_token; it.endpoint = res.body.upload_url;
         it.title = res.body.title; it.created = Date.now();
@@ -391,10 +396,20 @@
         items.forEach(function (it) { if (it.status === "paused") it.status = files[it.id] ? (it.kind ? "matched" : "queued") : "waiting"; });
       } else if (q === "retry") {
         items.forEach(function (it) { if (it.status === "failed") { it.status = files[it.id] ? (it.kind ? "matched" : "queued") : "waiting"; it.error = ""; } });
+      } else if (q === "cancel") {
+        var open = items.filter(function (it) { return cancellable(it) && !(it.kind && find(it.parent) && cancellable(find(it.parent))); });
+        if (!open.length || !window.confirm(fmt(M.msgCancelAll, { n: open.length }))) return;
+        open.forEach(cancelItem);
       } else if (q === "clear") {
         items = items.filter(function (it) { return it.status !== "done" && it.status !== "skipped"; });
       }
       save(); render(); pump();
+      return;
+    }
+    var c = e.target.closest("[data-cancel]");
+    if (c) {
+      var ci = find(c.getAttribute("data-cancel"));
+      if (ci) { cancelItem(ci); save(); render(); pump(); }
       return;
     }
     var r = e.target.closest("[data-retry]");
@@ -403,6 +418,29 @@
       if (it) { it.status = files[it.id] ? (it.kind ? "matched" : "queued") : "waiting"; it.error = ""; save(); pump(); }
     }
   });
+
+  // ---- cancelling ------------------------------------------------------------------------------
+  // Stops an item for good: its tus upload is aborted, the video created for it is deleted on the
+  // server (only while its upload is unfinished) and it leaves the queue with its sidecars.
+  function cancelOnServer(videoId) { return post("/admin/upload/cancel", { video_id: videoId }); }
+  function cancellable(it) { return it.status !== "done" && it.status !== "skipped"; }
+  function cancelItem(it) {
+    var gone = [it].concat(it.kind ? [] : items.filter(function (x) { return x.parent === it.id && cancellable(x); }));
+    gone.forEach(function (x) {
+      if (uploads[x.id]) { uploads[x.id].abort(false); delete uploads[x.id]; }
+      delete rates[x.id]; delete files[x.id];
+      x.cancelled = true; // a create request still in flight deletes its video when it returns
+    });
+    items = items.filter(function (x) { return gone.indexOf(x) < 0; });
+    if (!it.kind && it.videoId) {
+      cancelOnServer(it.videoId).then(function (res) {
+        if (res.status !== 409) return;
+        // the last byte arrived just before the cancel: the video is kept, show it as uploaded
+        it.cancelled = false; it.status = "done"; it.progress = it.size; it.error = "";
+        items.push(it); save(); render();
+      });
+    }
+  }
 
   // ---- rendering -------------------------------------------------------------------------------
   var renderPending = false;
@@ -473,6 +511,10 @@
       if (it.status === "failed") {
         var rb = document.createElement("button"); rb.type = "button"; rb.className = "btn btn-sm"; rb.textContent = M.msgRetry;
         rb.setAttribute("data-retry", it.id); foot.appendChild(rb);
+      }
+      if (cancellable(it)) {
+        var cb = document.createElement("button"); cb.type = "button"; cb.className = "btn btn-sm btn-ghost btn-danger"; cb.textContent = M.msgCancel;
+        cb.setAttribute("data-cancel", it.id); foot.appendChild(cb);
       }
       if (it.status === "done" && it.videoId && !it.kind) {
         var a = document.createElement("a"); a.href = "/admin/videos/" + it.videoId; a.textContent = M.msgOpen; foot.appendChild(a);
