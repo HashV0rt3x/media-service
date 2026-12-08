@@ -71,6 +71,10 @@
     var arr = [];
     try { arr = JSON.parse(localStorage.getItem(STORE) || "[]"); } catch (e) { arr = []; }
     if (!Array.isArray(arr)) arr = [];
+    // sidecars of a video that left the queue (cancelled) belong to nothing any more
+    var ids = {};
+    arr.forEach(function (it) { ids[it.id] = true; });
+    arr = arr.filter(function (it) { return !(it.kind && it.parent && !ids[it.parent]); });
     arr.forEach(function (it) {
       if (it.status === "done" || it.status === "skipped") return;
       if (it.videoId && Date.now() - it.created > STATE_TTL) { // token expired: start over
@@ -184,6 +188,10 @@
     entries.forEach(function (e) {
       var key = [t, base, e.path, e.file.size, e.file.lastModified].join("|");
       var existing = items.filter(function (it) { return it.key === key; })[0];
+      if (existing && existing.kind && !find(existing.parent)) { // its video was cancelled: attach anew
+        items = items.filter(function (it) { return it !== existing; });
+        existing = null;
+      }
       if (existing) {
         if (existing.status === "waiting" || existing.status === "failed" || existing.status === "paused") {
           files[existing.id] = e.file; // the same file again: continue where it stopped
@@ -455,7 +463,9 @@
   function cancelOnServer(videoId) { return post("/admin/upload/cancel", { video_id: videoId }); }
   function cancellable(it) { return it.status !== "done" && it.status !== "skipped"; }
   function cancelItem(it) {
-    var gone = [it].concat(it.kind ? [] : items.filter(function (x) { return x.parent === it.id && cancellable(x); }));
+    // the video's sidecars go too, uploaded ones included: they belong to the deleted video, and a
+    // "done" row left behind would stop the same file from being attached when it is chosen again
+    var gone = [it].concat(it.kind ? [] : items.filter(function (x) { return x.parent === it.id; }));
     gone.forEach(function (x) {
       if (uploads[x.id]) { uploads[x.id].abort(false); delete uploads[x.id]; }
       delete rates[x.id]; delete files[x.id];
@@ -466,8 +476,10 @@
       cancelOnServer(it.videoId).then(function (res) {
         if (res.status !== 409) return;
         // the last byte arrived just before the cancel: the video is kept, show it as uploaded
-        it.cancelled = false; it.status = "done"; it.progress = it.size; it.error = "";
-        items.push(it); save(); render();
+        gone.forEach(function (x) { x.cancelled = false; });
+        it.status = "done"; it.progress = it.size; it.error = "";
+        gone.forEach(function (x) { if (x === it || x.status === "done") items.push(x); });
+        save(); render();
       });
     }
   }
