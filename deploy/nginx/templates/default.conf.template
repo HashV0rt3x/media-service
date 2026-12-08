@@ -30,6 +30,15 @@ access_log /dev/stdout main_json;
 limit_req_zone $binary_remote_addr zone=api_per_ip:10m rate=50r/s;
 limit_req_status 429;
 
+# Scheme the viewer used. Behind a TLS-terminating proxy that reaches this nginx over plain
+# HTTP, $scheme is "http", and tusd would build upload Locations as http://… which browsers block
+# on an https page (mixed content). The proxy's X-Forwarded-Proto can only upgrade to https,
+# never downgrade a direct TLS connection.
+map $http_x_forwarded_proto $client_scheme {
+    https   https;
+    default $scheme;
+}
+
 # Playlists change during fast publish (renditions get appended) -> short cache.
 # Segments, init segments and posters never change once written -> cache for a year.
 map $hls_file $hls_cache_control {
