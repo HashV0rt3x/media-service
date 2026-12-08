@@ -18,6 +18,7 @@
   data-msg-st-matched="{{t "upload.st_matched"}}" data-msg-no-match="{{t "upload.no_match"}}" data-msg-no-lang="{{t "upload.no_lang"}}"
   data-msg-unknown-lang="{{t "upload.unknown_lang"}}" data-msg-sidecar-sub="{{t "upload.sidecar_sub"}}" data-msg-sidecar-audio="{{t "upload.sidecar_audio"}}"
   data-msg-attached="{{t "upload.attached"}}" data-msg-parent-gone="{{t "upload.parent_gone"}}"
+  data-msg-progress="{{t "upload.progress"}}" data-msg-eta="{{t "upload.eta"}}"
   data-lang-alias="{{.LangAlias}}" data-lang-names="{{.LangNames}}">
 <section class="card">
   <div class="card-head">
@@ -66,6 +67,7 @@
   </div>
   <p class="queue-summary" id="queue-summary" aria-live="polite"></p>
   <progress class="bar" id="queue-overall" max="100" value="0" aria-label="{{t "upload.overall"}}"></progress>
+  <p class="queue-stats muted small" id="queue-stats"></p>
   <div class="flash" id="waiting-note" hidden>{{icon "triangle-alert"}}<span></span></div>
   <ul id="queue-list" class="uploads"></ul>
 </section>

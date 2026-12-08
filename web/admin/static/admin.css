@@ -330,6 +330,9 @@ progress.bar-processing, progress.bar-uploading { color: var(--warn); } progress
 .up-right { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .up-foot { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-1); }
 .up-foot:empty { display: none; }
+.up-stats, .queue-stats { font-variant-numeric: tabular-nums; }
+.up-stats { margin-top: var(--sp-1); }
+.up-stats:empty, .queue-stats:empty { display: none; }
 .uploads li[data-status="done"] { border-left: 4px solid var(--ok); }
 .uploads li[data-status="failed"] { border-left: 4px solid var(--danger); }
 .uploads li[data-status="skipped"] { opacity: .75; }
@@ -340,7 +343,8 @@ progress.bar-processing, progress.bar-uploading { color: var(--warn); } progress
 .dest-path { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); overflow-wrap: anywhere; }
 #upload-tenant, #upload-target { display: contents; }
 .queue-summary { margin: 0 0 var(--sp-2); font-weight: 600; }
-#queue-overall { margin-bottom: var(--sp-3); }
+#queue-overall { margin-bottom: var(--sp-1); }
+.queue-stats { margin: 0 0 var(--sp-3); }
 #waiting-note { margin: var(--sp-3) 0 0; }
 /* video page: tabs */
 .tabs { display: flex; gap: var(--sp-1); border-bottom: 1px solid var(--border); margin: 0 0 var(--sp-5); overflow-x: auto; }

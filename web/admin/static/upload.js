@@ -40,6 +40,8 @@
   var list = document.getElementById("queue-list");
   var summary = document.getElementById("queue-summary");
   var overall = document.getElementById("queue-overall");
+  var overallStats = document.getElementById("queue-stats");
+  var baseTitle = document.title;
   var waitingNote = document.getElementById("waiting-note");
   var dialog = document.getElementById("dup-dialog");
 
@@ -60,6 +62,7 @@
   var paused = false;
   var dupAll = "";  // decision applied to all remaining duplicates
   var dupOpen = null;
+  var rates = {};   // item id -> {t, b, bps}: upload speed, memory only
 
   // ---- persistence ----------------------------------------------------------------------------
   function load() {
@@ -103,6 +106,31 @@
     var u = ["B", "KiB", "MiB", "GiB", "TiB"], i = 0;
     while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
     return (i ? n.toFixed(1) : n) + " " + u[i];
+  }
+  function clock(sec) { // 75 -> "1:15", 3725 -> "1:02:05"
+    sec = Math.max(1, Math.round(sec));
+    var h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
+    return (h ? h + ":" + (m < 10 ? "0" : "") : "") + m + ":" + (s < 10 ? "0" : "") + s;
+  }
+  // "45% · 540.0 MiB / 1.2 GiB · 12.3 MiB/s · ~1:15 left"; speed and time left only while bytes move.
+  function progressText(sent, size, bps) {
+    var t = fmt(M.msgProgress, { pct: size ? Math.floor((sent / size) * 100) : 0, sent: humanBytes(sent), total: humanBytes(size) });
+    if (bps > 0) t += " · " + humanBytes(bps) + "/s · " + fmt(M.msgEta, { eta: clock((size - sent) / bps) });
+    return t;
+  }
+  // Smoothed speed from tus progress events; a resumed upload starts a new baseline at its offset.
+  function sample(id, sent) {
+    var now = Date.now(), r = rates[id];
+    if (!r || sent < r.b) { rates[id] = { t: now, b: sent, bps: 0 }; return; }
+    var dt = now - r.t;
+    if (dt < 500) return;
+    var inst = (sent - r.b) * 1000 / dt;
+    r.bps = r.bps ? r.bps * 0.7 + inst * 0.3 : inst;
+    r.t = now; r.b = sent;
+  }
+  function speed(id) { // no progress for 3 s: speed unknown (stalled or retrying)
+    var r = rates[id];
+    return r && Date.now() - r.t < 3000 ? r.bps : 0;
   }
   function fmt(tpl, vals) { return tpl.replace(/\{(\w+)\}/g, function (_, k) { return vals[k] !== undefined ? vals[k] : ""; }); }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
@@ -242,7 +270,7 @@
       storeFingerprintForResuming: true,
       removeFingerprintOnSuccess: true,
       fingerprint: function () { return Promise.resolve("admin-upload:" + sc.key + ":" + sc.trackId); },
-      onProgress: function (sent) { sc.progress = sent; scheduleRender(); },
+      onProgress: function (sent) { sc.progress = sent; sample(sc.id, sent); scheduleRender(); },
       onError: function (err) {
         delete uploads[sc.id];
         sc.status = "failed"; sc.error = err && err.message ? err.message.split("\n")[0] : String(err); save(); pump();
@@ -294,7 +322,7 @@
       storeFingerprintForResuming: true,
       removeFingerprintOnSuccess: true,
       fingerprint: function () { return Promise.resolve("admin-upload:" + it.key + ":" + it.videoId); },
-      onProgress: function (sent) { it.progress = sent; scheduleRender(); },
+      onProgress: function (sent) { it.progress = sent; sample(it.id, sent); scheduleRender(); },
       onError: function (err) {
         delete uploads[it.id];
         it.status = "failed"; it.error = err && err.message ? err.message.split("\n")[0] : String(err);
@@ -392,15 +420,16 @@
     right.appendChild(size); right.appendChild(status);
     head.appendChild(name); head.appendChild(right);
     var bar = document.createElement("progress"); bar.max = 100; bar.value = 0;
+    var stats = document.createElement("div"); stats.className = "up-stats muted small";
     var foot = document.createElement("div"); foot.className = "up-foot small";
-    li.appendChild(head); li.appendChild(bar); li.appendChild(foot);
+    li.appendChild(head); li.appendChild(bar); li.appendChild(stats); li.appendChild(foot);
     list.appendChild(li);
     return li;
   }
 
   function render() {
     queueCard.hidden = items.length === 0;
-    var done = 0, skipped = 0, failed = 0, total = 0, bytes = 0, sent = 0, waiting = 0;
+    var done = 0, skipped = 0, failed = 0, total = 0, bytes = 0, sent = 0, waiting = 0, bps = 0;
     items.forEach(function (it) {
       var li = document.getElementById("q-" + it.id) || row(it);
       li.dataset.status = it.status;
@@ -428,6 +457,10 @@
       var pct = it.size ? Math.floor((it.progress / it.size) * 100) : 0;
       li.querySelector("progress").value = it.status === "done" ? 100 : pct;
       li.querySelector("progress").hidden = it.status === "skipped";
+      if (it.status !== "uploading") delete rates[it.id];
+      var moving = it.status === "uploading" || ((it.status === "paused" || it.status === "waiting" || it.status === "failed") && it.progress > 0);
+      li.querySelector(".up-stats").textContent = moving ? progressText(it.progress, it.size, speed(it.id)) : "";
+      bps += speed(it.id);
       var foot = li.querySelector(".up-foot");
       foot.textContent = "";
       if (it.error) { var er = document.createElement("span"); er.className = "reason"; er.textContent = it.error + " "; foot.appendChild(er); }
@@ -448,6 +481,9 @@
     Array.prototype.slice.call(list.children).forEach(function (li) { if (!find(li.id.slice(2))) li.remove(); });
     summary.textContent = fmt(M.msgSummary, { done: done, total: total, skipped: skipped, failed: failed });
     overall.value = bytes ? Math.floor((sent / bytes) * 100) : 0;
+    var busy = active() > 0;
+    overallStats.textContent = bytes && done < total ? progressText(sent, bytes, bps) : "";
+    document.title = busy && bytes ? Math.floor((sent / bytes) * 100) + "% · " + baseTitle : baseTitle;
     waitingNote.hidden = waiting === 0;
     waitingNote.querySelector("span").textContent = fmt(M.msgWaitingNote, { n: waiting });
     app.dataset.state = JSON.stringify({ done: done, total: total, skipped: skipped, failed: failed, waiting: waiting, active: active() });
@@ -515,6 +551,9 @@
     var out = [];
     Promise.all(entries.map(function (en) { return walk(en, out); })).then(function () { addEntries(out); });
   });
+
+  // Speed and time left also change while no progress event arrives (a stalled connection).
+  setInterval(function () { if (active() > 0) scheduleRender(); }, 1000);
 
   window.addEventListener("beforeunload", function (e) {
     if (active() > 0) { e.preventDefault(); e.returnValue = ""; }
