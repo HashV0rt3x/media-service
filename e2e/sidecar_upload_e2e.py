@@ -4,8 +4,9 @@
   [E2E_SHOTS=/shots] python3 e2e/sidecar_upload_e2e.py
 
 The fixture is made by e2e/make_sidecar_fixture.py ("Tillar": 1-dars.mp4 with .uz.srt (UTF-8),
-.ru.srt (Windows-1251) and .ru.m4a; 2-dars.mp4 with .uz.vtt; plus 3-dars.uz.srt without a video,
-izoh.srt without a language, 1-dars.xx.srt with an unknown language and readme.txt).
+.ru.srt (Windows-1251) and .ru.m4a; 2-dars.mp4 with .uz.vtt and a code-less 2-dars.srt (attached
+in the language chosen on the page, English here); plus 3-dars.uz.srt without a video, izoh.srt
+without a video, 1-dars.xx.srt with an unknown language and readme.txt).
 Steps: new destination folder → "Upload here" → choose the folder → the matches are shown in
 the queue with their videos → everything uploads → skipped files carry their reason → the
 tracks tab of each video lists the attached subtitles and audio language.
@@ -92,21 +93,23 @@ def main():
 
         # the queue is rendered synchronously when files are added: matches are visible before
         # any sidecar is sent (they wait for their video to be created on the server)
+        page.select_option("#sub-lang", "en")  # for 2-dars.srt (no language code in the name)
         page.set_input_files("#dir-input", FIXTURE)
         page.wait_for_selector("#queue-list li[data-kind=subtitle]")
         early = rows(page)
         by = {r["name"]: r for r in early}
-        matched = [n for n in ("1-dars.uz.srt", "1-dars.ru.srt", "1-dars.ru.m4a", "2-dars.uz.vtt") if n in by]
-        check("all four sidecars matched and shown before they upload",
-              len(matched) == 4 and all(by[n]["status"] in ("matched", "uploading", "done") for n in matched), json.dumps(early, ensure_ascii=False)[:600])
+        matched = [n for n in ("1-dars.uz.srt", "1-dars.ru.srt", "1-dars.ru.m4a", "2-dars.uz.vtt", "2-dars.srt") if n in by]
+        check("all five sidecars matched and shown before they upload",
+              len(matched) == 5 and all(by[n]["status"] in ("matched", "uploading", "done") for n in matched), json.dumps(early, ensure_ascii=False)[:600])
         check("sidecar rows name their video and language",
               "1-dars.mp4" in by["1-dars.uz.srt"]["where"] and "Oʻzbekcha" in by["1-dars.uz.srt"]["where"] and
-              "Русский" in by["1-dars.ru.m4a"]["where"] and by["1-dars.ru.m4a"]["kind"] == "audio", by["1-dars.ru.m4a"]["where"])
+              "Русский" in by["1-dars.ru.m4a"]["where"] and by["1-dars.ru.m4a"]["kind"] == "audio" and
+              "2-dars.mp4" in by["2-dars.srt"]["where"] and "English" in by["2-dars.srt"]["where"], by["2-dars.srt"]["where"])
         check("the video row lists its attached languages",
               all(x in by["1-dars.mp4"]["where"] for x in ("Oʻzbekcha (SRT)", "Русский (SRT)", "Русский (audio)")), by["1-dars.mp4"]["where"])
         skipped = {n: by[n]["reason"] for n in ("3-dars.uz.srt", "izoh.srt", "1-dars.xx.srt", "readme.txt") if by.get(n, {}).get("status") == "skipped"}
         check("unmatched sidecars skipped with a reason", len(skipped) == 4 and "topilmadi" in skipped["3-dars.uz.srt"] and
-              "til kodi" in skipped["izoh.srt"] and "Noma'lum" in skipped["1-dars.xx.srt"], json.dumps(skipped, ensure_ascii=False))
+              "topilmadi" in skipped["izoh.srt"] and "Noma'lum" in skipped["1-dars.xx.srt"], json.dumps(skipped, ensure_ascii=False))
         shot(f"sidecar-queue-{BROWSER}")
 
         end = time.time() + 120
@@ -116,7 +119,7 @@ def main():
             if st.get("total") and st.get("done", 0) + st.get("failed", 0) == st["total"] and st.get("active", 0) == 0:
                 break
             page.wait_for_timeout(500)
-        check("2 videos and 4 sidecars uploaded", st.get("done") == 6 and st.get("failed") == 0 and st.get("skipped") == 4, json.dumps(st))
+        check("2 videos and 5 sidecars uploaded", st.get("done") == 7 and st.get("failed") == 0 and st.get("skipped") == 4, json.dumps(st))
         final = {r["name"]: r for r in rows(page)}
         shot(f"sidecar-queue-done-{BROWSER}")
 
@@ -139,8 +142,8 @@ def main():
         check("1-dars: the ru.m4a became a ready audio language", audio_ok, str(langs))
         shot(f"sidecar-tracks-tab-{BROWSER}")
         page.goto(f"{BASE}/admin/videos/{vid2}?tab=tracks")
-        subs2 = page.locator("#subtitle-tracks .track").evaluate_all("ls => ls.map(l => l.dataset.language)")
-        check("2-dars: uz subtitles (WebVTT) attached", subs2 == ["uz"], str(subs2))
+        subs2 = page.locator("#subtitle-tracks .track").evaluate_all("ls => ls.map(l => l.dataset.language).sort()")
+        check("2-dars: uz (WebVTT) and code-less en subtitles attached", subs2 == ["en", "uz"], str(subs2))
 
         errs = [e for e in errors if "409" not in e]
         check("no console errors", not errs, "; ".join(errs)[:600] +

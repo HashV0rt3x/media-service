@@ -30,15 +30,16 @@ def main():
         "1-dars.uz.srt": SRT_UZ.encode("utf-8"),
         "1-dars.ru.srt": SRT_RU.encode("windows-1251"),
         "2-dars.uz.vtt": VTT_UZ.encode("utf-8"),
+        "2-dars.srt": SRT_UZ.encode("utf-8"),      # no language code: the language chosen on the page
         "3-dars.uz.srt": SRT_UZ.encode("utf-8"),   # no video "3-dars": skipped
-        "izoh.srt": SRT_UZ.encode("utf-8"),        # no language code: skipped
+        "izoh.srt": SRT_UZ.encode("utf-8"),        # no video "izoh": skipped
         "1-dars.xx.srt": SRT_UZ.encode("utf-8"),   # unknown language: skipped
         "readme.txt": b"not a video\n",            # not a video: skipped
     }
     for name, data in files.items():
         with open(os.path.join(root, name), "wb") as f:
             f.write(data)
-    print(f"{root}: 2 videos, 4 matching sidecars, 4 files to skip")
+    print(f"{root}: 2 videos, 5 matching sidecars, 4 files to skip")
 
 
 if __name__ == "__main__":

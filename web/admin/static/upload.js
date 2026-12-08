@@ -12,7 +12,8 @@
  * - A file whose name already exists in the target folder asks: skip, replace or keep both.
  * - Sidecar files are matched to a video of the same batch by name: "lesson1.uz.srt",
  *   "lesson1.ru.vtt" (subtitles) and "lesson1.ru.m4a" (extra audio language) belong to
- *   "lesson1.<video ext>" in the same folder. Matches show in the queue right away and are
+ *   "lesson1.<video ext>" in the same folder. A subtitle without a language code ("lesson1.srt",
+ *   "81. Intro.srt") takes the language chosen on the page. Matches show in the queue right away and are
  *   uploaded once their video exists on the server; unmatched ones are skipped with a reason.
  * No inline handlers or styles (strict CSP).
  */
@@ -92,15 +93,37 @@
   function dirOf(path) { var i = path.lastIndexOf("/"); return i > 0 ? path.slice(0, i) : ""; }
   function stem(name) { var i = name.lastIndexOf("."); return i > 0 ? name.slice(0, i) : name; }
   // "lesson1.uz.srt" -> {kind: "subtitle", base: "lesson1", lang: "uz"}; null if not a sidecar type.
+  // Possible (video name, language) pairs of a sidecar file, most specific first: "lesson1.uz.srt"
+  // is Uzbek for "lesson1", or (if no such video) a subtitle for "lesson1.uz"; a subtitle without a
+  // language code is for the video of the same name, in the language chosen on the page. Audio
+  // always needs a code (the video's own audio is already in the default language).
   function sidecar(name) {
     var e = ext(name), kind = SUB_EXT.indexOf(e) >= 0 ? "subtitle" : AUD_EXT.indexOf(e) >= 0 ? "audio" : "";
     if (!kind) return null;
-    var rest = stem(name), dot = rest.lastIndexOf(".");
-    if (dot <= 0) return { kind: kind, reason: M.msgNoLang };
-    var tag = rest.slice(dot + 1).toLowerCase().split(/[-_]/)[0];
-    var code = LANG_ALIAS[tag];
-    if (!code) return { kind: kind, reason: M.msgUnknownLang };
-    return { kind: kind, base: rest.slice(0, dot), lang: code };
+    var rest = stem(name), dot = rest.lastIndexOf("."), cands = [];
+    var code = dot > 0 ? LANG_ALIAS[rest.slice(dot + 1).toLowerCase().split(/[-_]/)[0]] : "";
+    if (code) cands.push({ base: rest.slice(0, dot), lang: code });
+    if (kind === "subtitle") cands.push({ base: rest, lang: subLang() });
+    if (!cands.length) return { kind: kind, reason: dot > 0 ? M.msgUnknownLang : M.msgNoLang };
+    // "lesson1.xx.srt": looks like a mistyped language code; say so if no video matches at all
+    var hint = !code && dot > 0 && /^[a-z]{2,3}([-_][a-z0-9]+)?$/i.test(rest.slice(dot + 1)) ? M.msgUnknownLang : "";
+    return { kind: kind, cands: cands, hint: hint };
+  }
+  // Language of subtitles without a code in their name: the page's choice, remembered.
+  var subLangSelect = document.getElementById("sub-lang");
+  function subLang() { return (subLangSelect && subLangSelect.value) || "uz"; }
+  if (subLangSelect) {
+    var savedSubLang = null;
+    try { savedSubLang = localStorage.getItem("admin-upload-sub-lang"); } catch (e) { /* private mode */ }
+    var want = LANG_NAMES[savedSubLang] ? savedSubLang : (LANG_NAMES[document.documentElement.lang] ? document.documentElement.lang : "uz");
+    Object.keys(LANG_NAMES).sort(function (a, b) { return LANG_NAMES[a].localeCompare(LANG_NAMES[b]); }).forEach(function (code) {
+      var o = document.createElement("option"); o.value = code; o.textContent = LANG_NAMES[code] + " (" + code + ")";
+      if (code === want) o.selected = true;
+      subLangSelect.appendChild(o);
+    });
+    subLangSelect.addEventListener("change", function () {
+      try { localStorage.setItem("admin-upload-sub-lang", subLangSelect.value); } catch (e) { /* private mode */ }
+    });
   }
   function langName(code) { return LANG_NAMES[code] || code; }
   function humanBytes(n) {
@@ -176,7 +199,7 @@
       if (sc) {
         it.kind = sc.kind;
         if (sc.reason) { it.status = "skipped"; it.error = sc.reason; }
-        else { it.lang = sc.lang; it.stem = sc.base; files[it.id] = e.file; sidecars.push(it); }
+        else { it.cands = sc.cands; it.hint = sc.hint; files[it.id] = e.file; sidecars.push(it); }
       } else if (!isVideo(e.file)) {
         it.status = "skipped"; it.error = M.msgNotVideo;
       } else {
@@ -187,11 +210,18 @@
     });
     // Match sidecars to a video in the same folder with the same name (without extension).
     sidecars.forEach(function (sc) {
-      var parent = items.filter(function (v) {
-        return !v.kind && v.status !== "skipped" && v.tenant === sc.tenant && v.base === sc.base && v.dir === sc.dir &&
-          stem(v.name).toLowerCase() === sc.stem.toLowerCase();
-      }).pop();
-      if (!parent) { sc.status = "skipped"; sc.error = M.msgNoMatch; delete files[sc.id]; return; }
+      var parent = null;
+      sc.cands.some(function (c) {
+        parent = items.filter(function (v) {
+          return !v.kind && v.status !== "skipped" && v.tenant === sc.tenant && v.base === sc.base && v.dir === sc.dir &&
+            stem(v.name).toLowerCase() === c.base.toLowerCase();
+        }).pop() || null;
+        if (parent) { sc.lang = c.lang; sc.stem = c.base; }
+        return !!parent;
+      });
+      var hint = sc.hint;
+      delete sc.cands; delete sc.hint;
+      if (!parent) { sc.status = "skipped"; sc.error = hint || M.msgNoMatch; delete files[sc.id]; return; }
       sc.parent = parent.id;
       sc.status = "matched";
     });

@@ -41,6 +41,7 @@
       <label>{{t "upload.dest_folder"}}<select name="folder" id="target-folder"><option value="">{{t "folders.root_option"}}</option>{{range .Folders}}<option value="{{.ID}}"{{if eq .ID $fid}} selected{{end}}>{{.Path}}</option>{{end}}</select><span class="hint">{{t "upload.folder_hint"}}</span></label>
       <noscript><button class="btn btn-sm" type="submit">{{t "common.filter"}}</button></noscript>
     </form>
+    <label>{{t "upload.sub_lang"}}<select id="sub-lang"></select><span class="hint">{{t "upload.sub_lang_hint"}}</span></label>
   </div>
   <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-describedby="drop-help">
     {{i3d "dropzone" 48}}
