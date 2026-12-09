@@ -394,7 +394,8 @@ Step 2 on `endpoint`, **no token** [VC]:
   (tusd v2). Chunk size and maximum file size: not documented; ours are per-tenant limits.
 - Endpoint lifetime: **unknown — verify**; ours is 24 h, single video, unguessable 122-bit ID.
   Expired, finished or unknown endpoints answer 404. tus errors from the tus server (409 offset
-  mismatch, 413) have a plain-text body (Kinescope's format is not documented).
+  ahead of the stored one, 413) have a plain-text body (Kinescope's format is not documented). A
+  PATCH behind the stored offset (a re-sent chunk) is continued from the stored offset (ADR 0015).
 
 ### 11.2 Single request
 `POST https://<uploader>/v2/video`, raw body (an older doc version described multipart — doc-unverified):

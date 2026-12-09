@@ -57,7 +57,12 @@ func TestContractUploaderHost(t *testing.T) {
 	}
 	r = patch(0, file[:4000])
 	e.op("uploadTusPatch", P, r, 204)
-	e.op("uploadTusPatch", P, patch(0, file[:10]), 409) // wrong offset
+	e.op("uploadTusPatch", P, patch(4010, file[4010:4020]), 409) // ahead of the stored offset
+	r = patch(0, file[:10])                                      // a re-sent chunk: continued from the stored offset
+	e.op("uploadTusPatch", P, r, 204)
+	if r.Header.Get("Upload-Offset") != "4000" {
+		t.Fatalf("re-sent chunk: offset %q", r.Header.Get("Upload-Offset"))
+	}
 	r = e.callURL("HEAD", endpoint, "", nil, tus)
 	if r.Header.Get("Upload-Offset") != "4000" {
 		t.Fatalf("resume offset %q", r.Header.Get("Upload-Offset"))

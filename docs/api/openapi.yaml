@@ -210,7 +210,7 @@ paths:
             Upload-Offset: {required: true, schema: {type: integer}}
         "401": {$ref: "#/components/responses/Error"}
         "404": {description: Unknown upload, content: {text/plain: {schema: {type: string}}}}
-        "409": {description: Offset mismatch, content: {text/plain: {schema: {type: string}}}}
+        "409": {description: "Upload-Offset is ahead of the stored offset: ask HEAD and continue from there. A PATCH behind the stored offset (a re-sent chunk) is not an error: the bytes the server already has are skipped and the answer is 204 with the new offset.", content: {text/plain: {schema: {type: string}}}}
   /v1/videos/{id}/tracks:
     parameters: [{$ref: "#/components/parameters/id"}]
     get:

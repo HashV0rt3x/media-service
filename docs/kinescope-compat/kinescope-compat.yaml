@@ -824,7 +824,7 @@ paths:
           headers:
             Upload-Offset: {required: true, schema: {type: integer}}
         "404": {description: Unknown or expired upload, content: {text/plain: {schema: {type: string}}, application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
-        "409": {description: Offset mismatch (tus server error text), content: {text/plain: {schema: {type: string}}}}
+        "409": {description: "Upload-Offset ahead of the stored offset (tus server error text); a PATCH behind it (a re-sent chunk) is continued from the stored offset with 204", content: {text/plain: {schema: {type: string}}}}
         "413": {description: Larger than the declared or allowed size, content: {text/plain: {schema: {type: string}}}}
   /v2/video:
     servers: [{url: "https://{uploader_host}", variables: {uploader_host: {default: uploader.example.com}}}]

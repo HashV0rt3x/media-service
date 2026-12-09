@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 	"media-service/internal/db"
 	"media-service/internal/kinescopecompat/kstatus"
 	"media-service/internal/storage"
+	"media-service/internal/tusstore"
 	"media-service/internal/video"
 )
 
@@ -48,8 +50,7 @@ func NewUploader(d Deps) (http.Handler, error) {
 	}
 	fs := filestore.New(dir)
 	u := &uploader{api: a, store: &fs, base: strings.TrimSuffix(d.UploaderBaseURL, "/"), maxB: d.MaxUploadBytes}
-	composer := tusd.NewStoreComposer()
-	fs.UseIn(composer)
+	composer := tusstore.Composer(dir) // same locker as /v1/uploads on this directory
 	tusLog := expslog.New(expslog.NewJSONHandler(os.Stdout, &expslog.HandlerOptions{Level: expslog.LevelWarn})).
 		With("service", "api", "component", "tusd-compat")
 	h, err := tusd.NewHandler(tusd.Config{
@@ -64,7 +65,7 @@ func NewUploader(d Deps) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	u.tus = h
+	u.tus = tusstore.ResumeStalePatch(dir, slog.Default().With("service", "api", "component", "tusd-compat"), h)
 	limit := d.PublicLimit
 	u.public = func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

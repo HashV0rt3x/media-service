@@ -130,6 +130,12 @@ func TestNativeContract(t *testing.T) {
 	}
 	patch := map[string]string{"Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Content-Type": "application/offset+octet-stream"}
 	c.op("tusPatch", P("upload_id", uid), c.do("PATCH", loc, upTok, patch, []byte("01234")), 204)
+	// behind the stored offset (a re-sent chunk): continued from the stored offset (ADR 0015)
+	r = c.op("tusPatch", P("upload_id", uid), c.do("PATCH", loc, upTok, patch, []byte("01")), 204)
+	if r.Header.Get("Upload-Offset") != "5" {
+		t.Errorf("re-sent chunk: offset %q, want 5", r.Header.Get("Upload-Offset"))
+	}
+	patch["Upload-Offset"] = "7" // ahead of the stored offset: 409, the client asks HEAD
 	c.op("tusPatch", P("upload_id", uid), c.do("PATCH", loc, upTok, patch, []byte("xx")), 409)
 	patch["Upload-Offset"] = "5"
 	c.op("tusPatch", P("upload_id", uid), c.do("PATCH", loc, upTok, patch, []byte("56789")), 204)

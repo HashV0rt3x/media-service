@@ -2,19 +2,20 @@ package httpapi
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
 	"strings"
 	"unicode"
 
-	"github.com/tus/tusd/v2/pkg/filestore"
 	tusd "github.com/tus/tusd/v2/pkg/handler"
 	expslog "golang.org/x/exp/slog"
 
 	"media-service/internal/auth"
 	"media-service/internal/logx"
 	"media-service/internal/tracks"
+	"media-service/internal/tusstore"
 	"media-service/internal/video"
 )
 
@@ -30,8 +31,7 @@ func (s *server) newUploadHandler(dirs UploadDirProvider) (http.Handler, error) 
 	if err != nil {
 		return nil, err
 	}
-	composer := tusd.NewStoreComposer()
-	filestore.New(dir).UseIn(composer)
+	composer := tusstore.Composer(dir) // with a locker: see the package doc
 
 	// tusd logs through golang.org/x/exp/slog; keep only warnings and errors from it.
 	tusLog := expslog.New(expslog.NewJSONHandler(os.Stdout, &expslog.HandlerOptions{Level: expslog.LevelWarn})).
@@ -55,7 +55,13 @@ func (s *server) newUploadHandler(dirs UploadDirProvider) (http.Handler, error) 
 	if err != nil {
 		return nil, err
 	}
-	return http.StripPrefix("/v1/uploads", s.uploadAuth(h)), nil
+	// A re-sent PATCH behind the stored offset continues instead of failing with 409 (ADR 0015).
+	lg := s.log
+	if lg == nil {
+		lg = slog.Default()
+	}
+	h2 := tusstore.ResumeStalePatch(dir, lg.With("component", "tusd"), h)
+	return http.StripPrefix("/v1/uploads", s.uploadAuth(h2)), nil
 }
 
 // uploadAuth authenticates tus requests with an API key or a per-video upload token and
