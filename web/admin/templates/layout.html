@@ -7,6 +7,7 @@
 <meta name="color-scheme" content="{{if eq .Theme "system"}}light dark{{else}}{{.Theme}}{{end}}">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
 {{if .CSRF}}<meta name="csrf-token" content="{{.CSRF}}">{{end}}
+{{if .Chunk}}<meta name="upload-chunk-bytes" content="{{.Chunk}}">{{end}}
 <title>{{t .Title}} · media-service admin</title>
 <link rel="icon" href="/admin/static/icons3d/videos-48.webp?v={{.Version}}" type="image/webp">
 <link rel="stylesheet" href="/admin/static/admin.css?v={{.Version}}">

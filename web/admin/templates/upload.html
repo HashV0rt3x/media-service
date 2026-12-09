@@ -19,7 +19,7 @@
   data-msg-unknown-lang="{{t "upload.unknown_lang"}}" data-msg-sidecar-sub="{{t "upload.sidecar_sub"}}" data-msg-sidecar-audio="{{t "upload.sidecar_audio"}}"
   data-msg-attached="{{t "upload.attached"}}" data-msg-parent-gone="{{t "upload.parent_gone"}}"
   data-msg-progress="{{t "upload.progress"}}" data-msg-eta="{{t "upload.eta"}}"
-  data-msg-cancel="{{t "upload.cancel"}}" data-msg-cancel-all="{{t "upload.cancel_all_confirm"}}"
+  data-msg-cancel="{{t "upload.cancel"}}" data-msg-cancel-all="{{t "upload.cancel_all_confirm"}}" data-msg-other-tab="{{t "upload.other_tab"}}"
   data-lang-alias="{{.LangAlias}}" data-lang-names="{{.LangNames}}">
 <section class="card">
   <div class="card-head">
@@ -88,6 +88,7 @@
 </dialog>
 </div>
 <script src="/admin/static/tus.min.js?v={{$.Version}}" defer></script>
+<script src="/admin/static/tus-safe.js?v={{$.Version}}" defer></script>
 <script src="/admin/static/upload.js?v={{$.Version}}" defer></script>
 {{end}}
 {{end}}

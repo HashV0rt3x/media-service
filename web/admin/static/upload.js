@@ -20,12 +20,11 @@
 (function () {
   "use strict";
   var app = document.getElementById("upload-app");
-  if (!app || !window.tus) return;
+  if (!app || !window.tus || !window.tusSafe) return;
   var M = app.dataset;
   var csrf = document.querySelector('meta[name="csrf-token"]').getAttribute("content");
   var STORE = "admin-upload-queue:v1";
   var MAX_PARALLEL = 3;
-  var CHUNK = 8 * 1024 * 1024;
   var STATE_TTL = 23 * 3600 * 1000; // upload tokens live 24 h
   var VIDEO_EXT = ["mp4", "m4v", "mov", "mkv", "webm", "avi", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "wmv", "flv", "ogv"];
   var OK_MIME = /^(video\/|application\/(x-matroska|mp4|vnd\.rn-realmedia|octet-stream)$)/;
@@ -306,30 +305,7 @@
   }
 
   function uploadAudio(sc) {
-    var up = new window.tus.Upload(files[sc.id], {
-      endpoint: sc.endpoint || "/v1/uploads/",
-      headers: { Authorization: "Bearer " + sc.token },
-      metadata: { track_id: sc.trackId, filename: sc.name },
-      chunkSize: CHUNK,
-      retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
-      storeFingerprintForResuming: true,
-      removeFingerprintOnSuccess: true,
-      fingerprint: function () { return Promise.resolve("admin-upload:" + sc.key + ":" + sc.trackId); },
-      onProgress: function (sent) { sc.progress = sent; sample(sc.id, sent); scheduleRender(); },
-      onError: function (err) {
-        delete uploads[sc.id];
-        sc.status = "failed"; sc.error = err && err.message ? err.message.split("\n")[0] : String(err); save(); pump();
-      },
-      onSuccess: function () {
-        delete uploads[sc.id];
-        sc.status = "done"; sc.progress = sc.size; sc.error = ""; save(); pump();
-      }
-    });
-    uploads[sc.id] = up;
-    up.findPreviousUploads().then(function (prev) {
-      if (prev.length) up.resumeFromPreviousUpload(secureUrl(prev[0]));
-      if (sc.status === "uploading") up.start();
-    });
+    tusUpload(sc, sc.trackId, { track_id: sc.trackId, filename: sc.name });
   }
 
   function start(it) {
@@ -360,35 +336,52 @@
   }
 
   function upload(it) {
-    var file = files[it.id];
     it.status = "uploading";
-    var up = new window.tus.Upload(file, {
-      endpoint: it.endpoint || "/v1/uploads/",
-      headers: { Authorization: "Bearer " + it.token },
-      metadata: { video_id: it.videoId, filename: it.name },
-      chunkSize: CHUNK,
-      retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
-      storeFingerprintForResuming: true,
-      removeFingerprintOnSuccess: true,
-      fingerprint: function () { return Promise.resolve("admin-upload:" + it.key + ":" + it.videoId); },
-      onProgress: function (sent) { it.progress = sent; sample(it.id, sent); scheduleRender(); },
-      onError: function (err) {
-        delete uploads[it.id];
-        it.status = "failed"; it.error = err && err.message ? err.message.split("\n")[0] : String(err);
-        save(); pump();
-      },
-      onSuccess: function () {
-        delete uploads[it.id];
-        it.status = "done"; it.progress = it.size; it.error = "";
-        save(); pump();
-      }
-    });
-    uploads[it.id] = up;
-    up.findPreviousUploads().then(function (prev) {
-      if (prev.length) up.resumeFromPreviousUpload(secureUrl(prev[0]));
-      if (it.status === "uploading") up.start();
-    });
+    tusUpload(it, it.videoId, { video_id: it.videoId, filename: it.name });
     save(); render();
+  }
+
+  // tusUpload sends x (a video or an audio sidecar) to its tus upload id. At most one tus.Upload
+  // per upload id runs at a time, across tabs too (tus-safe.js); chunking, retries from the
+  // server's offset (HEAD) and backoff come from tusSafe.options.
+  function tusUpload(x, uploadId, metadata) {
+    if (uploads[x.id]) return; // already running in this tab
+    var busy = false, h;
+    var forget = function () { if (uploads[x.id] === h) delete uploads[x.id]; };
+    h = window.tusSafe.run(uploadId, function (done) {
+      if (x.status !== "uploading") { done(); forget(); return null; } // paused or cancelled meanwhile
+      if (x.error === M.msgOtherTab) x.error = "";
+      var up = new window.tus.Upload(files[x.id], window.tusSafe.options({
+        endpoint: x.endpoint || "/v1/uploads/",
+        headers: { Authorization: "Bearer " + x.token },
+        metadata: metadata,
+        storeFingerprintForResuming: true,
+        removeFingerprintOnSuccess: true,
+        fingerprint: function () { return Promise.resolve("admin-upload:" + x.key + ":" + uploadId); },
+        onProgress: function (sent) { x.progress = sent; sample(x.id, sent); scheduleRender(); },
+        onError: function (err) {
+          done(); forget();
+          x.status = "failed"; x.error = err && err.message ? err.message.split("\n")[0] : String(err);
+          save(); pump();
+        },
+        onSuccess: function () {
+          done(); forget();
+          x.status = "done"; x.progress = x.size; x.error = "";
+          save(); pump();
+        }
+      }));
+      up.findPreviousUploads().then(function (prev) {
+        if (prev.length) up.resumeFromPreviousUpload(secureUrl(prev[0]));
+        if (x.status === "uploading" && !h.stopped) up.start(); else { done(); forget(); }
+      });
+      return up;
+    }, function () {
+      // another tab is uploading this file: wait and try again (it may finish or be closed)
+      busy = true; forget();
+      x.error = M.msgOtherTab; scheduleRender();
+      setTimeout(function () { if (x.status === "uploading" && !uploads[x.id]) tusUpload(x, uploadId, metadata); }, 5000);
+    });
+    if (!busy) uploads[x.id] = h;
   }
 
   // ---- duplicates ------------------------------------------------------------------------------

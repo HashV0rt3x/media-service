@@ -13,6 +13,8 @@ The native API uses [tus 1.0.0](https://tus.io/protocols/resumable-upload). Use 
 
 For browser uploads [tus-js-client](https://github.com/tus/tus-js-client) works well; get the `upload.token` from your server, never the API key.
 
+Large files: send them in chunks (`chunkSize: 32 * 1024 * 1024`) and let the client retry with growing delays (`retryDelays: [0, 1000, 2000, 4000, 8000, 16000, 30000, 30000]`). Only one PATCH per upload at a time. A chunk that broke off is resumed from the server's offset; a PATCH that repeats bytes the server already has is accepted from the stored offset instead of failing with `409`.
+
 ## Single request (Kinescope-compatible)
 
 ```curl ref=compat.uploadVideo

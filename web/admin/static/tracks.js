@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   var form = document.getElementById("audio-form");
-  if (!form || !window.tus) return;
+  if (!form || !window.tus || !window.tusSafe) return;
   var D = form.dataset;
   var status = document.getElementById("audio-status");
   var bar = document.getElementById("audio-progress");
@@ -56,22 +56,24 @@
     }).then(function (res) {
       bar.hidden = false;
       return new Promise(function (resolve, reject) {
-        var up = new window.tus.Upload(file, {
-          endpoint: res.endpoint,
-          headers: { Authorization: "Bearer " + res.token },
-          metadata: { track_id: res.track.id, filename: file.name },
-          chunkSize: 8 * 1024 * 1024,
-          retryDelays: [0, 1000, 3000, 5000, 10000],
-          storeFingerprintForResuming: false,
-          onProgress: function (sent, total) {
-            var pct = total ? Math.floor(sent * 100 / total) : 0;
-            bar.value = pct;
-            say(fmt(D.msgUploading, String(pct)));
-          },
-          onError: reject,
-          onSuccess: resolve
-        });
-        up.start();
+        // chunked, retried from the server's offset, one PATCH at a time (tus-safe.js)
+        window.tusSafe.run(res.track.id, function (done) {
+          var up = new window.tus.Upload(file, window.tusSafe.options({
+            endpoint: res.endpoint,
+            headers: { Authorization: "Bearer " + res.token },
+            metadata: { track_id: res.track.id, filename: file.name },
+            storeFingerprintForResuming: false,
+            onProgress: function (sent, total) {
+              var pct = total ? Math.floor(sent * 100 / total) : 0;
+              bar.value = pct;
+              say(fmt(D.msgUploading, String(pct)));
+            },
+            onError: function (err) { done(); reject(err); },
+            onSuccess: function () { done(); resolve(); }
+          }));
+          up.start();
+          return up;
+        }, function () { reject(new Error(D.msgError)); });
       });
     }).then(function () {
       form.dataset.state = "uploaded";

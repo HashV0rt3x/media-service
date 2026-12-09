@@ -28,7 +28,7 @@ func TestLoad(t *testing.T) {
 			name: "defaults",
 			role: RoleAPI,
 			check: func(t *testing.T, c *Config) {
-				if c.HTTPAddr != ":8080" || c.LogFormat != "json" || c.PlaybackTTL != 4*time.Hour {
+				if c.HTTPAddr != ":8080" || c.LogFormat != "json" || c.PlaybackTTL != 4*time.Hour || c.UploadChunkMB != 32 {
 					t.Fatalf("unexpected defaults: %+v", c)
 				}
 				if c.TranscodeTimeoutMax != 6*time.Hour || c.RescueStuckJobsAfter != c.TranscodeTimeoutMax+15*time.Minute {
@@ -63,6 +63,14 @@ func TestLoad(t *testing.T) {
 			m["TRANSCODE_TIMEOUT_MIN"] = "3h"
 			m["TRANSCODE_TIMEOUT_MAX"] = "1h"
 		}, wantErr: "TRANSCODE_TIMEOUT_MIN"},
+		{name: "chunk too small", role: RoleAPI, mutate: func(m map[string]string) { m["UPLOAD_CHUNK_MB"] = "1" }, wantErr: "UPLOAD_CHUNK_MB"},
+		{name: "chunk too large", role: RoleAPI, mutate: func(m map[string]string) { m["UPLOAD_CHUNK_MB"] = "1024" }, wantErr: "UPLOAD_CHUNK_MB"},
+		{name: "chunk 64", role: RoleAPI, mutate: func(m map[string]string) { m["UPLOAD_CHUNK_MB"] = "64" },
+			check: func(t *testing.T, c *Config) {
+				if c.UploadChunkMB != 64 {
+					t.Fatalf("chunk %d", c.UploadChunkMB)
+				}
+			}},
 		{name: "bad log format", role: RoleAPI, mutate: func(m map[string]string) { m["LOG_FORMAT"] = "xml" }, wantErr: "LOG_FORMAT"},
 		{
 			name:   "trailing slash trimmed",

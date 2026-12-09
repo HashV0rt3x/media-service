@@ -140,6 +140,7 @@
 <p class="hint tracks-note">{{t "tracks.no_retranscode"}}</p>
 {{end}}
 {{if $.Can.edit}}<script src="/admin/static/tus.min.js?v={{$.Version}}" defer></script>
+<script src="/admin/static/tus-safe.js?v={{$.Version}}" defer></script>
 <script src="/admin/static/tracks.js?v={{$.Version}}" defer></script>{{end}}
 {{else}}
 {{if .Video.FailureReason}}<div class="flash flash-err">{{icon "triangle-alert"}}<span><strong>{{t "video.failure"}}:</strong> {{derefs .Video.FailureReason}}</span></div>{{end}}

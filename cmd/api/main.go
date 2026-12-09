@@ -96,6 +96,7 @@ func run() error {
 				SessionIdle: cfg.AdminSessionIdle, SessionMax: cfg.AdminSessionMax, Require2FA: cfg.AdminRequire2FA,
 				LockoutFailures: cfg.AdminLockoutFailures, LockoutDuration: cfg.AdminLockoutDuration,
 				GrafanaURL: cfg.GrafanaURL, TokenSecret: cfg.TokenSecret, PublicURL: cfg.PublicBaseURL.String(),
+				UploadChunkMB: cfg.UploadChunkMB,
 			},
 			Pool: pool, Videos: videos, Store: store, Sealer: sealer,
 			Signer: auth.NewSigner(cfg.TokenSecret), Links: auth.NewSecureLinker(cfg.SecureLinkSecret),

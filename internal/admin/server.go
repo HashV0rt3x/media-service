@@ -43,6 +43,7 @@ type Config struct {
 	TokenSecret     string        // key material for login CSRF (derived, not used directly)
 	PublicURL       string        // external base URL for invite links (PUBLIC_BASE_URL)
 	InviteTTL       time.Duration // invite link lifetime (default 48 h)
+	UploadChunkMB   int           // tus chunk size for browser uploads (UPLOAD_CHUNK_MB, default 32)
 }
 
 // Deps are the admin UI's dependencies.
@@ -86,6 +87,9 @@ func New(d Deps) (*Server, error) {
 	}
 	if c.LockoutDuration <= 0 {
 		c.LockoutDuration = 15 * time.Minute
+	}
+	if c.UploadChunkMB <= 0 {
+		c.UploadChunkMB = 32
 	}
 	if c.Issuer == "" {
 		c.Issuer = "media-service"
@@ -281,6 +285,7 @@ type pageData struct {
 	Msg       string // i18n key of a flash message (whitelisted)
 	MsgErr    bool
 	Version   string
+	Chunk     int64 // tus chunk size in bytes for the upload scripts
 	GrafanaOK bool
 	Data      any
 
@@ -291,7 +296,8 @@ type pageData struct {
 }
 
 func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
-	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version, Theme: "system"}
+	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version, Theme: "system",
+		Chunk: int64(s.Config.UploadChunkMB) << 20}
 	if sess, ok := sessionFrom(r.Context()); ok {
 		pd.CSRF = sess.CSRFToken
 		if !sess.MFAPending { // a password-only session must not see navigation or account data

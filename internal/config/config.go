@@ -43,6 +43,7 @@ type Config struct {
 
 	// Uploads
 	MaxUploadBytes    int64 // global hard cap per file
+	UploadChunkMB     int   // tus chunk size the admin upload pages use (MiB)
 	UploadTokenTTL    time.Duration
 	PlaybackTTL       time.Duration // default playback token lifetime
 	PlaybackMaxTTL    time.Duration
@@ -131,6 +132,7 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 		TokenSecret:      e.str("TOKEN_SECRET", ""),
 
 		MaxUploadBytes:    e.int64("MAX_UPLOAD_BYTES", 5<<30), // 5 GiB
+		UploadChunkMB:     e.integer("UPLOAD_CHUNK_MB", 32),
 		UploadTokenTTL:    e.duration("UPLOAD_TOKEN_TTL", 24*time.Hour),
 		PlaybackTTL:       e.duration("PLAYBACK_TOKEN_TTL", 4*time.Hour),
 		PlaybackMaxTTL:    e.duration("PLAYBACK_TOKEN_MAX_TTL", 24*time.Hour),
@@ -224,6 +226,11 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 	}
 	if c.MaxUploadBytes <= 0 {
 		e.errs = append(e.errs, errors.New("MAX_UPLOAD_BYTES must be positive"))
+	}
+	// Each chunk is one PATCH: small chunks lose little on a broken connection, large ones
+	// make fewer requests. Proxies in front must accept a body of this size (ADR 0015).
+	if c.UploadChunkMB < 5 || c.UploadChunkMB > 256 {
+		e.errs = append(e.errs, fmt.Errorf("UPLOAD_CHUNK_MB: want 5..256, got %d", c.UploadChunkMB))
 	}
 	if c.PlaybackTTL <= 0 || c.PlaybackMaxTTL < c.PlaybackTTL {
 		e.errs = append(e.errs, errors.New("PLAYBACK_TOKEN_TTL must be positive and <= PLAYBACK_TOKEN_MAX_TTL"))

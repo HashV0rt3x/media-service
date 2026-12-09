@@ -13,6 +13,8 @@ Asosiy API [tus 1.0.0](https://tus.io/protocols/resumable-upload) protokolidan f
 
 Brauzerdan yuklash uchun [tus-js-client](https://github.com/tus/tus-js-client) mos keladi; `upload.token` ni serveringizdan oling, API kalitni emas.
 
+Katta fayllar: bo'laklab yuboring (`chunkSize: 32 * 1024 * 1024`) va mijoz o'sib boruvchi kutish bilan qayta urinsin (`retryDelays: [0, 1000, 2000, 4000, 8000, 16000, 30000, 30000]`). Bitta yuklash uchun bir vaqtda faqat bitta PATCH. Uzilib qolgan bo'lak serverdagi offsetdan davom ettiriladi; server allaqachon olgan baytlarni takrorlagan PATCH `409` bilan rad etilmaydi, saqlangan offsetdan qabul qilinadi.
+
 ## Bitta so'rovda yuklash (Kinescope bilan mos)
 
 ```curl ref=compat.uploadVideo
