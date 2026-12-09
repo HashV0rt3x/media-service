@@ -1636,3 +1636,57 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7, one commit per logical change, `ma
 
 Also: `go test -race -p 1 ./...` with Postgres all packages ok; `make lint` 0 issues; actionlint
 and the action-pin check pass. Not verified: the CI jobs on GitHub itself (owner item 2).
+
+## Fix — HTTP 409 in the middle of large uploads (branch `fix/tus-offset-409`, 2026-12-09)
+
+Reported: large uploads from the admin panel fail with `409` around the middle. ADR 0015 has
+the full decision record.
+
+### Root cause
+1. **tusd had no locker.** A PATCH whose browser connection broke kept running on the server
+   (every hop of the production chain streams request bodies, so bytes still in flight arrived
+   after the browser gave up) and kept appending. Meanwhile Chrome and Firefox **re-send the
+   failed request on their own** with the old `Upload-Offset`, and tus-js-client/WebKit ask
+   `HEAD` and PATCH from an offset the stale request moves on right after → `409`, or both
+   requests append to the same file. Reproduced on `main` with `e2e/run_tus_offset.sh`
+   (`API_REF=main`, Chrome, 300 MB, two cuts): 22 × `PATCH 409`, the queue showed "done", and
+   **the stored file differed from the source** (silent corruption).
+2. `deploy/stack.yml` ran **2 api replicas** (`start-first`): an in-process lock does not span
+   replicas.
+3. Contributing: 8 MiB chunks hard-coded, six quick client retries (~40 s), no retry on 429.
+
+### Fix
+- Server: `internal/tusstore` — file store + shared in-memory tusd locker (HEAD/PATCH make the
+  stale PATCH stop and save what it got); `ResumeStalePatch` continues a re-sent PATCH that is
+  behind the stored offset (drops the bytes already stored) instead of 409; metric
+  `media_tus_stale_patch_resumed_total`. Both tus endpoints (`/v1/uploads`, compat uploader).
+- Single api process on local upload storage: Postgres advisory lock (`internal/instancelock`),
+  waits 30 s for an old container, otherwise refuses to start; `stack.yml` `replicas: 1`,
+  `stop-first`; documented in `docs/deploy.md`.
+- nginx: dedicated `location /v1/uploads` (buffering off, HTTP/1.1, body size unlimited,
+  `client_body_timeout 120s`, 1 h proxy timeouts); `deploy/nginx/edge-proxy.conf.example` for
+  the TLS proxy in front.
+- Admin client: `web/admin/static/tus-safe.js` — chunk size from `UPLOAD_CHUNK_MB` (default
+  32, 5..256), retry on network/409/423/429/5xx from the server's offset (HEAD), exponential
+  backoff with jitter (15 tries), one PATCH in flight per upload across tabs (Web Locks,
+  localStorage lease fallback); used by the upload queue (videos + audio sidecars) and the
+  tracks tab.
+- Contract: a PATCH behind the stored offset now answers 204 (continued) instead of 409; 409
+  stays for an offset ahead of the stored one. `docs/api/openapi.yaml`,
+  `docs/kinescope-compat/kinescope-compat.yaml` and `contract.md` say so; `TestNativeContract`
+  and `TestContractUploaderHost` check both cases.
+- Customer guide (uploads): chunking/retry advice; `docs-site/integration.html` regenerated.
+
+### Verification
+| Check | Result |
+|---|---|
+| Go: `internal/tusstore` `TestBrokenPatchOffsetMismatch` (stale PATCH + HEAD retry / browser re-send) | old composer: 409 / corrupted (2 cases fail as expected); new: byte-identical, no 409; `-race -count=5` ok |
+| Go: `internal/instancelock` (second replica refused, replacement waits, lost lock reported) | ok (throwaway Postgres) |
+| E2E before the fix (`API_REF=main`, Chrome, 300 MB) | 22 × 409, stored file **not** identical |
+| E2E after the fix, 2 GB + 5 GB, two cuts per file, Chrome / Firefox / WebKit | all done, 0 × 409, stored files byte-identical (sha256); Chrome/Firefox re-sent the cut chunk and the server continued from the stored offset, WebKit asked HEAD and continued exactly from the stored offset |
+| E2E throttled (100 Mbit/s), 300 MB, three browsers | all done in ~23 s, 0 × 409, byte-identical (same two paths as above) |
+| `make lint`, `go test ./...` with Postgres | 0 issues, all ok |
+
+Not done here: the TLS proxy on the VPS in front of production still has 300 s proxy timeouts
+and the default `client_body_timeout`; `deploy/nginx/edge-proxy.conf.example` is the block to
+apply there (owner's server).
