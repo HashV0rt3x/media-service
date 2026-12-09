@@ -99,9 +99,16 @@ services:
       retries: 5
     deploy:
       <<: *media-node
-      replicas: 2
-      update_config: {order: start-first, parallelism: 1, failure_action: rollback}
-      rollback_config: {parallelism: 1}
+      # Exactly one replica: resumable uploads live on the node's disk (/srv/media) and tusd
+      # locks an upload in-process. A second replica would race the first on a retried PATCH
+      # (HTTP 409 / corrupted file), so the api refuses to start while another one holds its
+      # Postgres advisory lock. stop-first lets the new task take the lock from the old one
+      # (it waits up to 30 s); an update costs a few seconds of api downtime, and tus clients
+      # resume from the saved offset. More replicas need shared upload storage plus a shared
+      # tus locker first (ADR 0015).
+      replicas: 1
+      update_config: {order: stop-first, parallelism: 1, failure_action: rollback}
+      rollback_config: {parallelism: 1, order: stop-first}
       resources:
         limits: {cpus: "1", memory: 512M}
         reservations: {cpus: "0.25", memory: 128M}

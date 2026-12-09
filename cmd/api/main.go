@@ -18,6 +18,7 @@ import (
 	"media-service/internal/db"
 	"media-service/internal/fetch"
 	"media-service/internal/httpapi"
+	"media-service/internal/instancelock"
 	"media-service/internal/kinescopecompat"
 	"media-service/internal/logx"
 	"media-service/internal/metrics"
@@ -28,6 +29,9 @@ import (
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 )
+
+// apiUploadsLockKey is the Postgres advisory lock the single api process holds ("mediaapi").
+const apiUploadsLockKey int64 = 0x6d65646961617069
 
 func main() {
 	if err := run(); err != nil {
@@ -58,6 +62,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Resumable uploads live on local storage and are locked in-process (internal/tusstore):
+	// a second replica would race the first on the same upload (HTTP 409, corrupted files).
+	lock, err := instancelock.Acquire(ctx, pool, apiUploadsLockKey, 30*time.Second)
+	if errors.Is(err, instancelock.ErrHeld) {
+		return errors.New("another api process is running against this database: uploads are on local storage " +
+			"and locked in-process, so run exactly one api replica (Swarm: replicas: 1, update order stop-first)")
+	}
+	if err != nil {
+		return fmt.Errorf("instance lock: %w", err)
+	}
+	defer lock.Release()
+	go lock.Watch(ctx, 15*time.Second, log, func(err error) {
+		log.Error("another api process took the instance lock; shutting down", "err", err)
+		stop()
+	})
 	jobs, err := queue.NewInsertOnly(pool, log)
 	if err != nil {
 		return err

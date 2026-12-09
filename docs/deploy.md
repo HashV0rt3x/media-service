@@ -116,13 +116,29 @@ from the office/VPN at the TLS proxy (or an nginx `allow`/`deny` block in `media
 
 | service | replicas | CPU limit | memory limit |
 |---------|----------|-----------|--------------|
-| api | 2 | 1 | 512 MiB |
+| api | **1** (see below) | 1 | 512 MiB |
 | worker (ffmpeg) | 1 | 3 | 3 GiB |
 | nginx | 1 | 2 | 512 MiB |
 | postgres | 1 | 2 | 2 GiB |
 | pg-backup / media-backup | 1 | 1 | 0.5 / 1 GiB |
 
-Rate limits are per api replica (ADR 0009): with 2 replicas the effective per-key limit is 2×.
+### Exactly one api replica (resumable uploads)
+
+tus uploads are written to the node's disk (`/srv/media/uploads`) and tusd locks each upload
+inside the api process. That lock is what keeps a retried chunk from racing a broken one
+(the cause of the "HTTP 409 in the middle of a large upload" bug, ADR 0015), and it is not
+shared between processes. So:
+
+- `deploy/stack.yml` runs `api` with `replicas: 1` and `update_config.order: stop-first`;
+  an update costs a few seconds of api downtime, and uploads resume from the saved offset.
+- The api holds a Postgres advisory lock for its lifetime. A second api process on the same
+  database waits 30 s for it (the old task shutting down) and then exits with
+  `another api process is running against this database …`. Do not "fix" that by raising
+  `replicas`.
+- Scaling the api out needs shared upload storage (S3/SeaweedFS) and a shared tus locker
+  first; until then scale the worker, not the api.
+
+Rate limits are per api replica (ADR 0009).
 
 ## Observability
 
