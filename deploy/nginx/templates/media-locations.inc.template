@@ -50,6 +50,35 @@ location ~ "^/hls/(?<hls_token>[A-Za-z0-9_-]{22})/(?<hls_expires>[0-9]{10,12})/(
 # Anything else under /hls/ is malformed.
 location /hls/ { return 404; }
 
+# ---- Resumable uploads (tus): stream every chunk straight to the API -------------------
+# Keep these in step with the TLS proxy in front of this nginx (deploy/nginx/edge-proxy.conf.example):
+# a buffered or timed-out hop makes the client retry a chunk while the old one is still
+# arriving, the cause of the "409 in the middle of a large upload" bug (ADR 0015).
+#  - no request/response buffering: the API sees bytes as they arrive, so a broken PATCH has
+#    saved everything received and HEAD reports the real offset;
+#  - body size unlimited here (>= any client chunk; the API enforces MAX_UPLOAD_BYTES);
+#  - client_body_timeout is per read: a stalled client is dropped after 2 min, the API saves
+#    what it got and the client resumes;
+#  - proxy_read_timeout covers a whole chunk: the API answers a PATCH only after its last
+#    byte (64 MiB at 256 kbit/s is ~35 min).
+location /v1/uploads {
+    limit_req zone=api_per_ip burst=200 nodelay;
+    client_max_body_size 0;
+    client_body_timeout 120s;
+    proxy_pass http://media_api;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $client_scheme;
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+}
+
 location / {
     limit_req zone=api_per_ip burst=200 nodelay;
     proxy_pass http://media_api;

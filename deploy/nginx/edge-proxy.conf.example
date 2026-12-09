@@ -1,0 +1,40 @@
+# Example TLS proxy in front of media-service (the host that terminates HTTPS and forwards to
+# the media nginx on port 8000/8080). Copy the upload location into your own server block.
+# Its settings must match deploy/nginx/templates/media-locations.inc.template: a hop that
+# buffers request bodies or times out mid-chunk makes the browser retry a chunk while the old
+# one is still arriving (ADR 0015).
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name media.example.com;
+    # ssl_certificate / ssl_certificate_key ...
+
+    client_max_body_size 0;        # >= the largest tus chunk; the API enforces MAX_UPLOAD_BYTES
+
+    location /v1/uploads {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;    # keep-alive and streaming bodies to the upstream
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_request_buffering off;   # stream each chunk, never spool it to disk first
+        proxy_buffering off;
+        client_body_timeout 120s;      # per read: drop a stalled client, the API keeps its bytes
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 1h;
+        proxy_read_timeout 1h;         # the API answers a PATCH only after the whole chunk
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+}

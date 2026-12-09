@@ -92,7 +92,10 @@ curl -fsS http://<media-node>:8080/readyz
 ```
 
 Put HTTPS in front of port 8080 (existing reverse proxy / Traefik, or a TLS server block in
-`deploy/nginx/templates`). `PUBLIC_BASE_URL` must be the public https origin.
+`deploy/nginx/templates`). `PUBLIC_BASE_URL` must be the public https origin. Whatever the
+proxy, `/v1/uploads` must stream: no request buffering, HTTP/1.1 upstream, unlimited body
+size, and a read timeout that covers one chunk on a slow link; see
+`deploy/nginx/edge-proxy.conf.example` (an nginx server block to copy from) and ADR 0015.
 
 ## 5. First tenant
 
