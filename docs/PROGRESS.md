@@ -5,8 +5,9 @@
 
 ## Status
 
-- **Current phase:** 15 — Customer documentation page (branch `feat/docs-site`, from
-  `feat/kinescope-compat`). Plan approved 2026-12-02; done 2026-12-02 (see "Phase 15" at the end).
+- **Current phase:** 16 — Persistent upload manager + Finder-style browser (branch
+  `feat/upload-manager-finder`, from `main` at cf8ca8a). Plan proposed 2026-12-09, awaiting approval.
+  Phase 15 done 2026-12-02 (see "Phase 15" near the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -30,6 +31,7 @@
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
 | 14 | Kinescope-compatible API (VOD core) + importer | done (2026-12-02) |
 | 15 | Customer documentation page | done (2026-12-02) |
+| 16 | Persistent upload manager + Finder-style browser | planned (awaiting approval) |
 
 ## Environment (Phase 0)
 

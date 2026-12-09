@@ -282,6 +282,25 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
 
 ---
 
+## 16-bosqich. Doimiy yuklash menejeri va Finder uslubidagi fayl brauzeri
+
+**Maqsad:** admin panelda sahifalar orasida yurganda yuklashlar to'xtamaydi, videolar va papkalar esa macOS Finder'dagi kabi bitta ro'yxatda sichqoncha va klaviatura bilan boshqariladi.
+
+**Vazifalar:**
+- Sahifasiz navigatsiya: admin ichidagi barcha havolalar va GET formalar uchun `hx-boost` — sahifa to'liq qayta yuklanmasdan almashadi; `<title>`, sidebar'dagi faol band, fokus va scroll to'g'ri yangilanadi; brauzerning orqaga/oldinga tugmalari ishlaydi (`hx-push-url`, tarixni tiklash). Admin'dan tashqari havolalar va chiqish odatdagidek qoladi. hx-boost orqali yuborilgan har bir so'rovda CSRF; rol tekshiruvlari o'zgarmaydi.
+- Global yuklash menejeri: navbat mexanizmi Yuklash sahifasidan umumiy modulga ko'chiriladi, UI'si o'ng pastki burchakda suzuvchi vidjet sifatida chiqadi va `hx-preserve` (barqaror id) bilan sahifalar almashganda saqlanadi. Holatlar: yig'ilgan tugma ("3/21 · 42%"), ochilgan panel (har bir fayl progressi, tezlik, qolgan vaqt, hammasini to'xtatish/davom ettirish, xatolarni qayta urinish, bekor qilish, tugaganda "papkani ochish" havolasi) va kichraytirilgan. Mobilda asosiy tugmalarni yopmaydi (pastki xavfsiz hududdan yuqorida).
+- Vidjet faqat faol, to'xtatilgan yoki xato bergan yuklashlar bo'lganda ko'rinadi; hammasi tugagach bir necha soniyadan keyin yo'qoladi (muvaffaqiyat xabari bilan). Faol yuklash bo'lsa, tabni yopish yoki sahifani qayta yuklashda `beforeunload` ogohlantirishi.
+- Sahifa qayta yuklangandan keyin: "N ta yuklash uzildi — davom ettirish uchun xuddi shu fayllarni tanlang" ro'yxat bilan; davom ettirish serverdagi offsetdan (tus), tugagan baytlar qayta yuklanmaydi. Yuklash paytida sessiya muddati tugasa: sessiya yangilanadi yoki aniq xabar bilan to'xtatiladi; progress hech qachon jimgina yo'qolmaydi.
+- Finder ro'yxati (Videolar sahifasi): papkalar va videolar bitta vertikal ro'yxatda; har bir papkada ochish uchbirchagi — ichidagilar shu joyda, chekinish bilan ochiladi (htmx bilan kerak bo'lganda yuklanadi), ochilgan papkalar foydalanuvchi bo'yicha eslab qolinadi. Ustunlar: nom (ikonka yoki poster miniatyurasi), davomiylik, hajm, holat belgisi, tillar (audio/subtitr), o'zgartirilgan sana; sarlavhani bosib saralash, papkalar har doim birinchi.
+- Tanlash: bosish, Shift+bosish (oraliq), Cmd/Ctrl+bosish (bir nechta); klaviatura: strelkalar yuradi, O'ng/Chap — papkani ochish/yopish, Enter — ochish, Probel — tezkor ko'rish (kichik pleyer oynasi), Delete — tasdiqlash bilan o'chirish.
+- Sudrab tashlash: videolar va papkalarni papkalar orasida ko'chirish (rol tekshiruvi bilan, papka o'z ichiga ko'chirilmaydi); OS'dan fayllarni papka ustiga tashlab, shu papkaga yuklash (yuklash menejeri orqali). O'ng tugma / "…" menyusi: ochish, nomini o'zgartirish, ko'chirish, embed havolasini nusxalash, shu yerga yuklash, o'chirish.
+- Tepada yo'l (breadcrumb), qidiruv/filtr maydoni, shu ro'yxat va hozirgi ko'rinish (grid) orasida almashtirish — foydalanuvchi bo'yicha eslab qolinadi. Unumdorlik: uzun ro'yxatlar sahifalanadi/virtuallashtiriladi (5 000 ta element silliq), miniatyuralar kerak bo'lganda, qat'iy o'lchamda yuklanadi, sahifa siljimaydi. Mobilda: oddiy bosiladigan ro'yxat va "…" menyusi (hover yoki o'ng tugmaga bog'liq emas).
+- Tasdiqlangan B palitrasi, Go shablonlari + htmx, qat'iy CSP, o'zbekcha (standart) va inglizcha.
+
+**Tayyor mezoni:** 20 ta videoli ichma-ich papkani yuklash kamida 5 ta admin sahifasi bo'ylab yurganda va orqaga/oldinga bosilganda ham davom etadi — Chrome, Firefox va WebKit'da; sahifa qayta yuklanganda davom ettirish taklifi chiqadi va yuklash serverdagi offsetdan davom etadi; Finder ro'yxati faqat sichqoncha bilan ham, faqat klaviatura bilan ham ishlaydi; sudrab ko'chirish rollarni hurmat qiladi (viewer ko'chira olmaydi); 5 000 ta element silliq scroll qilinadi; rol/CSRF/tenantlararo testlar kengaytirilgan; skrinshotlar yangilangan (desktop/mobil, yorug'/qorong'i); ADR yozilgan.
+
+---
+
 ## Ishlash bo'yicha maslahatlar
 
 1. Ishni boshlashdan oldin `docs/ARCHITECTURE.md` ni o'qing.
