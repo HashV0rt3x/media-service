@@ -1872,3 +1872,87 @@ Additions (owner, 2026-12-12):
 Unchanged: no change on the MyRobo VPS; one combined nginx diff (Phase 17 sprites + this phase)
 with apply and rollback commands at the end; deploy nginx then API, roll back API then nginx; the
 lock is off by default.
+
+### What was built
+- **Link modes in the signature** (nginx): open links keep the old format; locked (`/l/`) and app
+  (`/a/`) links sign the mode too, so it cannot be changed or dropped. Locked links are served only
+  to our player on its own origin (`Sec-Fetch-Site: same-origin` with `Sec-Fetch-Dest` empty,
+  video, audio or track; image for `.jpg` posters and preview frames); app links also to clients
+  that send no Fetch Metadata. Everything else is 403 with the CORS headers kept; `Vary` on both
+  headers. The `hls_json` line gains the mode, the signature state, both headers and, for lock
+  refusals only, the User-Agent.
+- **Link secret**: at least 32 random bytes (64 hex, or 43+ characters in another encoding; no
+  quotes, `$`, `\` or white space), enforced by the API config and the nginx entrypoint.
+- **Tokens kept out of the logs**: the base image's second `combined` access log, the error log of
+  missing files under valid links, and malformed `/hls/` requests no longer print link or embed
+  tokens.
+- **Tenant setting** `hls_origin_lock` (migration 00015, default off): platform admins only (tenant
+  page card "HLS link protection", `POST /admin/tenants/{id}/hls-lock`) and
+  `mediactl tenant set-hls-lock`; audited with the value before and after.
+- **Who gets which link** (ADR 0018 §4): pages that run our player (embed, compat player, admin
+  previews, posters, preview frames) get locked links when the lock is on and never app links;
+  `POST /v1/videos/{id}/playback-token` takes `kind: "web"|"app"` (app → app link with the lock on);
+  the admin "HLS test link" becomes an app link with the lock on, audited with `link_mode`; the
+  compat API's links (signed and stable `hls_link`, poster redirects) stay open.
+- **Short links with refresh** for the player pages: `HLS_LINK_TTL` (10 min, 30 s–1 h), never
+  longer than the page's credential. `POST /embed/{id}/refresh` (embed token),
+  `POST /embed/{video_id}/refresh` on the compat host (embed token, or the token-less page's signed
+  page token `mpv`: one video, renewed with each refresh, ends `PLAYBACK_TOKEN_TTL` after the first
+  load; the token-less switch and the privacy are checked again each time),
+  `POST /admin/videos/{id}/hls-link` (view permission, scope, CSRF). Limited per client IP and per
+  video across all hosts; `hls_link_refresh_total{endpoint,result}`.
+- **Player** (`web/embed/player.js`): hls.js requests always use the current link and renew it
+  shortly before expiry (only while loading: a paused player does not refresh); one 403 is retried
+  with a fresh link. Native HLS swaps the source for a fresh link at the current position before
+  expiry while playing, renews on play when due, and gets one renewal after a media error. A
+  failure that remains shows a message in uz/ru/en, stops renewing, and sends one event to
+  `POST /embed/{id}/event` (never the link; one API log line with the User-Agent and the lock,
+  no tokens; `player_events_total{event,engine,origin_lock}`).
+- **Found on the way**: the admin tenant page always showed the three compatibility switches as off,
+  so saving the form switched off any the admin did not tick again (fixed, 57611bf).
+- **e2e**: `e2e/run_lock_stack.sh` (isolated stack: its own Postgres, the API, the real nginx image
+  with TLS, the worker; `HLS_LINK_TTL=30s`) and `e2e/hls_lock_e2e.py`.
+- **Docs**: ADR 0018; customer guide (en, uz) "Link protection" with the `kind: "app"` example;
+  `docs/deploy.md` (order, secret check, settings, what to watch, edge proxy, secret rotation);
+  `deploy/stack.yml` takes the secret's name from `SECURE_LINK_SECRET_NAME` for rotation.
+
+### Found and fixed while verifying
+- The first browser run passed "opened directly" and "another origin" for the wrong reason: the
+  link it used had expired (nginx logged `"link":"expired"`). The checks now take a link minted a
+  moment before, require a same-origin request with that link to get 200, and check after the last
+  request that the link was still valid; every 403 in the nginx log is `"link":"ok"`, i.e. the lock.
+- hls.js loaded the whole 150 s test clip at once — its buffer goal grows to `maxBufferSize`
+  (60 MB) ÷ bitrate, up to 600 s for a 360p rendition — so no refresh ever happened. The pages the
+  e2e plays get an 8-second forward buffer (a wrapper around `window.Hls` in the test only), so the
+  player keeps loading as it does in a lesson longer than its buffer.
+- `TestPlaybackLinkModes` expected the embed page's link to live as long as the embed token; it now
+  checks the short link (`playlinktest.Check`).
+- Native path: after a failure was on screen, the renewal timer kept renewing the link and swapping
+  in a source that would be refused again, every ~8 minutes. A shown failure now stops renewals
+  (found while writing the refused-playback e2e, which covers it).
+
+### Phase 18 — Done when (verified 2026-12-12)
+| Criterion | Evidence |
+|---|---|
+| Go/nginx tests with curl for every header combination, lock on and off | `deploy/nginx/nginx_test.go` on the real image (`make test-nginx`, CI job "nginx"): every mode × `Sec-Fetch-Site` × `Sec-Fetch-Dest` × file kind, absent headers, tampered and removed modes, expiry, bad tokens, CORS and `Vary` on 200 and 403, no token or secret in either log stream. Go: `TestPlaybackLinkModes`, `TestEmbedRefresh`, `TestEmbedPageLink`, `TestRefreshRateLimits`, `TestEmbedEvent`, `TestCompatRefresh`, `TestCompatPageLinks`, `TestCompatRefreshLimits`, `TestCompatEvent`, `TestPreviewLink`, the role, CSRF and cross-tenant matrices; `make test` (throwaway Postgres) all ok, `make lint` 0 issues |
+| Playback past two refreshes in Chrome, Firefox and WebKit | `e2e/hls_lock_e2e.py` on `e2e/run_lock_stack.sh` (real nginx with TLS, 30-second links), lock on: the embed page renews twice and plays on (t ≈ 48 s, 36 requests all 200 over 3 locked links, no message, no event) and the token-less compat page renews with its page token — in all three |
+| A link opened directly gets 403 (lock on) | a link minted a moment before: fetched by its page 200; `master.m3u8` and `poster.jpg` opened in a tab 403 while it is still valid; nginx logs those 403s as `"link":"ok"` (the lock, not expiry) — all three |
+| Another origin's hls.js gets 403 (lock on) | the same link from `http://127.0.0.1:<port>`: hls.js 403, `fetch()` 403 — all three |
+| Native HLS path | Chrome plays HLS itself with hls.js blocked: two source swaps at the current position, t ≈ 44 s, 79 range requests (`same-origin`/`video`) over 3 locked links. Firefox and Playwright's WebKit build do not play HLS natively (skipped there); iOS is an owner item |
+| A refusal that remains: message and one event | every `/hls/` request answered 403: the player renews once, retries, shows "This video could not be played in this browser…" and sends exactly one `playback_refused` event (204), never the link — hls.js in all three, native in Chrome; the api logged exactly one `player event` line per report, without links or tokens (checked by the runner) |
+| App links only through API keys | `playlinktest.Check` rejects any `/a/` link from the embed, compat and admin refresh endpoints and pages, also for requests with iOS native headers (`AppleCoreMedia`, no Fetch Metadata); in the e2e every link of the player pages is locked or open |
+| Rate limits on every refresh endpoint | `TestRefreshRateLimits`, `TestCompatRefreshLimits`: per IP and per video, shared across the hosts, `Retry-After`; the compat page token is bound to one video and ends with the page (`TestCompatPageLinks`, `TestCompatRefresh`) |
+| Lock off: everything plays as before | the embed and token-less compat pages renew and play with open links, a fresh link plays in a tab and on another origin (200) — all three; `e2e/player_e2e.py` (desktop Chrome, Firefox, WebKit, Pixel 7, iPhone 15) passes on the same stack. Its QoE shows two non-fatal `fragLoadTimeOut` per profile: the test sleeps 13 s inside Playwright's sync API, which holds the requests it proxies (the test's own, unchanged since Phase 8) |
+| Customer docs and ADR | `docs-site/guides/{en,uz}/05-playback.md` "Link protection" (who needs `kind: "app"`, what the lock refuses, not DRM), `native.playbackTokenApp` example; `make docs-check` ok; `docs/adr/0018-hls-link-hardening.md` |
+| nginx diff and commands for the owner | in the phase report: one combined diff against `main` (Phase 17 preview frames + this phase), apply nginx → API, roll back API → nginx, the lock stays off |
+
+Owner items:
+1. **Real iPhones before turning the lock on** for any tenant: iOS 17.1+ (hls.js with
+   ManagedMediaSource) and iOS 17.0 or older (native HLS). With the lock on for a test tenant,
+   watch nginx `hls_json` lines with `"status":403,"link":"ok"` (with `ua`) and the api's
+   `player event` lines; turn it off with `mediactl tenant set-hls-lock --id <tenant> --off`.
+2. **Production link secret** must be at least 32 random bytes before the new nginx and API start
+   (`docs/deploy.md`, "HLS link hardening"); otherwise rotate it first.
+3. **The TLS proxy / tunnel in front of nginx** must pass `Sec-Fetch-Site` and `Sec-Fetch-Dest`:
+   after the deploy (lock still off) the `hls_json` lines of browser requests show non-empty
+   `fetch_site` and `fetch_dest`.

@@ -480,6 +480,14 @@ examples:
 
 # Extra runnable commands used by the guides (same format; `method` and `path` are explicit).
 snippets:
+  native.playbackTokenApp:
+    uz: Ilova (iOS/Android, Smart TV, VLC) uchun HLS havolasi — kind app
+    order: 106
+    method: POST
+    path: /v1/videos/{id}/playback-token
+    params: {id: VIDEO_ID}
+    json: {viewer_id: student-42, kind: app, ttl_seconds: 3600}
+    expect: 201
   audio.tusCreate:
     order: 113
     method: POST
