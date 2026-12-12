@@ -1,7 +1,9 @@
 """Media for the Phase 17 design preview (run on the host by e2e/run_admin_stack.sh as SEED_CMD,
-after e2e/v3_preview_seed.sql): a course-cover poster for every video with has_poster, and a
-6-second playable HLS (fMP4) for the ready top-level videos, written to the stack's media dir in
-the storage layout (videos/<id>/poster.jpg, videos/<id>/master.m3u8).
+after e2e/v3_preview_seed.sql): a course-cover poster for every video with has_poster, a
+6-second playable HLS (fMP4) for the ready top-level videos, and a hover-preview frame sheet of
+20 frames (the worker's layout: 160x90 tiles, 10 per row) for every ready video, written to the
+stack's media dir in the storage layout (videos/<id>/poster.jpg, master.m3u8,
+sprites/<version>/sprite.jpg) and recorded in videos.sprite_version / sprite_count.
 
 Env: MEDIA_ROOT (the stack's media dir), PG_CONTAINER (the stack's Postgres container).
 Needs: podman, ffmpeg with drawtext and libopenh264 (or swap in libx264), the Liberation Sans font.
@@ -22,7 +24,7 @@ PALETTE = [("0x0a3d91", "0x0a64e0"), ("0x5b21b6", "0x7c3aed"), ("0x0f5e4a", "0x0
 
 
 def rows():
-    q = ("SELECT v.id, v.title, coalesce(f.name, ''), v.status, (v.folder_id IS NULL)::text FROM videos v "
+    q = ("SELECT v.id, v.title, coalesce(f.name, ''), v.status, (v.folder_id IS NULL)::text, v.version FROM videos v "
          "LEFT JOIN folders f ON f.id = v.folder_id WHERE v.has_poster AND v.deleted_at IS NULL ORDER BY v.title")
     out = subprocess.run(["podman", "exec", "-i", PG, "psql", "-U", "postgres", "-qAt", "-F", "\t", "-c", q],
                          check=True, capture_output=True, text=True).stdout
@@ -63,15 +65,38 @@ def hls(d):
                     "-master_pl_name", "master.m3u8", os.path.join(d, "index.m3u8")], check=True)
 
 
+SPRITE_FRAMES = 20
+
+
+def sprites(d, version):
+    """20 frames of the poster with a moving marker and the frame time, tiled like the worker does."""
+    out = os.path.join(d, "sprites", version)
+    os.makedirs(out, exist_ok=True)
+    vf = ",".join([
+        "scale=640:360",
+        "drawbox=x=0:y=ih-18:w=iw:h=18:color=black@0.45:t=fill",
+        f"drawtext=fontfile={FONT}:text='%{{eif\\:t*7\\:d}} s':fontsize=64:fontcolor=white:x=(w-tw)*t/{SPRITE_FRAMES - 1}:y=h-th-40:box=1:boxcolor=black@0.45:boxborderw=10",
+        "scale=160:90", "tile=10x2",
+    ])
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", "1", "-t", str(SPRITE_FRAMES), "-i", os.path.join(d, "poster.jpg"),
+                    "-vf", vf, "-frames:v", "1", "-q:v", "4", os.path.join(out, "sprite.jpg")], check=True)
+    return SPRITE_FRAMES
+
+
 def main():
-    n = 0
+    n, done = 0, []
     with tempfile.TemporaryDirectory() as tmp:
-        for vid, title, course, status, top in rows():
+        for vid, title, course, status, top, version in rows():
             d = poster(vid, title, course, tmp)
             if status == "ready" and top == "true":
                 hls(d)
+            if status == "ready":
+                done.append((vid, version, sprites(d, version)))
             n += 1
-    print(f"preview media: {n} posters", file=sys.stderr)
+    if done:
+        sql = ";".join(f"UPDATE videos SET sprite_version = {int(v)}, sprite_count = {int(c)} WHERE id = '{vid}'" for vid, v, c in done if len(vid) == 36)
+        subprocess.run(["podman", "exec", "-i", PG, "psql", "-U", "postgres", "-qAt", "-c", sql], check=True, capture_output=True)
+    print(f"preview media: {n} posters, {len(done)} frame sheets", file=sys.stderr)
 
 
 if __name__ == "__main__":
