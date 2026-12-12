@@ -301,6 +301,31 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
 
 ---
 
+## 17-bosqich. Bir nechta ko'rinish va vizual yangilanish
+
+**Maqsad:** Videolar brauzerida to'rtta ko'rinish (Ro'yxat, Panjara, Ustunlar, Galereya), kartochka ustida sichqoncha yurganda kadrlar bo'ylab oldindan ko'rish va tiniq, o'qilishi oson yangilangan dizayn. 16-bosqich (Finder ro'yxati, hx-boost, yuklash vidjeti, ui_prefs) tugagandan keyin boshlanadi.
+
+**Vazifalar:**
+- To'rtta ko'rinish, asboblar panelida almashtirgich, foydalanuvchi bo'yicha `ui_prefs` da eslab qolinadi, tezkor tugmalar Cmd/Ctrl+1..4:
+  - Ro'yxat — 16-bosqichdagi Finder ro'yxati, o'zgarishsiz.
+  - Panjara/Ikonkalar — poster kartochkalari: nom, davomiylik belgisi, holat va til chiplari; o'lcham slayderi (S/M/L/XL); papkalar birinchi videolarining 2x2 poster mozaikasi bilan papka kartochkasi sifatida.
+  - Ustunlar (Finder ustun ko'rinishi) — har bir papka darajasi o'ngda yangi ustunda ochiladi, oxirgi ustunda oldindan ko'rish paneli (poster, ma'lumotlar, tezkor amallar); gorizontal scroll, klaviatura bilan yurish.
+  - Galereya — tepada katta oldindan ko'rish/pleyer, pastda scroll qilinadigan posterlar tasmasi, yon tomonda ma'lumotlar paneli.
+  - To'rttalasida bir xil: tanlash, klaviatura navigatsiyasi, kontekst menyu, sudrab ko'chirish, fayl tashlab yuklash va rol tekshiruvlari.
+- Posterlar mavjud `videos/<id>/poster.jpg` dan, imzolangan qisqa muddatli URL'lar bilan.
+- Kadrlar bo'ylab oldindan ko'rish (panjara va galereya): worker har bir video uchun kadrlar listi (sprite sheet, har N soniyada bitta kichik JPEG/WebP kadr) va WebVTT indeks yaratadi, `videos/<id>/sprites/` ga yozadi; yangi videolar uchun avtomatik, mavjudlari uchun `mediactl sprites backfill` buyrug'i bilan (to'xtab qolsa davom ettiriladi). Kartochka ustida sichqoncha yurganda kadrlar almashadi; pleyerdagi seek-bar ustida ham shu kadrlar ko'rsatiladi.
+- Vizual yangilanish (tiniq va o'qilishi oson qoladi):
+  - Sayqallangan kartochkalar, silliq hover/fokus o'tishlari, lazy-load paytida skeleton, 3D ikonkali bo'sh holatlar, chiroyliroq holat belgilari, ishlov berilayotgan videolar uchun progress halqasi.
+  - Ixtiyoriy yengil "shisha" effekti (backdrop blur) FAQAT suzuvchi qatlamlarda: scroll qilinganda yuqori asboblar paneli, kontekst menyu, yuklash vidjeti, modal oynalar va tezkor ko'rish oynasi. Matn yoki jadval orqasida hech qachon blur yo'q; AA kontrast saqlanadi; `backdrop-filter` qo'llab-quvvatlanmasa yoki `prefers-reduced-transparency` yoqilgan bo'lsa — oddiy to'q fon; `prefers-reduced-motion` hurmat qilinadi.
+  - Yorug' va qorong'i mavzu ikkalasi ham sayqallanadi; zich/qulay (compact/comfortable) almashtirgichi.
+- Unumdorlik: posterlar va sprite'lar qat'iy o'lchamda, kerak bo'lganda yuklanadi (sahifa siljimaydi), 16-bosqichdagi kabi 200 talik sahifalash, har bir ko'rinishda 5 000 ta element silliq.
+- Dizayn tasdig'i bosqichi: avval Videolar sahifasida yangilangan uslubda faqat Panjara va Galereya qilinadi, skrinshotlar (desktop + mobil, yorug' + qorong'i) `docs/admin-screenshots/v3-preview/` ga saqlanadi va qolganini qilishdan oldin egasining tasdig'i kutiladi.
+- Tasdiqlangan B palitrasi, Go shablonlari + htmx (hx-boost), qat'iy CSP, o'zbekcha (standart) va inglizcha.
+
+**Tayyor mezoni:** to'rttala ko'rinish Chrome, Firefox va WebKit'da sichqoncha va klaviatura bilan ishlaydi; kadrlar bo'ylab oldindan ko'rish yangi va backfill qilingan videolarda ishlaydi; kontrast tekshiruvlari ikkala mavzuda o'tadi; yangi endpointlar rol/CSRF/tenantlararo testlar bilan qoplangan; skrinshotlar yangilangan; ADR yozilgan.
+
+---
+
 ## Ishlash bo'yicha maslahatlar
 
 1. Ishni boshlashdan oldin `docs/ARCHITECTURE.md` ni o'qing.

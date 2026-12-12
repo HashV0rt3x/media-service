@@ -6,8 +6,10 @@
 ## Status
 
 - **Current phase:** 16 — Persistent upload manager + Finder-style browser (branch
-  `feat/upload-manager-finder`, from `main` at cf8ca8a). Plan proposed 2026-12-09, awaiting approval.
-  Phase 15 done 2026-12-02 (see "Phase 15" near the end).
+  `feat/upload-manager-finder`, rebased on `main` at 13d6734). Plan proposed 2026-12-09, awaiting
+  approval. Phase 17 (multiple views + visual refresh) added to the roadmap 2026-12-12; it builds
+  on Phase 16 (Finder list, hx-boost, upload widget, ui_prefs, 200-item paging) and starts after
+  Phase 16 is done. Phase 15 done 2026-12-02 (see "Phase 15" near the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -32,6 +34,7 @@
 | 14 | Kinescope-compatible API (VOD core) + importer | done (2026-12-02) |
 | 15 | Customer documentation page | done (2026-12-02) |
 | 16 | Persistent upload manager + Finder-style browser | planned (awaiting approval) |
+| 17 | Multiple views + visual refresh | planned (after 16) |
 
 ## Environment (Phase 0)
 
