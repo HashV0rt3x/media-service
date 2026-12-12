@@ -16,7 +16,8 @@ ORDER BY
 -- name: FinderVideos :many
 -- in_folder: one folder (folder_id NULL = the root) of one tenant; otherwise a search over the
 -- filters. Languages: audio (ready) and subtitle tracks.
-SELECT v.id, v.tenant_id, v.folder_id, v.title, v.status, v.partial, v.has_poster, v.duration_seconds,
+SELECT v.id, v.tenant_id, v.folder_id, v.title, v.status, v.partial, v.has_poster, v.duration_seconds, v.version,
+       COALESCE(CASE WHEN v.sprite_version = v.version THEN v.sprite_count END, 0)::integer AS sprite_count,
   v.source_size_bytes, v.created_at, v.updated_at, v.deleted_at, t.name AS tenant_name, f.name AS folder_name,
   ARRAY(SELECT DISTINCT l FROM (
       SELECT a.language AS l FROM audio_tracks a WHERE a.video_id = v.id AND a.status = 'ready' AND a.language <> 'und'

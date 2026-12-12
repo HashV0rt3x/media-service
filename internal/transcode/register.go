@@ -32,7 +32,7 @@ type Deps struct {
 	MaxBytes int64
 }
 
-// Register adds the transcode, audio track, poster, purge and maintenance workers.
+// Register adds the transcode, audio track, poster, sprites, purge and maintenance workers.
 func Register(workers *river.Workers, d Deps) {
 	river.AddWorker(workers, &TranscodeWorker{
 		Pool: d.Pool, Videos: d.Videos, Tracks: d.Tracks, Store: d.Store, Tools: d.Tools, WorkDir: d.WorkDir,
@@ -47,6 +47,7 @@ func Register(workers *river.Workers, d Deps) {
 	river.AddWorker(workers, &ReplaceWorker{Pool: d.Pool, Tracks: d.Tracks, Store: d.Store, Tools: d.Tools, WorkDir: d.WorkDir,
 		Timeouts: d.Timeouts, Log: d.Log})
 	river.AddWorker(workers, &PosterWorker{Pool: d.Pool, Store: d.Store, Tools: d.Tools, Images: d.Fetch, WorkDir: d.WorkDir, Log: d.Log})
+	river.AddWorker(workers, &SpritesWorker{Pool: d.Pool, Store: d.Store, Tools: d.Tools, WorkDir: d.WorkDir, Log: d.Log})
 	river.AddWorker(workers, &PurgeWorker{Store: d.Store, Tracks: d.Tracks, Log: d.Log})
 	river.AddWorker(workers, &MaintenanceWorker{Videos: d.Videos, Tracks: d.Tracks, Store: d.Store, IncompleteTTL: d.IncompleteTTL, Log: d.Log})
 }

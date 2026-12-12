@@ -88,6 +88,25 @@ func (PosterArgs) InsertOpts() river.InsertOpts {
 	}
 }
 
+// SpritesArgs renders the hover-preview frame sheet of one version of a video (Phase 17).
+type SpritesArgs struct {
+	VideoID string `json:"video_id"`
+	Version int32  `json:"version"`
+}
+
+func (SpritesArgs) Kind() string { return "sprites" }
+
+// InsertOpts: ffmpeg work on the transcode queue, but behind every transcode (lowest priority:
+// a preview never delays a video becoming playable); one live job per video version.
+func (SpritesArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{
+		Queue:       QueueTranscode,
+		Priority:    4,
+		MaxAttempts: 3,
+		UniqueOpts:  river.UniqueOpts{ByArgs: true, ByState: liveStates},
+	}
+}
+
 // URLImportArgs downloads the file of a compat upload from its source URL (X-Video-URL).
 type URLImportArgs struct {
 	UploadID string `json:"upload_id"`
@@ -122,6 +141,7 @@ func (WebhookArgs) Kind() string { return "webhook_delivery" }
 type Queue interface {
 	EnqueueTranscode(ctx context.Context, tx pgx.Tx, videoID string) error
 	EnqueuePurge(ctx context.Context, tx pgx.Tx, videoID string) error
+	EnqueueSprites(ctx context.Context, tx pgx.Tx, videoID string, version int32) error
 	EnqueueWebhook(ctx context.Context, tx pgx.Tx, deliveryID string, maxAttempts int) error
 }
 
@@ -217,6 +237,34 @@ func (r *River) EnqueuePoster(ctx context.Context, tx pgx.Tx, posterID string) e
 		return fmt.Errorf("insert poster job: %w", err)
 	}
 	return nil
+}
+
+// EnqueueSprites schedules the frame sheet of a video version (inside the caller's transaction).
+func (r *River) EnqueueSprites(ctx context.Context, tx pgx.Tx, videoID string, version int32) error {
+	if _, err := r.Client.InsertTx(ctx, tx, SpritesArgs{VideoID: videoID, Version: version}, nil); err != nil {
+		return fmt.Errorf("insert sprites job: %w", err)
+	}
+	return nil
+}
+
+// EnqueueSpritesBatch schedules the frame sheets of many videos outside a transaction (the
+// backfill); jobs already waiting for the same version are not added twice.
+func (r *River) EnqueueSpritesBatch(ctx context.Context, items []SpritesArgs) (int, error) {
+	params := make([]river.InsertManyParams, len(items))
+	for i, it := range items {
+		params[i] = river.InsertManyParams{Args: it}
+	}
+	res, err := r.Client.InsertMany(ctx, params)
+	if err != nil {
+		return 0, fmt.Errorf("insert sprites jobs: %w", err)
+	}
+	n := 0
+	for _, x := range res {
+		if !x.UniqueSkippedAsDuplicate {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // EnqueueURLImport schedules the download of a compat upload's source URL.

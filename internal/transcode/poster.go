@@ -143,23 +143,7 @@ func (w *PosterWorker) frame(ctx context.Context, q *db.Queries, p db.Poster) ([
 }
 
 func (w *PosterWorker) concat(ctx context.Context, dst string, keys ...string) error {
-	f, err := os.Create(dst) // #nosec G304 -- our own work dir
-	if err != nil {
-		return fmt.Errorf("create %s: %w", dst, err)
-	}
-	defer func() { _ = f.Close() }()
-	for _, k := range keys {
-		r, err := w.Store.Open(ctx, k)
-		if err != nil {
-			return fmt.Errorf("open %s: %w", k, err)
-		}
-		_, err = io.Copy(f, r)
-		_ = r.Close()
-		if err != nil {
-			return fmt.Errorf("copy %s: %w", k, err)
-		}
-	}
-	return f.Close()
+	return copyKeys(ctx, w.Store, dst, keys...)
 }
 
 // SegmentAt returns the media segment of an HLS media playlist that contains second t, and the

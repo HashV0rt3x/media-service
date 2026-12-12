@@ -77,7 +77,8 @@ func (j *jobRecorder) EnqueueTranscode(_ context.Context, _ pgx.Tx, id string) e
 	j.jobs = append(j.jobs, "transcode:"+id)
 	return nil
 }
-func (j *jobRecorder) EnqueuePurge(context.Context, pgx.Tx, string) error { return nil }
+func (j *jobRecorder) EnqueuePurge(context.Context, pgx.Tx, string) error          { return nil }
+func (j *jobRecorder) EnqueueSprites(context.Context, pgx.Tx, string, int32) error { return nil }
 func (j *jobRecorder) EnqueueWebhook(_ context.Context, _ pgx.Tx, id string, _ int) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()

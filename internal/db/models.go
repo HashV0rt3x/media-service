@@ -271,6 +271,8 @@ type Video struct {
 	Version         int32
 	PrivacyType     *string
 	PrivacyDomains  []string
+	SpriteVersion   *int32
+	SpriteCount     *int32
 }
 
 type VideoPublicID struct {

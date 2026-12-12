@@ -372,7 +372,7 @@ func (q *Queries) CompatTenantFolders(ctx context.Context, tenantID string) ([]F
 }
 
 const compatVideosByIDs = `-- name: CompatVideosByIDs :many
-SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains FROM videos WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
+SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains, sprite_version, sprite_count FROM videos WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
 `
 
 type CompatVideosByIDsParams struct {
@@ -417,6 +417,8 @@ func (q *Queries) CompatVideosByIDs(ctx context.Context, arg CompatVideosByIDsPa
 			&i.Version,
 			&i.PrivacyType,
 			&i.PrivacyDomains,
+			&i.SpriteVersion,
+			&i.SpriteCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1445,7 +1447,7 @@ func (q *Queries) StartReplacement(ctx context.Context, arg StartReplacementPara
 const switchVideoVersion = `-- name: SwitchVideoVersion :one
 UPDATE videos SET version = $1, audio_layout = 'muxed', duration_seconds = $2,
     width = $3, height = $4, source_metadata = $5, updated_at = now()
-WHERE id = $6 RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains
+WHERE id = $6 RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains, sprite_version, sprite_count
 `
 
 type SwitchVideoVersionParams struct {
@@ -1496,6 +1498,8 @@ func (q *Queries) SwitchVideoVersion(ctx context.Context, arg SwitchVideoVersion
 		&i.Version,
 		&i.PrivacyType,
 		&i.PrivacyDomains,
+		&i.SpriteVersion,
+		&i.SpriteCount,
 	)
 	return i, err
 }

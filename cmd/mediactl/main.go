@@ -25,6 +25,8 @@ commands:
                                    copy a Kinescope workspace (KINESCOPE_API_TOKEN env); dry run by default
   admin create --email E [--name N]      create an admin (password from stdin)
   admin list | unlock --email E | reset-2fa --email E | set-password --email E
+  sprites backfill [--tenant ID] [--batch 500] [--dry-run]
+                                   queue hover-preview frames for ready videos without them (resumable)
   demo-init                        idempotent demo setup (admin, tenant, API key, sample video)
   dev-cert [--dir D] [--hosts H]   self-signed certificate for local HTTPS
   upload --file F [--base-url URL] [--title T] [--video ID] [--stop-after-bytes N]
@@ -59,6 +61,8 @@ func run(ctx context.Context, args []string) error {
 		return cmdImport(ctx, args[1:])
 	case "admin":
 		return cmdAdmin(ctx, args[1:])
+	case "sprites":
+		return cmdSprites(ctx, args[1:])
 	case "demo-init":
 		return cmdDemoInit(ctx, args[1:])
 	case "dev-cert":

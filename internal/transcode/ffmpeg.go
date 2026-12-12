@@ -148,6 +148,23 @@ func (t *Tools) ExtractSubtitle(ctx context.Context, src string, stream int, out
 }
 
 // Poster writes a JPEG frame of src taken at second `at`, scaled to w×h, to out.
+// SpriteFrames writes up to n frames of src, one every interval seconds, as outDir/f001.jpg…,
+// each SpriteW x SpriteH (letterboxed). Only key frames are decoded: fast, and close enough for
+// a hover preview (renditions have a key frame every segment at least).
+func (t *Tools) SpriteFrames(ctx context.Context, src string, interval float64, n int, outDir string) error {
+	args := []string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-skip_frame", "nokey"}
+	args = append(args, inputArgs(src)...)
+	args = append(args,
+		"-map", "0:v:0", "-an", "-sn", "-frames:v", strconv.Itoa(n),
+		"-vf", fmt.Sprintf("fps=1/%s,scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1",
+			strconv.FormatFloat(interval, 'f', 3, 64), SpriteW, SpriteH, SpriteW, SpriteH),
+		"-q:v", "4", "-f", "image2", "-c:v", "mjpeg", filepath.Join(outDir, "f%03d.jpg"))
+	if _, err := t.run(ctx, t.FFmpeg, args, 1<<16); err != nil {
+		return fmt.Errorf("sprite frames: %w", err)
+	}
+	return nil
+}
+
 func (t *Tools) Poster(ctx context.Context, src string, at float64, w, h int, out string) error {
 	args := []string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error",
 		"-ss", strconv.FormatFloat(at, 'f', 3, 64)}

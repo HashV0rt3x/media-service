@@ -77,7 +77,8 @@ func (q *Queries) FinderFolders(ctx context.Context, arg FinderFoldersParams) ([
 }
 
 const finderVideos = `-- name: FinderVideos :many
-SELECT v.id, v.tenant_id, v.folder_id, v.title, v.status, v.partial, v.has_poster, v.duration_seconds,
+SELECT v.id, v.tenant_id, v.folder_id, v.title, v.status, v.partial, v.has_poster, v.duration_seconds, v.version,
+       COALESCE(CASE WHEN v.sprite_version = v.version THEN v.sprite_count END, 0)::integer AS sprite_count,
   v.source_size_bytes, v.created_at, v.updated_at, v.deleted_at, t.name AS tenant_name, f.name AS folder_name,
   ARRAY(SELECT DISTINCT l FROM (
       SELECT a.language AS l FROM audio_tracks a WHERE a.video_id = v.id AND a.status = 'ready' AND a.language <> 'und'
@@ -131,6 +132,8 @@ type FinderVideosRow struct {
 	Partial         bool
 	HasPoster       bool
 	DurationSeconds *float64
+	Version         int32
+	SpriteCount     int32
 	SourceSizeBytes *int64
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
@@ -173,6 +176,8 @@ func (q *Queries) FinderVideos(ctx context.Context, arg FinderVideosParams) ([]F
 			&i.Partial,
 			&i.HasPoster,
 			&i.DurationSeconds,
+			&i.Version,
+			&i.SpriteCount,
 			&i.SourceSizeBytes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
