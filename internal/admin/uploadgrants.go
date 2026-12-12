@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -141,6 +142,14 @@ func (s *Server) uploadToken(w http.ResponseWriter, r *http.Request) {
 		"video_id": v.ID, "track_id": c.TrackID, "upload_url": "/v1/uploads/" + uploadIDOf(c),
 		"upload_token": tok, "expires_at": claims.ExpiresAt().UTC(),
 	})
+}
+
+// uploadLangs gives the upload manager the language tags it recognises in sidecar file names
+// ("lesson1.uz.srt") and their names. Static data, cached by the browser.
+func (s *Server) uploadLangs(w http.ResponseWriter, r *http.Request) {
+	alias, names := sidecarLanguages()
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	writeJSON(w, http.StatusOK, map[string]json.RawMessage{"alias": json.RawMessage(alias), "names": json.RawMessage(names)})
 }
 
 func uploadIDOf(c auth.Claims) string {

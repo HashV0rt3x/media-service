@@ -116,6 +116,41 @@ func (q *Queries) EnsureFolder(ctx context.Context, arg EnsureFolderParams) (str
 	return id, err
 }
 
+const findAdoptableUpload = `-- name: FindAdoptableUpload :one
+SELECT v.id FROM videos v
+WHERE v.tenant_id = $1 AND v.folder_id IS NOT DISTINCT FROM $2 AND v.title = $3
+  AND v.status = 'created' AND v.upload_size_bytes = $4::bigint AND v.deleted_at IS NULL
+  AND v.created_at > now() - interval '24 hours'
+  AND EXISTS (SELECT 1 FROM admin_audit_log a WHERE a.action = 'video.upload.create' AND a.target_id = v.id::text
+              AND a.admin_id = $5 AND a.success)
+ORDER BY v.created_at DESC
+LIMIT 1
+`
+
+type FindAdoptableUploadParams struct {
+	TenantID string
+	FolderID *string
+	Title    string
+	Size     int64
+	AdminID  *string
+}
+
+// A video the same admin created for this upload (same folder, title and size) during the last
+// day whose upload never started: the browser was reloaded while the create request was in
+// flight, so it never learned the id. Adopting it avoids a false duplicate and an orphan.
+func (q *Queries) FindAdoptableUpload(ctx context.Context, arg FindAdoptableUploadParams) (string, error) {
+	row := q.db.QueryRow(ctx, findAdoptableUpload,
+		arg.TenantID,
+		arg.FolderID,
+		arg.Title,
+		arg.Size,
+		arg.AdminID,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const findVideosByTitle = `-- name: FindVideosByTitle :many
 SELECT id FROM videos
 WHERE tenant_id = $1 AND folder_id IS NOT DISTINCT FROM $2 AND title = $3 AND deleted_at IS NULL

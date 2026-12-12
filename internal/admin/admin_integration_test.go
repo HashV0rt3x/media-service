@@ -791,8 +791,8 @@ func TestPagesEndToEnd(t *testing.T) {
 		t.Fatalf("retry: %s %s", got.Status, r.Header.Get("Location"))
 	}
 	r, _ = b.do(http.MethodPost, "/admin/videos/"+v.ID+"/delete", url.Values{"_csrf": {formCSRF(page)}}, map[string]string{"HX-Request": "true"})
-	if r.Header.Get("HX-Redirect") == "" {
-		t.Fatal("htmx delete should answer with HX-Redirect")
+	if loc := r.Header.Get("HX-Location"); !strings.Contains(loc, `"path":"/admin/videos`) || r.Header.Get("HX-Redirect") != "" {
+		t.Fatalf("htmx delete should answer with HX-Location (no full reload): %q", loc)
 	}
 	if got, _ := e.videos.GetAny(ctx, v.ID); got.DeletedAt == nil {
 		t.Fatal("not deleted")

@@ -483,3 +483,57 @@ dialog h2 { margin-top: 0; }
   .table.stack td:empty { display: none; }
   .title-cell .mono { margin-left: 0; word-break: break-all; }
 }
+
+/* ---- upload manager widget (Phase 16) -------------------------------------------------------
+   Floating bottom-right, kept across boosted page changes (hx-preserve). Three modes:
+   collapsed (pill "3/21 · 42%"), expanded (list), minimized (ring only). A floating layer: glass
+   only where supported and wanted, otherwise solid. */
+.upw { position: fixed; right: var(--sp-4); bottom: var(--sp-4); z-index: 60; width: min(420px, calc(100vw - 2 * var(--sp-4)));
+  display: flex; flex-direction: column-reverse; gap: var(--sp-2); pointer-events: none; }
+.upw > * { pointer-events: auto; }
+.upw-bar { display: flex; align-items: center; gap: var(--sp-1); align-self: flex-end; max-width: 100%;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--pill); box-shadow: var(--raised-shadow); padding: var(--sp-1); }
+.upw-main { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; background: none; border: 0; color: var(--text); font: inherit;
+  padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-1); border-radius: var(--pill); cursor: pointer; text-align: left; }
+.upw-main:hover { background: var(--surface-2); }
+.upw-ring { position: relative; width: 36px; height: 36px; flex: none; display: grid; place-items: center; color: var(--primary); }
+.upw-ring svg { position: absolute; inset: 0; width: 36px; height: 36px; transform: rotate(-90deg); }
+.upw-ring circle { fill: none; stroke-width: 3.5; }
+.upw-ring-bg { stroke: var(--surface-2); }
+.upw-ring-fg { stroke: currentColor; stroke-dasharray: 100; stroke-dashoffset: 100; stroke-linecap: round; transition: stroke-dashoffset var(--dur) var(--ease); }
+.upw-has-error .upw-ring { color: var(--danger); }
+.upw-label { display: flex; flex-direction: column; min-width: 0; line-height: 18px; }
+.upw-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.upw-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.upw-sub:empty { display: none; }
+.upw-chev { color: var(--muted); display: inline-flex; transition: transform var(--dur) var(--ease); }
+.upw[data-mode="expanded"] .upw-chev { transform: rotate(180deg); }
+.upw-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--raised-shadow);
+  padding: var(--sp-3); max-height: min(60vh, 560px); overflow: auto; overscroll-behavior: contain; }
+.upw-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.upw-actions { display: flex; gap: var(--sp-1); flex: none; }
+.upw-actions .icon-btn { width: 32px; height: 32px; }
+.upw-danger { color: var(--danger); }
+.upw-summary { margin: 0; min-width: 0; }
+.upw-list .up-foot .btn { padding-block: 2px; }
+.upw-list { margin: 0; }
+.upw-list li { padding: var(--sp-2) var(--sp-3); }
+.upw-notice { margin-bottom: var(--sp-3); border-left: 4px solid var(--warn); }
+.upw-notice .i { color: var(--warn); }
+.upw-notice p { margin: 0 0 var(--sp-2); }
+.upw-notice-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+/* minimized: only the ring */
+.upw[data-mode="minimized"] .upw-label, .upw[data-mode="minimized"] .upw-chev, .upw[data-mode="minimized"] .upw-min-btn { display: none; }
+.upw[data-mode="minimized"] .upw-main { padding: var(--sp-1); }
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  @media (prefers-reduced-transparency: no-preference) {
+    .upw-bar, .upw-panel { background: color-mix(in srgb, var(--surface) 82%, transparent);
+      -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); }
+  }
+}
+@media (max-width: 720px) {
+  .upw { right: var(--sp-2); bottom: var(--sp-2); width: calc(100vw - 2 * var(--sp-2)); }
+  .upw-panel { max-height: 55vh; }
+}
+@media print { .upw { display: none !important; } }
+

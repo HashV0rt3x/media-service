@@ -554,7 +554,7 @@ func parsePages() (map[string]*template.Template, error) {
 	for _, p := range []string{"login", "totp", "error", "overview", "tenants", "tenant", "apikeys", "videos", "video",
 		"upload", "webhooks", "webhook", "audit", "account", "users", "user", "invite", "folder_delete"} {
 		t, err := template.New(p).Funcs(baseFuncs).ParseFS(adminassets.Templates,
-			"templates/layout.html", "templates/sprite.html", "templates/"+p+".html")
+			"templates/layout.html", "templates/sprite.html", "templates/upload_widget.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", p, err)
 		}

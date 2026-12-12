@@ -832,7 +832,6 @@ type uploadView struct {
 	Folders    []db.FolderPathsRow
 	FolderID   string                  // destination ("" = the tenant's root)
 	Crumbs     []db.FolderAncestorsRow // path of the destination folder
-	LangAlias  string                  // JSON: language tag in file names → ISO 639-1 (sidecars)
 	LangNames  string                  // JSON: ISO 639-1 → endonym
 }
 
@@ -860,7 +859,7 @@ func (s *Server) uploadPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := uploadView{Tenants: ts}
-	v.LangAlias, v.LangNames = sidecarLanguages()
+	_, v.LangNames = sidecarLanguages()
 	// "Upload here" from a folder view: the folder is the destination and decides the tenant. A
 	// folder outside the user's tenant (or a malformed id) is not found — never a silent fallback.
 	if fid := r.URL.Query().Get("folder"); fid != "" {
@@ -938,6 +937,23 @@ func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 	case "keep":
 		mode = video.DuplicateKeep
 	}
+	// adopt=1: the browser was reloaded while an earlier create for this item was in flight and
+	// never learned its id. Hand back that video (same admin, folder, title and size, upload never
+	// started) instead of reporting it as a duplicate of itself and leaving an orphan behind.
+	if r.PostFormValue("adopt") == "1" {
+		if a := s.actor(r); a != nil {
+			id, err := s.q.FindAdoptableUpload(r.Context(), db.FindAdoptableUploadParams{TenantID: tid, FolderID: folderID,
+				Title: title, Size: size, AdminID: &a.ID})
+			if err == nil {
+				s.uploadCreated(w, r, tid, id, title, size, folderID, nil, true)
+				return
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				s.internal(w, r, err)
+				return
+			}
+		}
+	}
 	v, replaced, err := s.Videos.CreateIn(r.Context(), video.CreateParams{TenantID: tid, FolderID: folderID, Title: title, SizeBytes: &size, OnDuplicate: mode})
 	if errors.Is(err, video.ErrDuplicate) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "duplicate", "duplicate": true, "title": title})
@@ -952,16 +968,25 @@ func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, code, map[string]string{"error": err.Error()})
 		return
 	}
-	tok, claims, err := s.signUpload(r, auth.Claims{VideoID: v.ID, TenantID: tid})
+	s.uploadCreated(w, r, tid, v.ID, v.Title, size, folderID, replaced, false)
+}
+
+// uploadCreated answers a successful uploadCreate: a fresh upload token for the video, audited.
+func (s *Server) uploadCreated(w http.ResponseWriter, r *http.Request, tid, id, title string, size int64, folderID *string,
+	replaced []string, adopted bool) {
+	tok, claims, err := s.signUpload(r, auth.Claims{VideoID: id, TenantID: tid})
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	s.auditT(r, &tid, s.actor(r), "", "video.upload.create", "video", v.ID, map[string]any{"tenant_id": tid, "title": v.Title,
-		"size": size, "folder_id": folderID, "replaced": replaced}, true)
+	details := map[string]any{"tenant_id": tid, "title": title, "size": size, "folder_id": folderID, "replaced": replaced}
+	if adopted {
+		details["adopted"] = true
+	}
+	s.auditT(r, &tid, s.actor(r), "", "video.upload.create", "video", id, details, true)
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"video_id": v.ID, "title": v.Title, "upload_url": "/v1/uploads/", "upload_token": tok, "expires_at": claims.ExpiresAt().UTC(),
-		"video_url": "/admin/videos/" + v.ID,
+		"video_id": id, "title": title, "upload_url": "/v1/uploads/", "upload_token": tok, "expires_at": claims.ExpiresAt().UTC(),
+		"video_url": "/admin/videos/" + id, "adopted": adopted,
 	})
 }
 

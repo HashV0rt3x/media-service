@@ -46,6 +46,9 @@ LUCIDE = [
     "menu", "x", "panel-left-close", "panel-left-open", "sun", "moon", "log-out", "upload", "search",
     "refresh-cw", "trash-2", "copy", "external-link", "chevron-right", "user", "languages", "folder-plus",
     "play", "pause", "rotate-ccw", "check", "triangle-alert", "circle-check", "file-video",
+    # Phase 16: upload widget and Finder list
+    "minus", "chevron-down", "chevron-up", "folder", "folder-input", "ellipsis", "layout-grid", "list",
+    "pencil", "link", "arrow-up", "arrow-down", "eye", "file",
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))

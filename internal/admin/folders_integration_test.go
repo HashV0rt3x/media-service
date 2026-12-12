@@ -360,3 +360,59 @@ func TestUploadCancel(t *testing.T) {
 		t.Errorf("%d cancels audited, want 2", n)
 	}
 }
+
+// adopt=1 hands back a video the same admin created for the same item (folder, title, size)
+// whose upload never started — the answer to a create cut off by a reload — and nothing else.
+func TestUploadAdopt(t *testing.T) {
+	f := newFixture(t)
+	e, ctx := f.e, context.Background()
+	ed := f.browsers["editor-a"]
+	tok := formCSRF(mustPage(ed, "/admin/account"))
+	idRe := regexp.MustCompile(`"video_id":"([0-9a-f-]{36})"`)
+	create := func(b *browser, csrf, name, size, adopt string) (int, string, string) {
+		t.Helper()
+		r, body := b.do(http.MethodPost, "/admin/upload/create", url.Values{"folder_id": {f.folderA.ID}, "filename": {name},
+			"size": {size}, "adopt": {adopt}}, map[string]string{"X-CSRF-Token": csrf})
+		id := ""
+		if m := idRe.FindStringSubmatch(body); m != nil {
+			id = m[1]
+		}
+		return r.StatusCode, id, body
+	}
+
+	code, first, _ := create(ed, tok, "adopt.mp4", "10", "")
+	if code != http.StatusCreated {
+		t.Fatalf("create: %d", code)
+	}
+	if code, _, _ := create(ed, tok, "adopt.mp4", "10", ""); code != http.StatusConflict {
+		t.Errorf("same title without adopt: %d, want 409", code)
+	}
+	code, id, body := create(ed, tok, "adopt.mp4", "10", "1")
+	if code != http.StatusCreated || id != first || !strings.Contains(body, `"adopted":true`) || !strings.Contains(body, `"upload_token":"`) {
+		t.Fatalf("adopt: %d %s, want the first video %s", code, body, first)
+	}
+	if code, _, _ := create(ed, tok, "adopt.mp4", "11", "1"); code != http.StatusConflict {
+		t.Errorf("adopt with another size: %d, want 409", code)
+	}
+	// another admin of the same tenant, or another tenant, never gets the video
+	adm := f.browsers["admin-a"]
+	if code, id, _ := create(adm, formCSRF(mustPage(adm, "/admin/account")), "adopt.mp4", "10", "1"); code != http.StatusConflict || id != "" {
+		t.Errorf("other admin adopts: %d %s, want 409", code, id)
+	}
+	b := f.browsers["admin-b"]
+	if code, _, _ := create(b, formCSRF(mustPage(b, "/admin/account")), "adopt.mp4", "10", "1"); code != http.StatusNotFound {
+		t.Errorf("tenant B adopts in A's folder: %d, want 404", code)
+	}
+	// once bytes started arriving the video belongs to that upload: no adoption
+	if _, err := e.videos.BeginUpload(ctx, f.tA.ID, first, 10); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := create(ed, tok, "adopt.mp4", "10", "1"); code != http.StatusConflict {
+		t.Errorf("adopt a started upload: %d, want 409", code)
+	}
+	// nothing to adopt: an ordinary create
+	code, id, body = create(ed, tok, "fresh.mp4", "10", "1")
+	if code != http.StatusCreated || id == "" || id == first || !strings.Contains(body, `"adopted":false`) {
+		t.Errorf("adopt without a match: %d %s", code, body)
+	}
+}

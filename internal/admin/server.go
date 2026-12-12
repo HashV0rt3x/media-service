@@ -174,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/upload/folders", s.ensureFolders)
 				r.Post("/upload/cancel", s.uploadCancel)
 				r.Post("/upload/token", s.uploadToken)
+				r.Get("/upload/langs", s.uploadLangs)
 			})
 			r.With(s.require(permEditContent)).Group(func(r chi.Router) {
 				r.Post("/videos/{id}/retry", s.retryVideo)
@@ -364,6 +365,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if r.Header.Get("HX-Request") == "true" && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		// A page rendered for a boosted POST: keep the address (a reload must not repeat the POST
+		// or GET a POST-only route).
+		w.Header().Set("HX-Push-Url", "false")
+	}
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
 }
@@ -384,7 +390,14 @@ func redirect(w http.ResponseWriter, r *http.Request, target, msg string) {
 		target += sep + "msg=" + url.QueryEscape(msg)
 	}
 	if r.Header.Get("HX-Request") == "true" {
-		w.Header().Set("HX-Redirect", target)
+		// HX-Location swaps the page in place (uploads in this tab keep running); the sign-in
+		// pages are a different layout and need a full load.
+		if strings.HasPrefix(target, "/admin/login") {
+			w.Header().Set("HX-Redirect", target)
+		} else {
+			loc, _ := json.Marshal(map[string]string{"path": target, "target": "body"})
+			w.Header().Set("HX-Location", string(loc))
+		}
 		w.WriteHeader(http.StatusOK)
 		return
 	}
