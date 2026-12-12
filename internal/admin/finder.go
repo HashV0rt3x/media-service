@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,7 +36,8 @@ type finderRow struct {
 	Parent   string // folder id of the parent row ("" = top level)
 	Folder   *db.FinderFoldersRow
 	Video    *db.FinderVideosRow
-	Poster   string // signed, short-lived poster URL (same origin) or ""
+	Poster   string   // signed, short-lived poster URL (same origin) or ""
+	Mosaic   []string // folder cards (grid, gallery): posters of up to four of its videos
 	Expanded bool
 	MoreURL  string
 }
@@ -46,6 +48,14 @@ func (r finderRow) ChildrenURL() string {
 		return ""
 	}
 	return "/admin/videos/rows?" + url.Values{"folder": {r.Folder.ID}, "level": {strconv.Itoa(r.Level + 1)}}.Encode()
+}
+
+// MosaicPad: empty tiles that complete a folder card's 2x2 mosaic (one poster fills the card).
+func (r finderRow) MosaicPad() []int {
+	if n := len(r.Mosaic); n > 1 && n < 4 {
+		return make([]int, 4-n)
+	}
+	return nil
 }
 
 // HasChildren: an empty folder gets no expand triangle.
@@ -72,8 +82,36 @@ type videosView struct {
 	MoveTo     []db.FolderPathsRow // destinations of the move dialog (one tenant)
 }
 
-// Grid: the card view; everything else is the tree list (Phase 17 adds columns and gallery).
-func (v videosView) Grid() bool { return v.Prefs.View == "grid" }
+// Grid: poster cards; Gallery: a large preview above a strip of posters (Phase 17). Every other
+// view is the tree list.
+func (v videosView) Grid() bool    { return v.Prefs.View == "grid" }
+func (v videosView) Gallery() bool { return v.Prefs.View == "gallery" }
+
+// Cards: grid and gallery render rows as cards (no tree, no columns).
+func (v videosView) Cards() bool { return v.Grid() || v.Gallery() }
+
+// GridSizes are the card sizes of the grid view, smallest first (the slider's steps).
+func (v videosView) GridSizes() []string { return []string{"s", "m", "l", "xl"} }
+
+// GridStep is the slider position of the remembered card size.
+func (v videosView) GridStep() int {
+	for i, s := range v.GridSizes() {
+		if s == v.Prefs.GridSize {
+			return i
+		}
+	}
+	return 1
+}
+
+// FirstVideo is the video the gallery shows first.
+func (v videosView) FirstVideo() *db.FinderVideosRow {
+	for _, r := range v.Rows {
+		if r.Video != nil {
+			return r.Video
+		}
+	}
+	return nil
+}
 
 // SortCols are the sortable columns of the list header, in display order.
 func (v videosView) SortCols() []string {
@@ -206,7 +244,7 @@ func (l *finderLister) folder(tenantID string, folderID *string, level int) erro
 	}
 	for i := range fs {
 		f := &fs[i]
-		open := l.prefs.View != "grid" && l.prefs.IsExpanded(f.ID) && level < finderMaxLevels && len(l.rows) < finderMaxRows
+		open := l.prefs.View == "list" && l.prefs.IsExpanded(f.ID) && level < finderMaxLevels && len(l.rows) < finderMaxRows
 		l.rows = append(l.rows, finderRow{Kind: "folder", Level: level, Parent: parent, Folder: f, Expanded: open})
 		if open {
 			if err := l.folder(tenantID, &f.ID, level+1); err != nil {
@@ -215,6 +253,34 @@ func (l *finderLister) folder(tenantID string, folderID *string, level int) erro
 		}
 	}
 	return l.videos(tenantID, folderID, true, level, 0, parent)
+}
+
+// mosaics fills in the poster mosaic of the folder rows (card views only): one query for all.
+func (l *finderLister) mosaics(tenantID string) error {
+	if l.prefs.View != "grid" && l.prefs.View != "gallery" || tenantID == "" {
+		return nil
+	}
+	at := map[string]int{}
+	var ids []string
+	for i, r := range l.rows {
+		if r.Folder != nil {
+			at[r.Folder.ID] = i
+			ids = append(ids, r.Folder.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	ms, err := l.s.q.FolderMosaics(l.ctx, db.FolderMosaicsParams{FolderIds: ids, TenantID: tenantID})
+	if err != nil {
+		return err
+	}
+	for _, m := range ms {
+		if i, ok := at[m.FolderID]; ok {
+			l.rows[i].Mosaic = append(l.rows[i].Mosaic, l.s.Links.Prefix(m.VideoID, l.exp)+"/poster.jpg")
+		}
+	}
+	return nil
 }
 
 func (s *Server) parseFilter(r *http.Request) videoFilter {
@@ -255,6 +321,9 @@ func (s *Server) finderView(r *http.Request, f videoFilter) (videosView, *db.Fol
 			}
 		}
 		if err = l.folder(f.Tenant, id, 1); err != nil {
+			return v, nil, true, err
+		}
+		if err = l.mosaics(f.Tenant); err != nil {
 			return v, nil, true, err
 		}
 		if t, err := s.q.GetTenant(ctx, f.Tenant); err == nil {
@@ -339,7 +408,9 @@ func (s *Server) finderRows(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	case inFolder && offset == 0:
-		err = l.folder(tenantID, fid, level)
+		if err = l.folder(tenantID, fid, level); err == nil {
+			err = l.mosaics(tenantID)
+		}
 	default:
 		err = l.videos(tenantID, fid, inFolder, level, offset, parent)
 	}
@@ -602,7 +673,46 @@ func (s *Server) quickLook(w http.ResponseWriter, r *http.Request) {
 			data["Viewer"] = "admin:" + sess.Admin.Email
 		}
 	}
+	name := "quicklook"
+	if r.URL.Query().Get("panel") == "gallery" { // the stage of the gallery view: player + details
+		name = "gallery-stage"
+		langs, err := s.videoLanguages(r.Context(), v.ID)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		data["Langs"] = langs
+	}
 	pd := s.base(r, "videos", "nav.videos")
 	pd.Data = data
-	s.renderPartial(w, "videos", "quicklook", pd)
+	s.renderPartial(w, "videos", name, pd)
+}
+
+// videoLanguages: the languages of a video's ready audio and its subtitle tracks, sorted.
+func (s *Server) videoLanguages(ctx context.Context, id string) ([]string, error) {
+	seen := map[string]bool{}
+	as, err := s.q.ListAudioTracks(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range as {
+		if a.Status == "ready" && a.Language != "und" {
+			seen[a.Language] = true
+		}
+	}
+	ss, err := s.q.ListSubtitleTracks(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range ss {
+		if t.Language != "und" {
+			seen[t.Language] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for l := range seen {
+		out = append(out, l)
+	}
+	slices.Sort(out)
+	return out, nil
 }

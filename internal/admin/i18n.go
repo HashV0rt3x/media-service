@@ -526,6 +526,9 @@ func funcsFor(lang string) template.FuncMap {
 			}
 			return *i
 		},
+		"seq": func(n int) []int { // {{range seq 6}}: repeat markup (skeleton placeholders)
+			return make([]int, min(max(n, 0), 64))
+		},
 		"dur": func(f *float64) string {
 			if f == nil {
 				return "—"

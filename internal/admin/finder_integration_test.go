@@ -425,3 +425,66 @@ func TestFinderQuickLook(t *testing.T) {
 		t.Errorf("cross-tenant quick look: %d", r.StatusCode)
 	}
 }
+
+// TestFinderCardViews (Phase 17): the grid shows folder cards with a mosaic of their own posters
+// (only ready videos with a poster, never another tenant's), the gallery has its stage and strip,
+// card size and view are remembered, and the gallery panel of quick look stays in scope.
+func TestFinderCardViews(t *testing.T) {
+	f := newFinderFixture(t)
+	ctx := context.Background()
+	course := f.folder(f.tA, nil, "Course")
+	var posters []string
+	for _, n := range []string{"b", "a", "c"} {
+		v := f.video(f.tA, &course.ID, "lesson "+n)
+		posters = append(posters, v.ID)
+	}
+	notReady := f.video(f.tA, &course.ID, "not ready")
+	if _, err := f.e.pool.Exec(ctx, `UPDATE videos SET status = 'ready', has_poster = true WHERE id = ANY($1)`, posters); err != nil {
+		t.Fatal(err)
+	}
+	other := f.folder(f.tB, nil, "Course")
+	vb := f.video(f.tB, &other.ID, "bravo lesson")
+	if _, err := f.e.pool.Exec(ctx, `UPDATE videos SET status = 'ready', has_poster = true WHERE id = $1`, vb.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.q.CreateSubtitleTrack(ctx, db.CreateSubtitleTrackParams{TenantID: f.tA.ID, VideoID: posters[0], Language: "uz", Label: "UZ",
+		Source: "upload", Vtt: "WEBVTT\n\n00:00.000 --> 00:01.000\nSalom\n", CueCount: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	if st, _ := f.editor.jsonDo("/admin/account/prefs", `{"view":"grid","grid_size":"l"}`, f.csrfEd); st != http.StatusNoContent && st != http.StatusOK {
+		t.Fatalf("prefs: %d", st)
+	}
+	_, page := f.editor.get("/admin/videos")
+	if !strings.Contains(page, `class="fgrid" data-size="l"`) || !strings.Contains(page, `data-grid-size`) {
+		t.Fatal("grid view with the remembered card size not rendered")
+	}
+	m := regexp.MustCompile(`fcard-mosaic m(\d)`).FindStringSubmatch(page)
+	if m == nil || m[1] != "3" || strings.Count(page, `class="fm-empty"`) != 1 {
+		t.Errorf("folder mosaic: %v, empty tiles %d (want 3 posters + 1)", m, strings.Count(page, `class="fm-empty"`))
+	}
+	for _, id := range posters {
+		if !strings.Contains(page, "/"+id+"/poster.jpg") {
+			t.Errorf("mosaic misses the poster of %s", id)
+		}
+	}
+	if strings.Contains(page, "/"+notReady.ID+"/poster.jpg") || strings.Contains(page, vb.ID) {
+		t.Error("mosaic shows a video that is not ready or another tenant's")
+	}
+
+	if st, _ := f.editor.jsonDo("/admin/account/prefs", `{"view":"gallery"}`, f.csrfEd); st != http.StatusNoContent && st != http.StatusOK {
+		t.Fatalf("prefs: %d", st)
+	}
+	_, page = f.editor.get("/admin/videos")
+	if !strings.Contains(page, `id="gal-stage"`) || !strings.Contains(page, `class="gal-strip"`) || !strings.Contains(page, `data-mode="gallery"`) {
+		t.Fatal("gallery view not rendered")
+	}
+	r, b := f.viewer.do(http.MethodGet, "/admin/videos/"+posters[0]+"/quicklook?panel=gallery", nil, map[string]string{"HX-Request": "true"})
+	if r.StatusCode != http.StatusOK || !strings.Contains(b, `class="gal-meta"`) || !strings.Contains(b, `<span class="lang-chip">uz</span>`) ||
+		!strings.Contains(b, `id="player"`) || strings.Contains(b, "<html") {
+		t.Fatalf("gallery panel: %d", r.StatusCode)
+	}
+	if r, _ := f.adminB.get("/admin/videos/" + posters[0] + "/quicklook?panel=gallery"); r.StatusCode != http.StatusNotFound {
+		t.Errorf("cross-tenant gallery panel: %d", r.StatusCode)
+	}
+}

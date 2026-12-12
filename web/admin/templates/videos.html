@@ -57,14 +57,6 @@
     <label class="check"><input type="checkbox" name="deleted" value="1" {{if .F.Deleted}}checked{{end}}> {{t "videos.include_deleted"}}</label>
     <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
   </form>
-  <div class="finder-bar">
-    <p class="finder-status small muted" id="finder-status" role="status" aria-live="polite"></p>
-    <p class="finder-keys small muted">{{t "finder.keys"}}</p>
-    <div class="seg" role="group" aria-label="{{t "finder.view"}}">
-      <button type="button" class="icon-btn" data-view="list" aria-pressed="{{if .Grid}}false{{else}}true{{end}}" title="{{t "finder.view_list"}}" aria-label="{{t "finder.view_list"}}">{{icon "list"}}</button>
-      <button type="button" class="icon-btn" data-view="grid" aria-pressed="{{if .Grid}}true{{else}}false{{end}}" title="{{t "finder.view_grid"}}" aria-label="{{t "finder.view_grid"}}">{{icon "layout-grid"}}</button>
-    </div>
-  </div>
   <div id="results">{{template "results" $}}</div>
 </section>
 
@@ -73,6 +65,22 @@
 
 {{define "results"}}
 {{with .Data}}
+<div class="finder-bar">
+  <p class="finder-status small muted" id="finder-status" role="status" aria-live="polite"></p>
+  <p class="finder-keys small muted">{{if .Cards}}{{t "finder.keys_cards"}}{{else}}{{t "finder.keys"}}{{end}}</p>
+  {{if and .Grid (not .Empty)}}
+  <label class="fsize" title="{{t "finder.size"}}">{{icon "image"}}<span class="sr-only">{{t "finder.size"}}</span>
+    <input type="range" min="0" max="3" step="1" value="{{.GridStep}}" data-grid-size data-sizes="s m l xl"
+           data-labels="{{t "finder.size_s"}}|{{t "finder.size_m"}}|{{t "finder.size_l"}}|{{t "finder.size_xl"}}" aria-valuetext="{{t (print "finder.size_" .Prefs.GridSize)}}">
+    {{icon "image"}}</label>
+  {{end}}
+  <div class="seg" role="group" aria-label="{{t "finder.view"}}">
+    {{$view := .Prefs.View}}{{if and (ne $view "grid") (ne $view "gallery")}}{{$view = "list"}}{{end}}
+    <button type="button" class="icon-btn" data-view="list" aria-pressed="{{eq $view "list"}}" title="{{t "finder.view_list"}}" aria-label="{{t "finder.view_list"}}">{{icon "list"}}</button>
+    <button type="button" class="icon-btn" data-view="grid" aria-pressed="{{eq $view "grid"}}" title="{{t "finder.view_grid"}}" aria-label="{{t "finder.view_grid"}}">{{icon "layout-grid"}}</button>
+    <button type="button" class="icon-btn" data-view="gallery" aria-pressed="{{eq $view "gallery"}}" title="{{t "finder.view_gallery"}}" aria-label="{{t "finder.view_gallery"}}">{{icon "gallery-horizontal-end"}}</button>
+  </div>
+</div>
 {{if and (not .Browsing) $.Can.tenants (not .F.Tenant)}}<p class="hint folder-hint">{{t "folders.pick_tenant"}}</p>{{end}}
 {{if .Empty}}
 <div id="finder" class="finder-empty" data-mode="empty" {{template "finder-attrs" $}}>
@@ -80,9 +88,19 @@
 {{else}}<div class="empty">{{i3dl "empty-search" 48}}<p><strong>{{t "videos.none"}}</strong></p><p class="muted">{{t "videos.none_help"}}</p></div>{{end}}
 </div>
 {{else if .Grid}}
-<ul id="finder" class="fgrid" role="listbox" aria-multiselectable="true" aria-label="{{t "finder.label"}}" data-mode="grid" {{template "finder-attrs" $}}>
+<ul id="finder" class="fgrid" data-size="{{.Prefs.GridSize}}" role="listbox" aria-multiselectable="true" aria-label="{{t "finder.label"}}" data-mode="grid" {{template "finder-attrs" $}}>
   {{template "finder-rows" $}}
 </ul>
+{{else if .Gallery}}
+<div class="gallery">
+  <div id="gal-stage" class="gal-stage">
+    <div class="gal-view"><div class="gal-still">{{i3dl "videos" 48}}<p class="muted">{{t "gal.pick"}}</p></div></div>
+    <aside class="gal-info" aria-live="polite"></aside>
+  </div>
+  <ul id="finder" class="gal-strip" role="listbox" aria-orientation="horizontal" aria-multiselectable="true" aria-label="{{t "gal.strip"}}" data-mode="gallery" {{template "finder-attrs" $}}>
+    {{template "finder-rows" $}}
+  </ul>
+</div>
 {{else}}
 <div id="finder" class="finder" role="treegrid" aria-multiselectable="true" aria-label="{{t "finder.label"}}" data-mode="list" {{template "finder-attrs" $}}>
   <div class="fr-head" role="row">
@@ -149,31 +167,38 @@
     data-msg-delete-confirm="{{t "finder.delete_confirm"}}" data-msg-moved="{{t "finder.moved"}}" data-msg-deleted="{{t "finder.deleted"}}"
     data-msg-renamed="{{t "finder.renamed"}}" data-msg-copied="{{t "finder.copied"}}" data-msg-selected="{{t "finder.selected"}}"
     data-msg-error="{{t "finder.error"}}" data-msg-loading="{{t "finder.loading"}}" data-msg-not-ready="{{t "finder.not_ready"}}"
-    data-msg-queued="{{t "finder.queued"}}"{{end}}{{end}}
+    data-msg-queued="{{t "finder.queued"}}" data-msg-open-folder="{{t "gal.open_folder"}}" data-msg-more="{{t "finder.more"}}"{{end}}{{end}}
 
 {{define "finder-rows"}}
 {{with .Data}}
 {{$v := .}}
 {{range .Rows}}
-{{if $v.Grid}}
-{{if eq .Kind "folder"}}{{with .Folder}}
+{{if $v.Cards}}
+{{if eq .Kind "folder"}}{{$row := .}}{{with .Folder}}
 <li class="fr fcard fcard-folder" role="option" aria-selected="false" tabindex="-1" data-kind="folder" data-id="{{.ID}}" data-tenant="{{.TenantID}}"
     data-name="{{.Name}}" data-href="/admin/videos?tenant={{.TenantID}}&amp;folder={{.ID}}" data-drop-folder="{{.ID}}"{{if $v.CanEdit}} draggable="true"{{end}}>
-  <span class="fcard-thumb">{{i3d "folders" 48}}</span>
-  <a class="fcard-name" href="/admin/videos?tenant={{.TenantID}}&amp;folder={{.ID}}" tabindex="-1">{{.Name}}</a>
-  <span class="fcard-meta small muted">{{t "folders.items" .VideoCount .FolderCount}}</span>
+  {{if $row.Mosaic}}<span class="fcard-thumb fcard-mosaic m{{len $row.Mosaic}}">{{range $row.Mosaic}}<img src="{{.}}" alt="" width="160" height="90" loading="lazy" decoding="async" draggable="false">{{end}}{{range $row.MosaicPad}}<span class="fm-empty"></span>{{end}}<span class="fcard-kind">{{icon "folder"}}</span></span>
+  {{else}}<span class="fcard-thumb fcard-empty">{{i3d "folders" 48}}</span>{{end}}
+  <span class="fcard-body">
+    <a class="fcard-name" href="/admin/videos?tenant={{.TenantID}}&amp;folder={{.ID}}" tabindex="-1" title="{{.Name}}">{{.Name}}</a>
+    <span class="fcard-meta small muted">{{t "folders.items" .VideoCount .FolderCount}}</span>
+  </span>
   <button type="button" class="fr-more" data-menu tabindex="-1" aria-label="{{t "finder.more"}}">{{icon "ellipsis"}}</button>
 </li>{{end}}
 {{else if eq .Kind "video"}}{{$poster := .Poster}}{{with .Video}}
 <li class="fr fcard{{if .DeletedAt}} deleted{{end}}" role="option" aria-selected="false" tabindex="-1" data-kind="video" data-id="{{.ID}}" data-tenant="{{.TenantID}}"
     data-name="{{.Title}}" data-status="{{.Status}}" data-href="/admin/videos/{{.ID}}"{{if and $v.CanEdit (not .DeletedAt)}} draggable="true"{{end}}>
-  <span class="fcard-thumb">{{if $poster}}<img src="{{$poster}}" alt="" width="320" height="180" loading="lazy" decoding="async" draggable="false">{{else}}{{icon "file-video"}}{{end}}{{if .DurationSeconds}}<span class="fcard-dur">{{dur .DurationSeconds}}</span>{{end}}</span>
-  <a class="fcard-name" href="/admin/videos/{{.ID}}" tabindex="-1">{{or .Title "—"}}</a>
-  <span class="fcard-meta small"><span class="badge badge-{{.Status}}">{{t (print "status." .Status)}}</span>{{if .DeletedAt}} <span class="badge badge-failed">{{t "status.deleted"}}</span>{{end}}</span>
+  <span class="fcard-thumb">{{if $poster}}<img src="{{$poster}}" alt="" width="320" height="180" loading="lazy" decoding="async" draggable="false">{{else}}<span class="fcard-ph">{{icon "file-video"}}</span>{{end}}
+    {{if or (eq .Status "processing") (eq .Status "uploading") (eq .Status "uploaded")}}<span class="fcard-ring" aria-hidden="true"></span>{{end}}
+    {{if .DurationSeconds}}<span class="fcard-dur">{{dur .DurationSeconds}}</span>{{end}}</span>
+  <span class="fcard-body">
+    <a class="fcard-name" href="/admin/videos/{{.ID}}" tabindex="-1" title="{{.Title}}">{{or .Title "—"}}</a>
+    <span class="fcard-meta small"><span class="chip chip-{{.Status}}">{{t (print "status." .Status)}}</span>{{if .DeletedAt}}<span class="chip chip-failed">{{t "status.deleted"}}</span>{{end}}{{range .Languages}}<span class="lang-chip">{{.}}</span>{{end}}</span>
+  </span>
   <button type="button" class="fr-more" data-menu tabindex="-1" aria-label="{{t "finder.more"}}">{{icon "ellipsis"}}</button>
 </li>{{end}}
 {{else}}
-<li class="fr-more-row" hx-get="{{.MoreURL}}" hx-trigger="intersect once" hx-swap="outerHTML">{{t "finder.loading"}}</li>
+<li class="fr-more-row" hx-get="{{.MoreURL}}" hx-trigger="intersect once" hx-swap="outerHTML"><span class="sr-only">{{t "finder.loading"}}</span>{{range seq 6}}<span class="fcard-skel" aria-hidden="true"><span></span><span></span><span></span></span>{{end}}</li>
 {{end}}
 {{else}}
 {{if eq .Kind "folder"}}{{$row := .}}{{with .Folder}}
@@ -237,5 +262,36 @@
 {{end}}
   <p class="ql-foot"><a class="btn" href="/admin/videos/{{.Video.ID}}">{{icon "eye"}}<span>{{t "finder.open"}}</span></a></p>
 </div>
+{{end}}
+{{end}}
+
+{{define "gallery-stage"}}
+{{with .Data}}
+<div class="gal-view">
+{{if .HLSPath}}
+  <div id="player" class="admin-player" data-src="{{.HLSPath}}" data-poster="{{.PosterPath}}" data-viewer="{{.Viewer}}" data-video="{{.Video.ID}}">
+    <video controls playsinline webkit-playsinline preload="metadata" controlslist="nodownload nofullscreen" disablepictureinpicture></video>
+    <button id="fs" class="fs-btn" type="button" aria-label="Full screen" hidden>&#x26F6;</button>
+    <div id="msg" class="msg" role="alert" hidden></div>
+  </div>
+{{else}}
+  <div class="gal-still">{{if or (eq .Video.Status "processing") (eq .Video.Status "uploading") (eq .Video.Status "uploaded")}}<span class="fcard-ring big" aria-hidden="true"></span>{{else}}{{i3dl "videos" 48}}{{end}}<p class="muted">{{t "gal.processing"}}</p></div>
+{{end}}
+</div>
+<aside class="gal-info" aria-live="polite">
+  <h2 class="gal-title">{{or .Video.Title "—"}}</h2>
+  <p class="gal-chips"><span class="chip chip-{{.Video.Status}}">{{t (print "status." .Video.Status)}}</span>{{if .Video.Partial}}<span class="chip">{{t "status.partial"}}</span>{{end}}{{if .Video.DeletedAt}}<span class="chip chip-failed">{{t "status.deleted"}}</span>{{end}}</p>
+  <dl class="gal-meta">
+    <div><dt>{{t "col.duration"}}</dt><dd>{{dur .Video.DurationSeconds}}</dd></div>
+    <div><dt>{{t "col.size"}}</dt><dd>{{bytesp .Video.SourceSizeBytes}}</dd></div>
+    {{if and .Video.Width .Video.Height}}<div><dt>{{t "gal.resolution"}}</dt><dd>{{derefi .Video.Width}}×{{derefi .Video.Height}}</dd></div>{{end}}
+    <div><dt>{{t "col.languages"}}</dt><dd>{{range .Langs}}<span class="lang-chip">{{.}}</span>{{else}}—{{end}}</dd></div>
+    <div><dt>{{t "gal.created"}}</dt><dd>{{ts .Video.CreatedAt}}</dd></div>
+    <div><dt>{{t "col.modified"}}</dt><dd>{{ts .Video.UpdatedAt}}</dd></div>
+  </dl>
+  {{if .Video.Description}}<p class="gal-desc small">{{.Video.Description}}</p>{{end}}
+  <p class="gal-actions"><a class="btn btn-primary" href="/admin/videos/{{.Video.ID}}">{{icon "eye"}}<span>{{t "finder.open"}}</span></a>
+    <button type="button" class="btn icon-only" data-gal-menu aria-label="{{t "finder.more"}}" title="{{t "finder.more"}}">{{icon "ellipsis"}}</button></p>
+</aside>
 {{end}}
 {{end}}

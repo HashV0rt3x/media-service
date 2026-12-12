@@ -47,3 +47,15 @@ LIMIT @lim OFFSET @off;
 
 -- name: FolderTenant :one
 SELECT tenant_id FROM folders WHERE id = @id;
+
+-- name: FolderMosaics :many
+-- Phase 17: up to four poster videos per folder (its own ready videos with a poster, by title)
+-- for the 2x2 mosaic of folder cards in the grid and gallery views.
+SELECT f.id::uuid AS folder_id, p.id AS video_id
+FROM unnest(@folder_ids::uuid[]) AS f(id)
+CROSS JOIN LATERAL (
+  SELECT v.id FROM videos v
+  WHERE v.tenant_id = @tenant_id AND v.folder_id = f.id AND v.deleted_at IS NULL AND v.status = 'ready' AND v.has_poster
+  ORDER BY v.title, v.id -- the order of videos_folder_idx: stops after four
+  LIMIT 4) p
+ORDER BY f.id;

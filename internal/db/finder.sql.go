@@ -191,6 +191,49 @@ func (q *Queries) FinderVideos(ctx context.Context, arg FinderVideosParams) ([]F
 	return items, nil
 }
 
+const folderMosaics = `-- name: FolderMosaics :many
+SELECT f.id::uuid AS folder_id, p.id AS video_id
+FROM unnest($1::uuid[]) AS f(id)
+CROSS JOIN LATERAL (
+  SELECT v.id FROM videos v
+  WHERE v.tenant_id = $2 AND v.folder_id = f.id AND v.deleted_at IS NULL AND v.status = 'ready' AND v.has_poster
+  ORDER BY v.title, v.id -- the order of videos_folder_idx: stops after four
+  LIMIT 4) p
+ORDER BY f.id
+`
+
+type FolderMosaicsParams struct {
+	FolderIds []string
+	TenantID  string
+}
+
+type FolderMosaicsRow struct {
+	FolderID string
+	VideoID  string
+}
+
+// Phase 17: up to four poster videos per folder (its own ready videos with a poster, by title)
+// for the 2x2 mosaic of folder cards in the grid and gallery views.
+func (q *Queries) FolderMosaics(ctx context.Context, arg FolderMosaicsParams) ([]FolderMosaicsRow, error) {
+	rows, err := q.db.Query(ctx, folderMosaics, arg.FolderIds, arg.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FolderMosaicsRow
+	for rows.Next() {
+		var i FolderMosaicsRow
+		if err := rows.Scan(&i.FolderID, &i.VideoID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const folderTenant = `-- name: FolderTenant :one
 SELECT tenant_id FROM folders WHERE id = $1
 `

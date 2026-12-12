@@ -1,4 +1,6 @@
-/* Finder list of the Videos page (Phase 16): folders and videos in one tree.
+/* Finder list of the Videos page (Phase 16): folders and videos in one tree. Phase 17 adds the
+ * card views: a grid (card size S/M/L/XL) and a gallery (a stage with the player and details
+ * above a horizontal strip of cards); selection, keyboard, menu and drag-and-drop are shared.
  *
  * Mouse: click selects (Shift: range, Cmd/Ctrl: toggle), double-click or the name opens, the
  * triangle expands, "…" or right-click opens the menu, drag moves (editors), dropping files
@@ -19,6 +21,7 @@
   function fmt(s, vars) { return String(s || "").replace(/\{(\w+)\}/g, function (m, k) { return vars && k in vars ? vars[k] : m; }); }
   function rowsOf(f) { return Array.prototype.slice.call(f.querySelectorAll(".fr")); }
   function isList(f) { return f.dataset.mode === "list"; }
+  function isGallery(f) { return f.dataset.mode === "gallery"; }
   function level(r) { return parseInt(r.getAttribute("aria-level") || "1", 10); }
   function selected(f) { return rowsOf(f).filter(function (r) { return r.getAttribute("aria-selected") === "true"; }); }
   function canEdit(f) { return f.dataset.canEdit === "true"; }
@@ -60,6 +63,7 @@
     rowsOf(f).forEach(function (x) { setSel(x, x === r); });
     anchorId = r ? r.dataset.id : "";
     announce(f);
+    if (r && isGallery(f)) galShow(f, r);
   }
   function selectRange(f, r) {
     var all = rowsOf(f), a = all.findIndex(function (x) { return x.dataset.id === anchorId; }), b = all.indexOf(r);
@@ -85,6 +89,10 @@
     var f = finder();
     var first = f && f.querySelector(".fr");
     if (first && !f.querySelector('.fr[tabindex="0"]')) first.tabIndex = 0;
+    if (f && isGallery(f) && !selected(f).length) {
+      var v = f.querySelector('.fr[data-kind="video"]') || first;
+      if (v) { galShown = ""; selectOnly(f, v); f.querySelectorAll(".fr").forEach(function (x) { x.tabIndex = x === v ? 0 : -1; }); }
+    }
   });
 
   // ---- open, expand, collapse ------------------------------------------------------------------
@@ -190,7 +198,7 @@
 
   // ---- keyboard --------------------------------------------------------------------------------
   function columns(f, all) {
-    if (isList(f) || all.length < 2) return 1;
+    if (isList(f) || isGallery(f) || all.length < 2) return 1; // the gallery strip is one row
     var top = all[0].offsetTop, n = 0;
     while (n < all.length && all[n].offsetTop === top) n++;
     return Math.max(1, n);
@@ -223,6 +231,7 @@
       case " ":
         e.preventDefault();
         if (e.target.closest("[data-twisty], [data-menu]")) return;
+        if (isGallery(f)) { galToggle(); return; }
         if (r.dataset.kind === "video") quickLook(r);
         else if (isList(f)) { if (r.getAttribute("aria-expanded") === "true") collapse(f, r); else expand(f, r); }
         return;
@@ -300,6 +309,7 @@
       if (b.hasAttribute("data-single") && sel.length !== 1) show = false;
       if (b.dataset.act === "open" && sel.length !== 1) show = false;
       if (b.dataset.act === "embed" && sel[0].dataset.status !== "ready") show = false;
+      if (b.dataset.act === "quicklook" && isGallery(f)) show = false; // the stage already shows it
       if ((b.dataset.act === "move" || b.dataset.act === "rename") && anyDeleted) show = false;
       b.hidden = !show;
     });
@@ -563,6 +573,77 @@
     var rows = dragging;
     dragging = null;
     if (rows && rows.length) move(f, rows, t.id);
+  });
+
+  // ---- grid card size (S/M/L/XL, remembered) ----------------------------------------------------
+  var sizeSave = null;
+  document.addEventListener("input", function (e) {
+    var el = e.target.closest && e.target.closest("[data-grid-size]"), f = finder();
+    if (!el || !f) return;
+    var size = el.dataset.sizes.split(" ")[el.value] || "m";
+    f.dataset.size = size;
+    el.setAttribute("aria-valuetext", (el.dataset.labels.split("|")[el.value]) || size);
+    clearTimeout(sizeSave);
+    sizeSave = setTimeout(function () { savePrefs({ grid_size: size }); }, 400);
+  });
+
+  // ---- gallery stage: the selected video's player and details (or the folder's mosaic) ---------
+  var galTimer = null, galShown = "";
+  function galShow(f, r) {
+    var stage = document.getElementById("gal-stage");
+    if (!stage || !r || galShown === r.dataset.id) return;
+    galShown = r.dataset.id;
+    clearTimeout(galTimer);
+    galTimer = setTimeout(function () { // arrows held down: only the last one loads
+      if (window.adminStopPlayer) window.adminStopPlayer();
+      if (r.dataset.kind === "video") {
+        window.htmx.ajax("GET", "/admin/videos/" + r.dataset.id + "/quicklook?panel=gallery", { target: "#gal-stage", swap: "innerHTML" });
+        return;
+      }
+      galFolder(f, stage, r);
+    }, 120);
+  }
+  // galFolder builds the stage of a folder from its card (DOM APIs: names never become HTML).
+  function galFolder(f, stage, r) {
+    var view = document.createElement("div"), still = document.createElement("div");
+    view.className = "gal-view"; still.className = "gal-still";
+    var thumb = r.querySelector(".fcard-thumb");
+    if (thumb) { var t = thumb.cloneNode(true); t.querySelectorAll("img").forEach(function (i) { i.loading = "eager"; }); still.appendChild(t); }
+    view.appendChild(still);
+    var info = document.createElement("aside"), h = document.createElement("h2"), meta = document.createElement("p");
+    info.className = "gal-info"; info.setAttribute("aria-live", "polite");
+    h.className = "gal-title"; h.textContent = r.dataset.name || "";
+    meta.className = "muted"; meta.textContent = (r.querySelector(".fcard-meta") || {}).textContent || "";
+    var actions = document.createElement("p"), a = document.createElement("a"), more = document.createElement("button");
+    actions.className = "gal-actions";
+    a.className = "btn btn-primary"; a.href = r.dataset.href; a.textContent = f.dataset.msgOpenFolder || "";
+    more.type = "button"; more.className = "btn icon-only"; more.setAttribute("data-gal-menu", "");
+    more.setAttribute("aria-label", f.dataset.msgMore || ""); more.title = f.dataset.msgMore || "";
+    var dots = r.querySelector(".fr-more svg");
+    if (dots) more.appendChild(dots.cloneNode(true));
+    actions.appendChild(a); actions.appendChild(more);
+    info.appendChild(h); info.appendChild(meta); info.appendChild(actions);
+    stage.replaceChildren(view, info);
+    window.htmx.process(stage); // the link is boosted like every other
+  }
+  function galToggle() {
+    var v = document.querySelector("#gal-stage video");
+    if (!v) return;
+    if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () { /* blocked or not loaded yet */ }); } else v.pause();
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("#gal-stage [data-gal-menu]"), f = finder();
+    if (!b || !f) return;
+    var r = selected(f)[0];
+    if (!r) return;
+    var box = b.getBoundingClientRect();
+    openMenu(f, box.right, box.bottom, b);
+  });
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    // the list (view, filters, sort) or the stage is replaced: stop a playing stage first
+    var t = e.detail.target;
+    if (t && (t.id === "results" || t.id === "gal-stage") && document.querySelector("#gal-stage #player") && window.adminStopPlayer) window.adminStopPlayer();
+    if (t && t.id === "results") galShown = "";
   });
 
   // ---- quick look ------------------------------------------------------------------------------
