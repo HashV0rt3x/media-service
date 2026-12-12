@@ -1,0 +1,122 @@
+== chrome
+# ok   [chrome] folders first ['Katta', 'Kurs', 'Kirish', 'Klaviatura 1', 'Klaviatura 2']
+# ok   [chrome] expand loads children 
+# ok   [chrome] expanded folders remembered 
+# ok   [chrome] collapse removes children 
+# ok   [chrome] ctrl/cmd click adds ['Kirish', 'Xulosa']
+# ok   [chrome] shift click selects a range ['Katta', 'Kurs', 'Hafta 1', 'Hafta 2']
+# ok   [chrome] context menu items 
+# ok   [chrome] move via menu 2 ta element ko'chirildi
+# ok   [chrome] rename via … menu 
+# ok   [chrome] drag video onto folder 1 ta element ko'chirildi
+# ok   [chrome] no drop into own child 
+# ok   [chrome] delete cancelled 
+# ok   [chrome] delete via menu 
+# ok   [chrome] sort desc remembered ['Kurs', 'Hafta 2 (yangi)', 'Hafta 1', 'Lab']
+# ok   [chrome] grid remembered 
+# ok   [chrome] OS file drop queues an upload 1 ta fayl "Lab" papkasiga yuklash navbatiga qo'yildi
+# ok   [chrome] Tab reaches the list 
+# ok   [chrome] Home Katta
+# ok   [chrome] ArrowDown Kurs
+# ok   [chrome] ArrowRight expands 
+# ok   [chrome] ArrowRight goes to the first child Hafta 1
+# ok   [chrome] ArrowLeft goes to the parent Kurs
+# ok   [chrome] ArrowLeft collapses 
+# ok   [chrome] Shift+ArrowUp extends ['Klaviatura 1', 'Klaviatura 2']
+# ok   [chrome] Space quick look, Escape returns focus Klaviatura 2
+# ok   [chrome] F2 rename Klaviatura 2 (tahrir)
+# ok   [chrome] Delete with confirmation Klaviatura 1
+# ok   [chrome] Enter opens the folder Videolar · media-service admin
+# ok   [chrome] first page is 200 200
+# ok   [chrome] 5,000 rows load while scrolling {'rows': 5000, 'frames': 448, 'p50_ms': 16.7, 'p95_ms': 33.4, 'frames_over_50ms': 2, 'max_ms': 66.7, 'seconds': 8.5}
+# ok   [chrome] loading pages never freezes (every frame < 250 ms) {'rows': 5000, 'frames': 448, 'p50_ms': 16.7, 'p95_ms': 33.4, 'frames_over_50ms': 2, 'max_ms': 66.7, 'seconds': 8.5}
+# ok   [chrome] no duplicate rows 5000
+# ok   [chrome] scrolling 5,000 rows is smooth (p95 < 20 ms) {'rows': 5000, 'frames': 2037, 'p50_ms': 16.7, 'p95_ms': 16.7, 'frames_over_50ms': 0, 'max_ms': 33.4}
+# ok   [chrome] select all 5,000 0.35
+# ok   [chrome] viewer: no draggable rows 
+# ok   [chrome] viewer: no edit actions 
+# ok   [chrome] viewer: Delete does nothing 
+# ok   [chrome] viewer: forged move is 403 403
+# ok   [chrome] no console errors []
+# ok   [chrome] no CSP refusals beyond the screenshots' own 0 refusals, 8 screenshots
+== firefox
+# ok   [firefox] folders first ['Katta', 'Kurs', 'Kirish', 'Klaviatura 1', 'Klaviatura 2']
+# ok   [firefox] expand loads children 
+# ok   [firefox] expanded folders remembered 
+# ok   [firefox] collapse removes children 
+# ok   [firefox] ctrl/cmd click adds ['Kirish', 'Xulosa']
+# ok   [firefox] shift click selects a range ['Katta', 'Kurs', 'Hafta 1', 'Hafta 2']
+# ok   [firefox] context menu items 
+# ok   [firefox] move via menu 2 ta element ko'chirildi
+# ok   [firefox] rename via … menu 
+# ok   [firefox] drag video onto folder 1 ta element ko'chirildi
+# ok   [firefox] no drop into own child 
+# ok   [firefox] delete cancelled 
+# ok   [firefox] delete via menu 
+# ok   [firefox] sort desc remembered ['Kurs', 'Hafta 2 (yangi)', 'Hafta 1', 'Lab']
+# ok   [firefox] grid remembered 
+# ok   [firefox] OS file drop queues an upload 1 ta fayl "Lab" papkasiga yuklash navbatiga qo'yildi
+# ok   [firefox] Tab reaches the list 
+# ok   [firefox] Home Katta
+# ok   [firefox] ArrowDown Kurs
+# ok   [firefox] ArrowRight expands 
+# ok   [firefox] ArrowRight goes to the first child Hafta 1
+# ok   [firefox] ArrowLeft goes to the parent Kurs
+# ok   [firefox] ArrowLeft collapses 
+# ok   [firefox] Shift+ArrowUp extends ['Klaviatura 1', 'Klaviatura 2']
+# ok   [firefox] Space quick look, Escape returns focus Klaviatura 2
+# ok   [firefox] F2 rename Klaviatura 2 (tahrir)
+# ok   [firefox] Delete with confirmation Klaviatura 1
+# ok   [firefox] Enter opens the folder Videolar · media-service admin
+# ok   [firefox] first page is 200 200
+# ok   [firefox] 5,000 rows load while scrolling {'rows': 5000, 'frames': 450, 'p50_ms': 17.1, 'p95_ms': 49.3, 'frames_over_50ms': 19, 'max_ms': 67.4, 'seconds': 8.4}
+# ok   [firefox] loading pages never freezes (every frame < 250 ms) {'rows': 5000, 'frames': 450, 'p50_ms': 17.1, 'p95_ms': 49.3, 'frames_over_50ms': 19, 'max_ms': 67.4, 'seconds': 8.4}
+# ok   [firefox] no duplicate rows 5000
+# ok   [firefox] scrolling 5,000 rows is smooth (p95 < 20 ms) {'rows': 5000, 'frames': 2037, 'p50_ms': 17.1, 'p95_ms': 17.1, 'frames_over_50ms': 0, 'max_ms': 17.2}
+# ok   [firefox] select all 5,000 0.33
+# ok   [firefox] viewer: no draggable rows 
+# ok   [firefox] viewer: no edit actions 
+# ok   [firefox] viewer: Delete does nothing 
+# ok   [firefox] viewer: forged move is 403 403
+# ok   [firefox] no console errors []
+# ok   [firefox] no CSP refusals beyond the screenshots' own 0 refusals, 8 screenshots
+== webkit
+# ok   [webkit] folders first ['Katta', 'Kurs', 'Kirish', 'Klaviatura 1', 'Klaviatura 2']
+# ok   [webkit] expand loads children 
+# ok   [webkit] expanded folders remembered 
+# ok   [webkit] collapse removes children 
+# ok   [webkit] ctrl/cmd click adds ['Kirish', 'Xulosa']
+# ok   [webkit] shift click selects a range ['Katta', 'Kurs', 'Hafta 1', 'Hafta 2']
+# ok   [webkit] context menu items 
+# ok   [webkit] move via menu 2 ta element ko'chirildi
+# ok   [webkit] rename via … menu 
+# ok   [webkit] drag video onto folder 1 ta element ko'chirildi
+# ok   [webkit] no drop into own child 
+# ok   [webkit] delete cancelled 
+# ok   [webkit] delete via menu 
+# ok   [webkit] sort desc remembered ['Kurs', 'Hafta 2 (yangi)', 'Hafta 1', 'Lab']
+# ok   [webkit] grid remembered 
+# ok   [webkit] Tab reaches the list 
+# ok   [webkit] Home Katta
+# ok   [webkit] ArrowDown Kurs
+# ok   [webkit] ArrowRight expands 
+# ok   [webkit] ArrowRight goes to the first child Hafta 1
+# ok   [webkit] ArrowLeft goes to the parent Kurs
+# ok   [webkit] ArrowLeft collapses 
+# ok   [webkit] Shift+ArrowUp extends ['Klaviatura 1', 'Klaviatura 2']
+# ok   [webkit] Space quick look, Escape returns focus Klaviatura 2
+# ok   [webkit] F2 rename Klaviatura 2 (tahrir)
+# ok   [webkit] Delete with confirmation Klaviatura 1
+# ok   [webkit] Enter opens the folder Videolar · media-service admin
+# ok   [webkit] first page is 200 200
+# ok   [webkit] 5,000 rows load while scrolling {'rows': 5000, 'frames': 462, 'p50_ms': 26, 'p95_ms': 67, 'frames_over_50ms': 30, 'max_ms': 113, 'seconds': 13.6}
+# ok   [webkit] loading pages never freezes (every frame < 250 ms) {'rows': 5000, 'frames': 462, 'p50_ms': 26, 'p95_ms': 67, 'frames_over_50ms': 30, 'max_ms': 113, 'seconds': 13.6}
+# ok   [webkit] no duplicate rows 5000
+# ok   [webkit] scrolling 5,000 rows is smooth (p95 < 40 ms) {'rows': 5000, 'frames': 2037, 'p50_ms': 28, 'p95_ms': 31, 'frames_over_50ms': 1, 'max_ms': 79}
+# ok   [webkit] select all 5,000 0.36
+# ok   [webkit] viewer: no draggable rows 
+# ok   [webkit] viewer: no edit actions 
+# ok   [webkit] viewer: Delete does nothing 
+# ok   [webkit] viewer: forged move is 403 403
+# ok   [webkit] no console errors []
+# ok   [webkit] no CSP refusals beyond the screenshots' own 2 refusals, 8 screenshots

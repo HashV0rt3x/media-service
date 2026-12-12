@@ -1710,3 +1710,71 @@ Plan approved 2026-12-12 with these owner conditions:
   progress (paused/stalled uploads do not keep the session alive); the 12 h absolute limit never
   changes. Tests.
 - 200-item paging.
+
+### What was built
+- **Navigation without page loads** — `hx-boost` on the signed-in layout (links and GET forms),
+  `HX-Location` redirects after POSTs, title/sidebar/focus/scroll restored per history entry,
+  `historyCacheSize: 0` (no DOM snapshots with signed URLs in localStorage). All page scripts
+  are delegated or run from `htmx.onLoad`; the CSP is unchanged.
+- **Upload manager** (`web/admin/static/uploader.js`, `upload_widget.html`) — one queue per
+  user in localStorage, a floating widget kept across pages with `hx-preserve` (collapsed
+  "3/21 · 42%", expanded with per-file progress, speed, ETA, pause/resume, retry, cancel, "open
+  folder", minimized), tab title progress, `beforeunload` warning, logout confirmation. After a
+  reload: "N ta yuklash uzildi — …", re-choosing the files resumes each item from the server's
+  tus offset (`POST /admin/upload/token` for a fresh token).
+- **Upload tokens bound to the session** (commit `dc2b88f`): revoked on logout, disable,
+  downgrade to a role without upload, tenant removal and 2FA reset; in-flight PATCH bodies are
+  cut at once; the widget halts with a sign-in link. `POST /admin/session/keepalive` extends the
+  idle timeout only while bytes moved in the last 2 minutes; the 12 h absolute limit is fixed.
+- **ui_prefs** (commit `29b129c`): allowlisted schema, validated on the server, ≤ 16 KB,
+  unknown keys rejected, never rendered raw.
+- **Finder list** on the Videos page (`internal/admin/finder.go`, `queries/finder.sql`,
+  `videos.html`, `finder.js`) — ARIA treegrid with folders first, inline expand (remembered),
+  sortable columns (name, duration, size, status, languages, modified), 200-item pages loaded on
+  scroll, list/grid toggle (remembered), selection (click/Shift/Ctrl/Cmd/Ctrl+A), full keyboard
+  model, context and "…" menu, quick look dialog with the player, rename/move/delete dialogs,
+  copy embed link, upload here, drag-and-drop moves and OS file drops. Bulk JSON endpoints
+  `POST /admin/items/move` and `/admin/items/delete` check every item (scope, tenant, cycles)
+  before changing anything; everything is audited.
+- E2E: `e2e/run_admin_stack.sh` (isolated stack, optional per-tenant `SEED_SQL`, bandwidth
+  limit), `e2e/upload_manager_e2e.py`, `e2e/finder_e2e.py` + `e2e/finder_seed.sql` (5,000
+  videos), `e2e/folder_upload_e2e.py` adapted to the Finder. ADR 0016.
+
+### Found and fixed while verifying
+- The Finder's `htmx.onLoad` scanned every row for every inserted row (O(n²)): up to 500 ms
+  frames while pages loaded; now O(1) per row (≤ 100 ms).
+- WebKit scrolled the 5,000-row list at ~58 ms per frame: `content-visibility: auto` and
+  `user-select: none` on rows cost on every frame there, and so did a `<table>`; rows are now
+  CSS-grid `div`s without either (≈ 29 ms; Chrome/Firefox 16.7 ms).
+- htmx's settle step copied `style` attributes with `setAttribute`, which the CSP refuses
+  (console errors on every boosted navigation): `style` removed from `attributesToSettle`.
+- Re-choosing files after a reload attached a file to only one waiting item when the same file
+  was queued for two folders, and a normal add could resume another folder's item: matching
+  now resumes every waiting item from the widget, only the same destination otherwise.
+- A reload while `POST /admin/upload/create` was in flight left an orphan video and, on resume,
+  a "duplicate" prompt for the item's own video: the item now remembers `createPending` and
+  asks the server to adopt that video (`adopt=1`; same admin, folder, title and size, upload
+  never started; `TestUploadAdopt`).
+- Upload progress was stored only on state changes, so after a reload a file could show an old
+  percentage (Firefox, where one file often uploads alone): progress is now stored at most once
+  a second.
+- Enter in the rename dialog cancelled it (Cancel is the default button); the role matrix's
+  rename case hit a video deleted earlier in the matrix; the grid's folder icon was stretched.
+
+### Phase 16 — Done when (verified 2026-12-12)
+| Criterion | Evidence |
+|---|---|
+| A 20-video nested folder upload continues across ≥ 5 admin pages and back/forward in Chrome, Firefox and WebKit | `e2e/upload_manager_e2e.py` (21 videos + 6 non-video files, 8 Mbit/s link): 5 boosted pages + back/back/forward, no page load, uploads progress meanwhile, all done — 14/14 checks in each browser (`docs/admin-screenshots/v2/phase16/upload-manager-e2e.out`) |
+| A reload offers to resume and continues from the server offset | same suite: "N ta yuklash uzildi" shown, the files re-chosen, the first PATCH after the reload carries `Upload-Offset` > 0 (Chrome 1,310,720, Firefox 6,568,957, WebKit 319,488 bytes), nothing re-uploaded from zero, all finished; `folder_upload_e2e.py` 15/15 in each browser |
+| Upload tokens revoked on logout/disable/downgrade/tenant removal; clear message | `TestUploadTokenRevocation`, `TestUploadRevokeInFlight`, `TestUploadTokenEndpointScope`; e2e: signing out in another tab halts the widget with "Yuklash ruxsati bekor qilindi …" and a sign-in link, the queue is kept |
+| Keepalive only while bytes move; 12 h absolute limit unchanged | `TestSessionKeepalive` |
+| ui_prefs allowlist, ≤ 16 KB, unknown keys rejected, never rendered raw | `TestUIPrefsEndpoint`, `prefs_test.go` |
+| The Finder works mouse-only and keyboard-only | `e2e/finder_e2e.py`: mouse (expand/collapse, Ctrl/Shift selection, menu, move, rename, drag-and-drop, delete, sort, grid, OS file drop) and keyboard (Tab, Home, arrows, Right/Left, Shift+Arrow, Space quick look, F2, Delete, Enter) — Chrome 40/40, Firefox 40/40, WebKit 39/39 (its `DragEvent` ignores `dataTransfer`, so the synthetic OS drop is skipped) (`finder-e2e.out`) |
+| Drag-move respects roles | viewer: no draggable rows, no edit actions, Delete does nothing, a forged move is 403 (e2e); `TestFinderMove`, `TestFinderDeleteRename` (scope, cross-tenant 404, cycles 409, all-or-nothing) |
+| 5,000 items scroll smoothly | 5,000-video folder (`finder_seed.sql`): steady scroll p95 16.7 ms (Chrome), 17.1 ms (Firefox), 31 ms (WebKit, software rendering); loading all 25 pages while scrolling max frame 67 / 67 / 113 ms; select all 5,000 in 0.35 s |
+| Role, CSRF and cross-tenant tests extended | `TestRoleMatrix` and `TestIDORCrossTenant` with the new routes, `TestCSRFOnEveryStateChangingRoute` (walks every POST route), `TestFinderList`, `TestUploadAdopt` |
+| Screenshots desktop/mobile, light/dark | `docs/admin-screenshots/v2/phase16/` (Finder and upload widget, three browsers); `v2/e2e/` retaken |
+| ADR | `docs/adr/0016-upload-manager-and-finder.md` |
+
+Also: `make test` (Postgres) and `make lint` pass. Not verified: real Safari on macOS/iOS
+(Playwright WebKit on Linux only) and a production-size network.

@@ -1,0 +1,45 @@
+== chrome
+# ok   [chrome] 5 boosted pages + back/back/forward without a reload [('/admin/videos', '29% · Yuklash · media-service admin'), ('/admin/', "29% · Umumiy ko'rinish · media-service admin"), ('/admin/account', '29% · Hisob · media-service admin'), ('/admin/upload', '53% · Yuklash · media-service admin'), ('/admin/videos', '53% · Videolar · media-service admin'), 'https://localhost:9444/admin/account']
+# ok   [chrome] title shows progress 53% · Yuklash · media-service admin
+# ok   [chrome] uploads moved while navigating ({'done': 16, 'total': 21, 'skipped': 6, 'failed': 0, 'waiting': 0, 'active': 3, 'halted': False}, {'done': 20, 'total': 21, 'skipped': 6, 'failed': 0, 'waiting': 0, 'active': 1, 'halted': False})
+# ok   [chrome] every video uploaded {'done': 21, 'total': 21, 'skipped': 6, 'failed': 0, 'waiting': 0, 'active': 0, 'halted': False}
+# ok   [chrome] widget hides after all are done 
+# ok   [chrome] reload: widget offers to resume 11 ta yuklash uzildi — davom ettirish uchun xuddi shu fayllarni tanlang
+# ok   [chrome] reload: interrupted uploads resume from the server offset {'resumed': 1, 'first_offsets': [0, 0, 0, 0, 1310720]}
+# ok   [chrome] reload: everything finished, nothing failed {'done': 42, 'total': 42, 'skipped': 12, 'failed': 0, 'waiting': 0, 'active': 0, 'halted': False}
+# ok   [chrome] reload: no upload restarted from zero {}
+# ok   [chrome] revocation: uploads stop with a clear message Yuklash ruxsati bekor qilindi (tizimdan chiqildi, sessiya tugadi yoki rol o'zgardi). Qayta kiring va xuddi shu fayllarni tanlang — yuklash serverdagi joyidan da
+# ok   [chrome] revocation: queue kept (nothing lost silently) {'done': 51, 'total': 63, 'skipped': 18, 'failed': 0, 'waiting': 0, 'active': 0, 'halted': True}
+# ok   [chrome] revocation: sign-in link shown 
+# ok   [chrome] no console errors []
+# ok   [chrome] no CSP refusals beyond the screenshots' own 0 refusals, 3 screenshots
+== firefox
+# ok   [firefox] 5 boosted pages + back/back/forward without a reload [('/admin/videos', '29% · Yuklash · media-service admin'), ('/admin/', "29% · Umumiy ko'rinish · media-service admin"), ('/admin/account', '29% · Hisob · media-service admin'), ('/admin/upload', '53% · Yuklash · media-service admin'), ('/admin/videos', '53% · Videolar · media-service admin'), 'https://localhost:9444/admin/account']
+# ok   [firefox] title shows progress 53% · Yuklash · media-service admin
+# ok   [firefox] uploads moved while navigating ({'done': 14, 'total': 21, 'skipped': 6, 'failed': 0, 'waiting': 0, 'active': 3, 'halted': False}, {'done': 20, 'total': 21, 'skipped': 6, 'failed': 0, 'waiting': 0, 'active': 1, 'halted': False})
+# ok   [firefox] every video uploaded {'done': 21, 'total': 21, 'skipped': 6, 'failed': 0, 'waiting': 0, 'active': 0, 'halted': False}
+# ok   [firefox] widget hides after all are done 
+# ok   [firefox] reload: widget offers to resume 1 ta yuklash uzildi — davom ettirish uchun xuddi shu fayllarni tanlang
+# ok   [firefox] reload: interrupted uploads resume from the server offset {'resumed': 1, 'first_offsets': [6568957]}
+# ok   [firefox] reload: everything finished, nothing failed {'done': 42, 'total': 42, 'skipped': 12, 'failed': 0, 'waiting': 0, 'active': 0, 'halted': False}
+# ok   [firefox] reload: no upload restarted from zero {}
+# ok   [firefox] revocation: uploads stop with a clear message Yuklash ruxsati bekor qilindi (tizimdan chiqildi, sessiya tugadi yoki rol o'zgardi). Qayta kiring va xuddi shu fayllarni tanlang — yuklash serverdagi joyidan da
+# ok   [firefox] revocation: queue kept (nothing lost silently) {'done': 57, 'total': 63, 'skipped': 18, 'failed': 0, 'waiting': 0, 'active': 0, 'halted': True}
+# ok   [firefox] revocation: sign-in link shown 
+# ok   [firefox] no console errors []
+# ok   [firefox] no CSP refusals beyond the screenshots' own 0 refusals, 3 screenshots
+== webkit
+# ok   [webkit] 5 boosted pages + back/back/forward without a reload [('/admin/videos', '29% · Videolar · media-service admin'), ('/admin/', "29% · Umumiy ko'rinish · media-service admin"), ('/admin/account', '29% · Hisob · media-service admin'), ('/admin/upload', '29% · Yuklash · media-service admin'), ('/admin/videos', '53% · Videolar · media-service admin'), 'https://localhost:9444/admin/account']
+# ok   [webkit] title shows progress 53% · Yuklash · media-service admin
+# ok   [webkit] uploads moved while navigating ({'done': 0, 'total': 21, 'skipped': 6, 'failed': 0, 'waiting': 0, 'active': 0, 'halted': False}, {'done': 20, 'total': 21, 'skipped': 6, 'failed': 0, 'waiting': 0, 'active': 1, 'halted': False})
+# ok   [webkit] every video uploaded {'done': 21, 'total': 21, 'skipped': 6, 'failed': 0, 'waiting': 0, 'active': 0, 'halted': False}
+# ok   [webkit] widget hides after all are done 
+# ok   [webkit] reload: widget offers to resume 1 ta yuklash uzildi — davom ettirish uchun xuddi shu fayllarni tanlang
+# ok   [webkit] reload: interrupted uploads resume from the server offset {'resumed': 1, 'first_offsets': [319488]}
+# ok   [webkit] reload: everything finished, nothing failed {'done': 42, 'total': 42, 'skipped': 12, 'failed': 0, 'waiting': 0, 'active': 0, 'halted': False}
+# ok   [webkit] reload: no upload restarted from zero {}
+# ok   [webkit] revocation: uploads stop with a clear message Yuklash ruxsati bekor qilindi (tizimdan chiqildi, sessiya tugadi yoki rol o'zgardi). Qayta kiring va xuddi shu fayllarni tanlang — yuklash serverdagi joyidan da
+# ok   [webkit] revocation: queue kept (nothing lost silently) {'done': 58, 'total': 63, 'skipped': 18, 'failed': 0, 'waiting': 0, 'active': 0, 'halted': True}
+# ok   [webkit] revocation: sign-in link shown 
+# ok   [webkit] no console errors []
+# ok   [webkit] no CSP refusals beyond the screenshots' own 3 refusals, 3 screenshots
