@@ -6,6 +6,7 @@
 #   e2e/run_admin_stack.sh e2e/upload_manager_e2e.py            # chrome firefox webkit
 #   BROWSERS=chrome MBPS=40 e2e/run_admin_stack.sh e2e/finder_e2e.py
 #   SEED_SQL=e2e/finder_seed.sql e2e/run_admin_stack.sh e2e/finder_e2e.py
+#   SEED_SQL=e2e/v3_preview_seed.sql SEED_CMD="python3 e2e/preview_media.py" e2e/run_admin_stack.sh e2e/v3_preview_shots.py
 #   HOLD=1 e2e/run_admin_stack.sh                                # just run the stack (Ctrl-C ends)
 #
 # Seeds per browser b: tenant "E2E-<b>" with tenant_admin admin-<b>@example.com, tenant_editor
@@ -63,6 +64,8 @@ for b in $BROWSERS; do
   # optional per-tenant data (e.g. e2e/finder_seed.sql: 5,000 videos), psql variable tn = tenant name
   [[ -n "${SEED_SQL:-}" ]] && psql_ -v tn="E2E-$b" <"$SEED_SQL" >/dev/null
 done
+# optional host command after seeding (e.g. e2e/preview_media.py: posters and HLS for the seed)
+if [[ -n "${SEED_CMD:-}" ]]; then PG_CONTAINER=$PG bash -c "$SEED_CMD"; fi
 
 "$WORK/bin/api" >"$WORK/api.log" 2>&1 &
 API_PID=$!
