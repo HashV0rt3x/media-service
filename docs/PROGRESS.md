@@ -5,7 +5,8 @@
 
 ## Status
 
-- **Current phase:** none in progress. Phase 18 (HLS link hardening) done 2026-12-12, Phase 17
+- **Current phase:** 19 (admin UI in the "Oqim" design), in progress on `feat/oqim-admin-ui`
+  (plan approved 2026-12-13). Phase 18 (HLS link hardening) done 2026-12-12, Phase 17
   done 2026-12-12 (seek-bar frames moved to a future phase), Phase 16 done 2026-12-12, Phase 15
   done 2026-12-02. Phases 16–18 reach `main` together through PR #3 (2026-12-13).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
@@ -35,6 +36,7 @@
 | 16 | Persistent upload manager + Finder-style browser | done |
 | 17 | Multiple views + visual refresh | done (2026-12-12; seek-bar frames moved to a future phase) |
 | 18 | HLS link hardening (origin lock, short-lived links) | done (2026-12-12) |
+| 19 | Admin UI in the "Oqim" design | in progress (plan approved 2026-12-13) |
 
 ## Environment (Phase 0)
 
@@ -1961,3 +1963,59 @@ Owner items:
 3. **The TLS proxy / tunnel in front of nginx** must pass `Sec-Fetch-Site` and `Sec-Fetch-Dest`:
    after the deploy (lock still off) the `hls_json` lines of browser requests show non-empty
    `fetch_site` and `fetch_dest`.
+
+## Phase 19 — Admin UI in the "Oqim" design (branch `feat/oqim-admin-ui`)
+
+Plan approved 2026-12-13, including its decisions:
+- no top bar on desktop: language and theme move to Account (the language links stay on the
+  signed-out pages);
+- logout at the bottom of the sidebar;
+- the dark theme is derived from the light tokens (there is no mockup for it);
+- no blur on the upload widget or the context menus;
+- status chips without counts;
+- the wordmark in lowercase, by CSS;
+- the login footer line "Maʼlumotlar Oʻzbekistonda saqlanadi" is dropped (it depends on the
+  deployment);
+- the old sidebar cookie `admin_sb` is still read for one release.
+
+Owner changes to the plan (2026-12-13):
+1. Fonts: U+02BB (ʻ, in oʻ/gʻ) and U+02BC (ʼ) must be in the Inter and Space Grotesk subsets; a
+   test renders "Oʻzbekiston, gʻalaba" without a fallback font.
+2. The TOTP issuer does not follow `BRAND_NAME` (the name is not trademark-checked yet):
+   `TOTP_ISSUER`, default `media-service` (the current issuer).
+3. Logo responses, above all SVG: `Content-Security-Policy: default-src 'none'; style-src
+   'unsafe-inline'; sandbox` and `nosniff`, so an SVG opened directly cannot run script on the
+   admin origin; tested.
+4. The new JS silently ignores a 400 for `sidebar_collapsed` (after a rollback, the previous
+   server rejects the unknown key); tested.
+
+The mockups need the design canvas runtime (`support.js`), which is not available, so they are
+compared against their HTML source; the owner compares `docs/admin-screenshots/v4/` with the
+canvas. If `design/oqim/png/` appears later, it is used.
+
+### Plan
+One commit each: the mockups (`design/oqim/`); this entry; fonts; brand config, logo and TOTP
+issuer; tokens and base components; the shell (sidebar, `ui_prefs.sidebar_collapsed`, drawer, no
+desktop top bar); login, code and invite pages; videos; the video page; upload and the widget;
+users, API keys, webhooks, audit, account, tenants and error pages; the overview; e2e, screenshots
+and frame times; ADR 0019 and the evidence. No migration and no required env change.
+
+### Not built: in the mockups, not in the backend
+In ROADMAP (19-bosqich, "Keyinga qoldirilgan ishlar"). Showing what an existing query already
+returns is in scope; anything that needs new SQL, a new parameter, a new endpoint or new data is
+on this list. Priority set by the owner:
+1. The failure reason on cards and rows (it is on the video page and the overview).
+2. The transcode percentage, on the videos and in the overview queue.
+3. The audit tenant filter and column (the SQL takes `tenant_id`; the handler does not pass it).
+4. Invite e-mails ("Needs Jaloliddin" #14).
+
+Then, unordered: the sidebar disk card; on the overview, the 14-day views chart, 30-day watch
+hours, average start time, "+N this week", webhook deliveries in the activity feed and the upload
+percentage in the queue; per-folder status counts and the total folder size; the video
+"Statistika" tab and the subtitle source encoding label; tenant admins editing their allowed
+domains; for webhooks, the 24-hour success rate, response time, the video title in deliveries and
+Kinescope-format endpoints with Basic auth; audit free-text search and CSV export; editing your own
+name, one-step 2FA device replacement and a sessions list with browser/OS names.
+
+### Done when
+As in ROADMAP (19-bosqich). The evidence is added when the phase is done.

@@ -347,6 +347,49 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
 
 ---
 
+## 19-bosqich. Admin panel "Oqim" dizaynida
+
+**Maqsad:** butun admin panel yangi "Oqim" dizayniga o'tadi, mavjud xatti-harakat va testlar o'zgarmaydi. Manba — `design/oqim/*.dc.html` maketlari: ular Go shablonlari + htmx'da qayta yoziladi, maket HTML'i to'g'ridan-to'g'ri ko'chirilmaydi. Reja egasi tomonidan 2026-12-13 da tasdiqlangan.
+
+**Vazifalar:**
+- Maketlar `design/oqim/` da ma'lumot sifatida saqlanadi (birinchi commit). Ular dizayn kanvasining runtime'isiz (`support.js`) brauzerda ochilmaydi, shuning uchun HTML manbasi bilan solishtiriladi; `docs/admin-screenshots/v4/` dagi skrinshotlarni egasi kanvas bilan o'zi solishtiradi. `design/oqim/png/` keyinroq paydo bo'lsa, undan foydalaniladi.
+- Brend config'dan, nom bir joyda o'zgaradi:
+  - `BRAND_NAME` (standart "Oqim"), ixtiyoriy `BRAND_LOGO_FILE` / `BRAND_ICON_FILE` (SVG, PNG yoki WebP, 256 KB gacha): sahifa sarlavhalari, sidebar, kirish sahifasi, favicon; so'z belgisi CSS bilan kichik harflarda;
+  - logo javoblari (ayniqsa SVG) `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` va `nosniff` bilan beriladi — to'g'ridan-to'g'ri ochilgan SVG admin origin'ida skript ishga tushira olmaydi (test bilan);
+  - TOTP issuer brendga ergashmaydi (nom hali savdo belgisi sifatida tekshirilmagan): alohida `TOTP_ISSUER`, standart — hozirgi qiymat (`media-service`).
+- Shriftlar o'zimizda: Inter 400/500/600 va Space Grotesk 600, woff2, OFL litsenziyalari bilan, sha256 tekshiradigan vendor skripti orqali; tashqi shrift yoki CDN yo'q. O'zbek lotin yozuvidagi U+02BB (ʻ, oʻ/gʻ da) va U+02BC (ʼ) ikkala shrift subset'ida bo'ladi; "Oʻzbekiston, gʻalaba" matni zaxira (fallback) shriftsiz chizilishini test tekshiradi.
+- Umumiy tokenlar (ranglar, radiuslar, soyalar, shrift shkalasi) yorug' mavzu uchun maketlardan olinadi; qorong'i mavzu ulardan chiqariladi. WCAG AA uchun maketdan chetlanishlar (tugma gradienti, forma chegaralari, sidebar foni) ADR'da yoziladi.
+- Qobiq:
+  - sidebar 232/76 px, har bir bandda ikonka, pastda hisob bloki va chiqish tugmasi; holati `ui_prefs` dagi `sidebar_collapsed` da, eski `admin_sb` cookie bir reliz davomida zaxira sifatida o'qiladi;
+  - yangi JS `sidebar_collapsed` uchun kelgan 400 javobini jimgina e'tiborsiz qoldiradi (oldingi relizga qaytarilganda server bu kalitni bilmaydi) — test bilan;
+  - desktopda yuqori panel yo'q: til va mavzu (Tizim / Yorug' / Qorong'i) Hisob sahifasiga ko'chadi, til havolalari kirish sahifalarida ham qoladi; mobilda ixcham panel va mavjud drawer.
+- Kirish — A varianti (`LoginGlass.dc.html`): to'q fon, markazda shisha kartochka (blur faqat shu yerda, `@supports` ichida; qo'llab-quvvatlanmasa oddiy to'q fon), qadam ko'rsatkichi, 2FA kodi uchun 6 ta katakcha. Haqiqiy maydon bitta `<input>` bo'lib qoladi: nusxa joylashtirish, avtoto'ldirish, ekran o'quvchilar va JS'siz holat ishlaydi. `Login.dc.html` va `LoginShowcase.dc.html` kirmaydi; "Maʼlumotlar Oʻzbekistonda saqlanadi" qatori ko'rsatilmaydi.
+- Sahifalar umumiy komponentlar bilan: Umumiy ko'rinish, Videolar (to'rttala ko'rinish, holat chiplari sonsiz), Video sahifasi (Umumiy · Til va subtitrlar · Embed tablari), Yuklash va yuklash vidjeti, Foydalanuvchilar, API kalitlar, Webhook'lar, Audit, Hisob, Tenantlar, xato sahifalari.
+- Unumdorlik (ADR 0017): scroll qilinadigan yuzalarda (ro'yxatlar, panjaralar, sidebar, sahifa sarlavhasi va asboblar paneli) hamda yuklash vidjeti va kontekst menyularda `backdrop-filter` yo'q; shisha ko'rinish yarim shaffof oddiy fon bilan beriladi; blur faqat kirish kartochkasi va modal oynalarda, oddiy fon zaxirasi bilan. Sidebar kengligi animatsiya qilinmaydi. Firefox va WebKit kadr vaqtlari 17-bosqichdagidek o'lchanadi va hisobotda beriladi.
+- Qat'iy CSP o'zgarmaydi: inline style va script yo'q (har bir sahifa uchun test), tashqi so'rovlar yo'q (e2e). `prefers-reduced-motion`, ko'rinadigan klaviatura fokusi, WCAG AA kontrast.
+- Saqlanadi: rollar, 2FA, takliflar, yuklash menejeri (`hx-preserve`), Finder / Panjara / Galereya / Ustunlar, zichlik, 1–4 tugmalari, hover kadrlar, `ui_prefs`. Migratsiya yo'q.
+- Embed pleyer ko'rinishi bu bosqichga kirmaydi (barcha tenantlar uchun ommaviy embed).
+
+**Keyinga qoldirilgan ishlar (maketlarda bor, backend'da yo'q; bu bosqichda qilinmaydi).** Ustuvorlik tartibida (egasi 2026-12-13):
+1. Xato sababi video kartochkalari va qatorlarida (hozir video sahifasi va Umumiy ko'rinishda bor).
+2. Transkodlash foizi ("Ishlanmoqda · 64%") — Videolarda va Umumiy ko'rinishdagi navbatda.
+3. Audit: tenant filtri va ustuni (SQL `tenant_id` ni qabul qiladi, handler uzatmaydi).
+4. Takliflarni e-mail orqali yuborish (PROGRESS, "Needs Jaloliddin" #14: SMTP qarori kerak); hozircha panel taklif havolasini yaratadi.
+
+Qolganlari, tartibsiz:
+- Sidebar: disk hajmi kartochkasi.
+- Umumiy ko'rinish: 14 kunlik ko'rishlar grafigi, 30 kunlik tomosha soatlari, o'rtacha boshlanish vaqti; "+N shu hafta"; faoliyat lentasida webhook yetkazishlari; navbatda yuklash foizi.
+- Videolar: papka bo'yicha holatlar soni, papkaning umumiy hajmi.
+- Video sahifasi: "Statistika" tabi; subtitr manbasining kodlash belgisi ("Windows-1251").
+- API kalitlar: tenant adminlari o'z ruxsat etilgan domenlarini tahrirlashi (hozir faqat platform_admin, Tenant sahifasida).
+- Webhook'lar: 24 soatlik muvaffaqiyat foizi, javob vaqti (millisekundlar saqlanmaydi), yetkazishlarda video nomi (payload'da faqat id), Basic auth bilan Kinescope formatidagi endpointlar.
+- Audit: erkin matnli qidiruv, CSV eksport.
+- Hisob: o'z ismini tahrirlash, 2FA qurilmasini bir qadamda almashtirish (hozir o'chirib, qayta yoqiladi), brauzer va OS nomlari bilan sessiyalar ro'yxati.
+
+**Tayyor mezoni:** barcha sahifalar yangi dizaynda; mavjud xatti-harakat saqlangan va testlari o'tadi (Go va barcha e2e Chrome, Firefox va WebKit'da); inline style/script va tashqi so'rovlar yo'q; brend nomi va logo config'dan, TOTP issuer alohida; logo javoblari qat'iy CSP bilan (test); "Oʻzbekiston, gʻalaba" uchala brauzerda zaxira shriftsiz chiziladi; sidebar 232/76 px, holati `ui_prefs` da, 400 javobi jimgina e'tiborsiz qoldiriladi (test); A variantida blur va oddiy zaxira fon; fokus, reduced-motion va AA tekshiruvlari o'tadi; kadr vaqti chegaralari uchala brauzerda bajarilgan va raqamlar yozilgan; skrinshotlar indeks bilan `docs/admin-screenshots/v4/` da; ADR 0019 yozilgan.
+
+---
+
 ## Kelajakdagi bosqichlar
 
 Hali navbatga qo'yilmagan; boshlashdan oldin raqam beriladi va reja tasdiqlanadi.
