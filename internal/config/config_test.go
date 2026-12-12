@@ -67,6 +67,16 @@ func TestLoad(t *testing.T) {
 			m["WEBHOOK_ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 		}},
 		{name: "bad duration", role: RoleAPI, mutate: func(m map[string]string) { m["PLAYBACK_TOKEN_TTL"] = "soon" }, wantErr: "PLAYBACK_TOKEN_TTL"},
+		{name: "hls link ttl default", role: RoleAPI, check: func(t *testing.T, c *Config) {
+			if c.HLSLinkTTL != 10*time.Minute || c.HLSRefreshRateRPS != 5 || c.HLSRefreshVideoRateBurst != 600 {
+				t.Fatalf("hls link defaults: %v %v %v", c.HLSLinkTTL, c.HLSRefreshRateRPS, c.HLSRefreshVideoRateBurst)
+			}
+		}},
+		{name: "hls link ttl 40s", role: RoleAPI, mutate: func(m map[string]string) { m["HLS_LINK_TTL"] = "40s" }},
+		{name: "hls link ttl too short", role: RoleAPI, mutate: func(m map[string]string) { m["HLS_LINK_TTL"] = "10s" }, wantErr: "HLS_LINK_TTL"},
+		{name: "hls link ttl too long", role: RoleAPI, mutate: func(m map[string]string) { m["HLS_LINK_TTL"] = "2h" }, wantErr: "HLS_LINK_TTL"},
+		{name: "hls refresh limit", role: RoleAPI, mutate: func(m map[string]string) { m["HLS_REFRESH_VIDEO_RATE_LIMIT_RPS"] = "0" },
+			wantErr: "HLS_REFRESH_VIDEO_RATE_LIMIT"},
 		{name: "ttl above max", role: RoleAPI, mutate: func(m map[string]string) { m["PLAYBACK_TOKEN_TTL"] = "48h" }, wantErr: "PLAYBACK_TOKEN_TTL"},
 		{name: "bad base url", role: RoleAPI, mutate: func(m map[string]string) { m["PUBLIC_BASE_URL"] = "ftp://x" }, wantErr: "PUBLIC_BASE_URL"},
 		{name: "rescue not above max timeout", role: RoleWorker, mutate: func(m map[string]string) {

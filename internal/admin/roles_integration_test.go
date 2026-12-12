@@ -166,7 +166,7 @@ var routePerm = map[string]string{
 	"POST /admin/tenants/{id}/logo/clear": "tenants", "GET /admin/tenants/{id}/logo.png": "tenants",
 	"POST /admin/upload/folders": "upload", "POST /admin/upload/cancel": "upload",
 	"POST /admin/upload/token": "upload", "GET /admin/upload/langs": "upload",
-	"GET /admin/videos/rows": "view", "GET /admin/videos/{id}/quicklook": "view",
+	"GET /admin/videos/rows": "view", "GET /admin/videos/{id}/quicklook": "view", "POST /admin/videos/{id}/hls-link": "view",
 	"POST /admin/items/move": "edit", "POST /admin/items/delete": "edit", "POST /admin/videos/{id}/rename": "edit", "POST /admin/session/keepalive": "self", "POST /admin/account/prefs": "self",
 	"POST /admin/folders": "edit", "POST /admin/folders/{id}/rename": "edit", "POST /admin/folders/{id}/move": "edit",
 	"GET /admin/folders/{id}/delete": "edit", "POST /admin/folders/{id}/delete": "edit",
@@ -280,7 +280,7 @@ func TestRoleMatrix(t *testing.T) {
 			}
 		}
 	}
-	if seen < 49 { // every non-public route except logout (49 with test-link and tracks)
+	if seen < 50 { // every non-public route except logout (50 with test-link, tracks and hls-link)
 		t.Fatalf("only %d routes checked", seen)
 	}
 }
@@ -336,6 +336,7 @@ func TestIDORCrossTenant(t *testing.T) {
 		// the Finder: another tenant's folder rows, quick look and rename
 		"GET /admin/videos/rows?folder=" + f.folderB.ID + "&level=2": "view",
 		"GET /admin/videos/" + f.videoB.ID + "/quicklook":            "view",
+		"POST /admin/videos/" + f.videoB.ID + "/hls-link":            "view",
 		"POST /admin/videos/" + f.videoB.ID + "/rename":              "edit",
 		// another tenant's video, and the own video with another tenant's track
 		"POST /admin/videos/" + f.videoB.ID + "/subtitles":                        "edit",

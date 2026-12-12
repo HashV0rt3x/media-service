@@ -45,6 +45,7 @@ type env struct {
 	up     *httptest.Server // uploader host
 	player *httptest.Server // player host
 	signer *auth.Signer
+	deps   kinescopecompat.Deps // of the servers above: start another host with changes
 	spec   *contracttest.Spec
 	sealer *webhook.Sealer
 }
@@ -85,7 +86,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e.srv = httptest.NewServer(kinescopecompat.NewAPI(d))
 	t.Cleanup(e.srv.Close)
-	e.signer = d.Signer
+	e.signer, e.deps = d.Signer, d
 	e.player = httptest.NewServer(kinescopecompat.NewPlayer(d))
 	t.Cleanup(e.player.Close)
 	var err2 error

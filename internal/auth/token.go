@@ -16,6 +16,10 @@ import (
 const (
 	KindUpload = "mut" // resumable upload of one video
 	KindEmbed  = "met" // viewing one video in the embed player (and sending QoE beacons)
+	// KindPage lets a token-less compatibility player page renew its HLS links (Phase 18): bound
+	// to one video, short-lived, renewed with every refresh; IssuedAt (the first page load)
+	// caps the page's total life.
+	KindPage = "mpv"
 )
 
 // ErrInvalidToken covers malformed, tampered, wrong-kind and expired tokens.

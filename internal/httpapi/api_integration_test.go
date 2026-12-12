@@ -37,7 +37,8 @@ type env struct {
 	store *storage.LocalFS
 }
 
-func newEnv(t *testing.T) *env {
+// newEnv starts the API on a fresh test database; opts adjust its Deps before the router is built.
+func newEnv(t *testing.T, opts ...func(*httpapi.Deps)) *env {
 	t.Helper()
 	pool := dbtest.New(t)
 	store, err := storage.NewLocalFS(t.TempDir())
@@ -65,7 +66,7 @@ func newEnv(t *testing.T) *env {
 	}
 	sealer, _ := webhook.NewSealer(bytes.Repeat([]byte{3}, 32))
 	pub := &webhook.Publisher{Queue: jobs, MaxAttempts: 5}
-	h, err = httpapi.NewRouter(httpapi.Deps{
+	deps := httpapi.Deps{
 		Config:   cfg,
 		Log:      log,
 		DB:       pool,
@@ -78,7 +79,11 @@ func newEnv(t *testing.T) *env {
 		Sealer:   sealer,
 		Webhooks: pub,
 		Tracks:   tracks.New(pool, store, pub, jobs),
-	})
+	}
+	for _, o := range opts {
+		o(&deps)
+	}
+	h, err = httpapi.NewRouter(deps)
 	if err != nil {
 		t.Fatal(err)
 	}

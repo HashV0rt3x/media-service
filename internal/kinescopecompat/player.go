@@ -17,6 +17,7 @@ import (
 	"media-service/internal/auth"
 	"media-service/internal/db"
 	"media-service/internal/logx"
+	"media-service/internal/playlink"
 	"media-service/internal/tenant"
 	playerassets "media-service/web/embed"
 )
@@ -37,14 +38,18 @@ import (
 
 type player struct {
 	*api
-	signer *auth.Signer
-	public func(http.Handler) http.Handler
+	signer    *auth.Signer
+	public    func(http.Handler) http.Handler
+	pageLinks *playlink.Minter
 }
 
 // NewPlayer returns the handler for COMPAT_PLAYER_HOST (and COMPAT_PLAYER_SCRIPT_HOST).
 func NewPlayer(d Deps) http.Handler {
 	a := newAPI(d)
-	p := &player{api: a, signer: d.Signer}
+	p := &player{api: a, signer: d.Signer, pageLinks: d.PageLinks}
+	if p.pageLinks == nil {
+		p.pageLinks = playlink.New(playlink.Config{Links: d.Links, Now: d.Now})
+	}
 	limit := d.PublicLimit
 	p.public = func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,6 +75,8 @@ func NewPlayer(d Deps) http.Handler {
 		r.Get("/{video_id}/poster.jpg", p.poster)
 		r.Get("/{video_id}/poster.webp", p.poster)
 		r.Get("/{video_id}/poster/{size_file}", p.poster)
+		r.Post("/embed/{video_id}/refresh", p.refresh)
+		r.Post("/embed/{video_id}/event", p.event)
 	})
 	return r
 }

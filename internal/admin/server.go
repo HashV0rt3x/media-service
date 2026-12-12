@@ -22,6 +22,7 @@ import (
 	"media-service/internal/db"
 	"media-service/internal/folder"
 	"media-service/internal/logx"
+	"media-service/internal/playlink"
 	"media-service/internal/queue"
 	"media-service/internal/ratelimit"
 	"media-service/internal/storage"
@@ -64,6 +65,9 @@ type Deps struct {
 	// Uploads tracks in-flight upload bodies of admin-issued upload tokens (shared with the
 	// tus handler): progress feeds the session keepalive, Revoke stops them. May be nil.
 	Uploads *uploadactivity.Registry
+	// PageLinks mints the previews' short-lived HLS links and limits their refresh (Phase 18),
+	// shared with the other hosts; nil: one with the defaults.
+	PageLinks *playlink.Minter
 }
 
 // Server serves /admin.
@@ -107,6 +111,9 @@ func New(d Deps) (*Server, error) {
 	}
 	if d.Now == nil {
 		d.Now = time.Now
+	}
+	if d.PageLinks == nil {
+		d.PageLinks = playlink.New(playlink.Config{Links: d.Links, Now: d.Now})
 	}
 	m := hmac.New(sha256.New, []byte(c.TokenSecret))
 	m.Write([]byte("admin-login-csrf"))
@@ -169,6 +176,7 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/videos/rows", s.finderRows)
 				r.Get("/videos/{id}", s.videoPage)
 				r.Get("/videos/{id}/quicklook", s.quickLook)
+				r.Post("/videos/{id}/hls-link", s.previewLink)
 			})
 			r.With(s.require(permUpload)).Group(func(r chi.Router) {
 				r.Get("/upload", s.uploadPage)
