@@ -134,6 +134,47 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
     specs and are shown in English in both languages (translating them needs Uzbek fields in
     the specs — say if you want that). The docs-e2e CI job has never run on GitHub (item 2).
 
+## Follow-ups (not part of a phase)
+
+Found during the Phase 16–18 production release (2026-12-13, images `sha-108522f`). Each is a
+small separate change and not part of Phase 19; its plan is approved first, as for a phase. The
+ROADMAP lists them under "Qo'shimcha ishlar".
+
+1. **Watchtower + migrations** — open. Watchtower recreates containers through the Docker API: it
+   ignores `depends_on`, never runs the one-shot `migrate`, and the api `post-update` hook
+   (`mediactl migrate up`) runs only after the new API has started, so new code briefly runs on
+   the old schema (the release therefore used `docker compose up` with watchtower stopped).
+   - API and worker refuse to start when the database schema is older than the newest migration
+     they embed (clear log line, non-zero exit).
+   - Compose keeps `migrate` as a one-shot that api and worker wait for with
+     `depends_on: {condition: service_completed_successfully}`; the repo's `docker-compose.yml`
+     and the production compose already do this. Check `deploy/stack.yml` too: Swarm ignores
+     `depends_on`, so the schema check is the guard there.
+   - To decide in the plan: where migrations run on an auto-deploy. With the schema check, a
+     watchtower update that carries a migration leaves the new API refusing to start, and the
+     `post-update` hook cannot exec into a container that is not running. Options: the api image
+     runs `mediactl migrate up` under a Postgres advisory lock before serving, or api/worker
+     leave watchtower and are released only with `docker compose up -d`.
+   - Deploy runbook (`docs/deploy.md`): release order (migrate, then api/worker, then nginx), the
+     watchtower setup (it exists only in the server's compose file, not in the repo) and the
+     steps for a release with migrations.
+   - Done when: API and worker started against an older schema exit with the message (test); an
+     auto-deploy that carries a new migration, tried on a local stack, never serves the new API
+     before the migration has run; the runbook is updated.
+2. **INFRA_TAG maintenance** — open. Production runs `INFRA_TAG=sha-2485204` (Postgres 18.7,
+   Loki 3.6.23). Images from `main` carry Loki 3.7.11 (fixes CVE-2026-85280, found by the Trivy
+   gate) and refreshed Alpine packages; the Postgres image is built from `postgres:18-alpine`,
+   so it may also bring a newer 18.x minor (no `pg_upgrade`, only a restart). Postgres restarts,
+   so: a night window (playback traffic is daytime only), `pg_dump -Fc` (size > 0) and a copy of
+   `.env` first, then set `INFRA_TAG` and recreate `postgres`, `pg-backup` and `loki`; rollback
+   is the old tag.
+   - Done when: production runs the new `INFRA_TAG`; Postgres is healthy (version noted here),
+     Loki is ready and receives logs, and api/worker log no errors after the restart.
+3. **Release test video** — open. Demo tenant, "release-check 1080p (Phase 16-18)"
+   (`ff408229-0567-4309-acb5-a4cbff67d495`, 101.6 MB source), uploaded on 2026-12-13 by the
+   release check. Delete it when no longer needed: in the admin panel, or with
+   `DELETE /v1/videos/ff408229-0567-4309-acb5-a4cbff67d495` and the Demo key.
+
 ## Decisions log
 
 - Work happens on branch `feat/roadmap`; `main` only has the initial docs commit. Phase 10

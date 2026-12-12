@@ -366,6 +366,36 @@ Hali navbatga qo'yilmagan; boshlashdan oldin raqam beriladi va reja tasdiqlanadi
 
 ---
 
+## Qo'shimcha ishlar (follow-up, bosqichlarga kirmaydi)
+
+16–18-bosqichlarni production'ga chiqarishda topildi (2026-12-13, image'lar `sha-108522f`). Har biri alohida kichik o'zgarish va 19-bosqichga kirmaydi; boshlashdan oldin reja tasdiqlanadi.
+
+### 1. Watchtower va migratsiyalar
+
+**Muammo:** watchtower konteynerlarni Docker API orqali qayta yaratadi: `depends_on` ga amal qilmaydi va bir martalik `migrate` ni ishga tushirmaydi. api'dagi `post-update` hook (`mediactl migrate up`) yangi API ishga tushgandan **keyin** ishlaydi, shu oraliqda yangi kod eski sxema bilan ishlaydi (shuning uchun reliz watchtower to'xtatilib, `docker compose up` bilan qilindi).
+
+**Vazifalar:**
+- API va worker bazadagi sxema o'zlari kutganidan (ichiga joylangan eng yangi migratsiyadan) eski bo'lsa ishga tushmaydi: aniq log yozib, nol bo'lmagan kod bilan chiqadi.
+- Compose'da `migrate` bir martalik service bo'lib qoladi, api va worker unga `depends_on: {condition: service_completed_successfully}` bilan bog'lanadi. Repodagi `docker-compose.yml` va serverdagi compose faylida bu allaqachon bor; `deploy/stack.yml` ham tekshiriladi (Swarm `depends_on` ni bilmaydi, u yerda himoya — sxema tekshiruvi).
+- Rejada hal qilinadi: avtomatik deploy'da migratsiya qayerda ishlaydi. Sxema tekshiruvi bilan migratsiyali watchtower yangilanishida yangi API ishga tushmaydi, `post-update` hook esa ishlamayotgan konteynerda bajarilmaydi. Variantlar: API image'i so'rovlarga javob berishdan oldin `mediactl migrate up` ni Postgres advisory lock bilan bajaradi yoki api/worker watchtower'dan chiqariladi va faqat `docker compose up -d` bilan chiqariladi.
+- Deploy runbook (`docs/deploy.md`): reliz tartibi (migratsiya, keyin api/worker, keyin nginx), watchtower qanday sozlangani (u faqat serverdagi compose faylida, repoda yo'q) va migratsiyali reliz qadamlari.
+
+**Tayyor mezoni:** eski sxemaga qarshi ishga tushirilgan API va worker testda aniq xabar bilan chiqadi; yangi migratsiyali avtomatik deploy lokal stack'da sinalgan va yangi API migratsiyadan oldin hech qachon so'rovlarga javob bermaydi; runbook yangilangan.
+
+### 2. INFRA_TAG uchun alohida texnik xizmat
+
+**Holat:** production'da `INFRA_TAG=sha-2485204` (Postgres 18.7, Loki 3.6.23). `main` dan qurilgan image'larda Loki 3.7.11 (Trivy topgan CVE-2026-85280 tuzatilgan) va yangilangan Alpine paketlari bor. Postgres image'i `postgres:18-alpine` dan quriladi, shuning uchun yangi 18.x minor versiyasi ham kelishi mumkin (`pg_upgrade` kerak emas, faqat qayta ishga tushirish).
+
+**Vazifalar:** Postgres qayta ishga tushadi, shuning uchun ish tungi oynada qilinadi (ijro trafigi faqat kunduzi): avval `pg_dump -Fc` backup (hajmi > 0) va `.env` nusxasi, keyin `INFRA_TAG` yangilanib `postgres`, `pg-backup` va `loki` qayta yaratiladi. Orqaga qaytarish — eski teg.
+
+**Tayyor mezoni:** production yangi `INFRA_TAG` da; Postgres healthy (versiyasi PROGRESS'ga yozilgan), Loki tayyor va loglarni qabul qilyapti; qayta ishga tushirishdan keyin api/worker loglarida xato yo'q.
+
+### 3. Reliz test videosini o'chirish
+
+Demo tenant'dagi "release-check 1080p (Phase 16-18)" (`ff408229-0567-4309-acb5-a4cbff67d495`, manbasi 101,6 MB) 2026-12-13 dagi reliz tekshiruvida yuklangan. Kerak bo'lmay qolganda o'chiriladi: admin panelda yoki Demo kaliti bilan `DELETE /v1/videos/ff408229-0567-4309-acb5-a4cbff67d495`.
+
+---
+
 ## Ishlash bo'yicha maslahatlar
 
 1. Ishni boshlashdan oldin `docs/ARCHITECTURE.md` ni o'qing.
