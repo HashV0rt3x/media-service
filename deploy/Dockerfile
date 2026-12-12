@@ -18,7 +18,10 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 
 # ---------------------------------------------------------------------------
 FROM alpine:3.24 AS api
-# apk upgrade: security fixes released after the base image was built (Trivy gate in CI)
+# apk upgrade: security fixes released after the base image was built (Trivy gate in CI).
+# CI passes the date as APK_REFRESH: a new value makes the build cache miss here, so the
+# packages are fetched again at least once a day instead of coming from an old cached layer.
+ARG APK_REFRESH
 RUN apk upgrade --no-cache \
  && apk add --no-cache ca-certificates tzdata \
  && addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app \
@@ -31,7 +34,8 @@ ENTRYPOINT ["/usr/local/bin/api"]
 # ---------------------------------------------------------------------------
 FROM alpine:3.24 AS worker
 # ffmpeg runs as the unprivileged "app" user; CPU/memory limits come from the
-# orchestrator (compose / Swarm deploy.resources).
+# orchestrator (compose / Swarm deploy.resources). APK_REFRESH: see the api stage.
+ARG APK_REFRESH
 RUN apk upgrade --no-cache \
  && apk add --no-cache ca-certificates tzdata ffmpeg \
  && addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app \
