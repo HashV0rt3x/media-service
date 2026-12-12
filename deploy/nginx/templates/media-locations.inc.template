@@ -10,22 +10,25 @@ location = /nginx-healthz { access_log off; allow 127.0.0.1; allow ::1; deny all
 location = /metrics { return 404; }
 
 # ---- HLS delivery: files straight from disk, signature checked by secure_link ----------
-# /hls/<token>/<expires>/<videoID>/<file>
-# token = base64url(md5("<expires>:<videoID>:<secret>")) — see internal/auth/securelink.go.
+# /hls/<token>/<expires>/<videoID>/<file>         open link
+# /hls/<token>/<expires>/<mode>/<videoID>/<file>  locked ("l") or app ("a") link, Phase 18
+# token = base64url(md5("<expires>:<videoID>[:<mode>]:<secret>")) — see internal/auth/securelink.go.
 # The token is in the PATH, so relative URIs inside playlists inherit it.
 # Only known file names are accepted (no traversal, no access to uploads/): renditions,
 # alternate audio (audio/a<12>/), segmented WebVTT subtitles (subs/s<12>/, plus all.vtt: the whole
 # track, linked by the compatibility API), extra posters (posters/<uuid>.jpg) and renditions of a
 # replaced file (v<N>/360p/…) — Phase 14; hover-preview frames of a version (sprites/<N>/sprite.jpg
 # and its WebVTT index thumbs.vtt) — Phase 17.
-location ~ "^/hls/(?<hls_token>[A-Za-z0-9_-]{22})/(?<hls_expires>[0-9]{10,12})/(?<hls_video>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/(?<hls_file>master\.m3u8|poster\.jpg|posters/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg|(?:(?:v[0-9]{1,6}/)?(?:360p|720p|1080p)|audio/a[0-9a-z]{12})/(?:index\.m3u8|init\.mp4|seg_[0-9]{5}\.m4s)|subs/s[0-9a-z]{12}/(?:index\.m3u8|seg_[0-9]{5}\.vtt|all\.vtt)|sprites/[0-9]{1,6}/(?:sprite\.jpg|thumbs\.vtt))$" {
+location ~ "^/hls/(?<hls_token>[A-Za-z0-9_-]{22})/(?<hls_expires>[0-9]{10,12})/(?:(?<hls_mode>[la])/)?(?<hls_video>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/(?<hls_file>master\.m3u8|poster\.jpg|posters/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg|(?:(?:v[0-9]{1,6}/)?(?:360p|720p|1080p)|audio/a[0-9a-z]{12})/(?:index\.m3u8|init\.mp4|seg_[0-9]{5}\.m4s)|subs/s[0-9a-z]{12}/(?:index\.m3u8|seg_[0-9]{5}\.vtt|all\.vtt)|sprites/[0-9]{1,6}/(?:sprite\.jpg|thumbs\.vtt))$" {
     access_log /dev/stdout hls_json;
     secure_link $hls_token,$hls_expires;
-    secure_link_md5 "$hls_expires:$hls_video:${SECURE_LINK_SECRET}";
+    secure_link_md5 "$hls_expires:$hls_video$hls_mode_sig:${SECURE_LINK_SECRET}";
 
     # "" = bad/tampered signature, "0" = expired. Both are 403.
     if ($secure_link = "") { return 403; }
     if ($secure_link = "0") { return 403; }
+    # Locked and app links: Fetch Metadata check (default.conf, $hls_fm_refuse).
+    if ($hls_fm_refuse) { return 403; }
 
     alias /data/media/videos/$hls_video/$hls_file;
 
@@ -39,6 +42,7 @@ location ~ "^/hls/(?<hls_token>[A-Za-z0-9_-]{22})/(?<hls_expires>[0-9]{10,12})/(
     default_type application/octet-stream;
 
     add_header Cache-Control $hls_cache_control;  # success only; errors are not cached
+    add_header Vary $hls_vary always;             # locked and app links only (empty: not sent)
     add_header Access-Control-Allow-Origin "*" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "no-referrer" always;

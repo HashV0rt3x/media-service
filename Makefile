@@ -104,6 +104,15 @@ test-integration: .env engine ## Start Postgres and run all tests against it
 	TEST_DATABASE_URL="postgres://media:$${POSTGRES_PASSWORD}@127.0.0.1:$${POSTGRES_PORT:-55432}/media?sslmode=disable" \
 	$(GO) test -race -count=1 -p 1 ./...
 
+# The nginx image (deploy/nginx) against curl: /hls/ signatures, link modes and the Fetch Metadata
+# origin lock for every header combination, the secret check (ADR 0018). Needs docker or podman.
+NGINX_TEST_IMAGE ?= media-service-nginx:test
+
+.PHONY: test-nginx
+test-nginx: engine ## Run the nginx image's /hls/ rules against curl (link modes, origin lock, secret check)
+	$(DOCKER) build -q -t $(NGINX_TEST_IMAGE) deploy/nginx >/dev/null
+	TEST_NGINX_IMAGE=$(NGINX_TEST_IMAGE) TEST_NGINX_ENGINE=$(DOCKER) $(GO) test -count=1 ./deploy/nginx/
+
 .PHONY: docs-html
 docs-html: ## Generate docs-site/integration.html from the API specs, examples and guides
 	$(GO) run ./tools/gendocs

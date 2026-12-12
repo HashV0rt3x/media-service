@@ -1,4 +1,4 @@
-# CI: test → build (every image, both architectures, security gates) → push → summary.
+# CI: test (go, nginx) → build (every image, both architectures, security gates) → push → summary.
 #
 # - The images are discovered from docker-compose.yml (every service with a `build:` section,
 #   de-duplicated by image name), so a new image there is built here without editing this file.
@@ -68,6 +68,19 @@ jobs:
           version: v2.15.0
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  nginx:
+    name: nginx (/hls/ link modes and origin lock, with curl)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build the nginx image and run deploy/nginx/nginx_test.go against it
+        run: make DOCKER=docker test-nginx
 
   workflows:
     name: workflows (pinned actions, actionlint)
@@ -178,7 +191,7 @@ jobs:
 
   build:
     name: build ${{ matrix.name }} (${{ matrix.arch }})
-    needs: [test, workflows, images]
+    needs: [test, nginx, workflows, images]
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -344,7 +357,7 @@ jobs:
 
   summary:
     name: summary
-    needs: [test, workflows, gitleaks, docs-e2e, images, build, push]
+    needs: [test, nginx, workflows, gitleaks, docs-e2e, images, build, push]
     if: always()
     runs-on: ubuntu-24.04
     steps:
