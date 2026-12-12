@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -284,12 +285,19 @@ func limitBody(next http.Handler) http.Handler {
 	})
 }
 
+// staticTypes are the static file types Go's built-in table lacks: without them the type would
+// depend on the host's mime.types or on content sniffing.
+var staticTypes = map[string]string{".woff2": "font/woff2"}
+
 func staticHandler(fsys fs.FS) http.Handler {
 	fsrv := http.FileServerFS(fsys)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/") || strings.Contains(r.URL.Path, "..") {
 			http.NotFound(w, r)
 			return
+		}
+		if ct, ok := staticTypes[path.Ext(r.URL.Path)]; ok {
+			w.Header().Set("Content-Type", ct)
 		}
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		fsrv.ServeHTTP(w, r)
