@@ -6,12 +6,16 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"media-service/internal/auth"
 	"media-service/internal/db"
+	"media-service/internal/playlink"
+	"media-service/internal/playlink/playlinktest"
 	"media-service/internal/video"
 )
 
@@ -37,6 +41,22 @@ func (e *env) readyVideo(t *testing.T, tenantID string) string {
 		}
 	}
 	return v.ID
+}
+
+var (
+	dataSrcRe     = regexp.MustCompile(`data-src="([^"]*)/master\.m3u8"`)
+	dataExpiresRe = regexp.MustCompile(`data-expires-in="(\d+)"`)
+)
+
+// pageLink is the HLS link of a player page: its data-src prefix and data-expires-in.
+func pageLink(t *testing.T, page string) playlink.Link {
+	t.Helper()
+	src, exp := dataSrcRe.FindStringSubmatch(page), dataExpiresRe.FindStringSubmatch(page)
+	if src == nil || exp == nil {
+		t.Fatalf("player page without data-src or data-expires-in")
+	}
+	n, _ := strconv.Atoi(exp[1])
+	return playlink.Link{Prefix: src[1], ExpiresIn: n}
 }
 
 func get(t *testing.T, rawURL string) (*http.Response, string) {
@@ -212,11 +232,14 @@ func TestPlaybackLinkModes(t *testing.T) {
 			if tok.Kind != wantKind || tok.HLSURL != prefix+"/master.m3u8" || tok.PosterURL != prefix+"/poster.jpg" {
 				t.Errorf("lock %v kind %q: kind %q hls %s poster %s, want prefix %s", lock, kind, tok.Kind, tok.HLSURL, tok.PosterURL, prefix)
 			}
-			// The embed page of the same token runs our player: page links, never app links.
+			// The embed page of the same token runs our player: short-lived page links, never app
+			// links, renewed at the refresh endpoint.
 			_, page := get(t, tok.EmbedURL)
-			want := `data-src="` + links.PrefixFor(id, tok.ExpiresAt, auth.PageLinkMode(lock)) + `/master.m3u8"`
-			if !strings.Contains(page, want) || strings.Contains(page, "/a/"+id) {
-				t.Errorf("lock %v kind %q: embed page lacks %s", lock, kind, want)
+			playlinktest.Check(t, links, pageLink(t, page), id, lock, time.Now(), 10*time.Minute)
+			for _, want := range []string{`data-refresh="/embed/` + id + `/refresh"`, `data-event="/embed/` + id + `/event"`} {
+				if !strings.Contains(page, want) {
+					t.Errorf("lock %v kind %q: embed page lacks %s", lock, kind, want)
+				}
 			}
 		}
 	}

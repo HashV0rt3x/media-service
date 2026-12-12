@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/embed/assets/player.css?v={{.AssetVersion}}">
 </head>
 <body{{if .Transparent}} class="transparent"{{end}}>
-<div id="player" data-src="{{.HLSURL}}" data-poster="{{.PosterURL}}" data-viewer="{{.Watermark}}" data-video="{{.VideoID}}" data-token="{{.Token}}" data-qoe="{{.QoEURL}}" data-compat="{{.Compat}}">
+<div id="player" data-src="{{.HLSURL}}" data-poster="{{.PosterURL}}" data-viewer="{{.Watermark}}" data-video="{{.VideoID}}" data-token="{{.Token}}" data-qoe="{{.QoEURL}}" data-refresh="{{.RefreshURL}}" data-event="{{.EventURL}}" data-expires-in="{{.ExpiresIn}}" data-page="{{.Page}}" data-compat="{{.Compat}}">
 <video controls playsinline webkit-playsinline preload="metadata" controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture disableremoteplayback x-webkit-airplay="deny"></video>
 <button id="fs" class="fs-btn" type="button" aria-label="Full screen" aria-pressed="false" hidden>&#x26F6;</button>
 <div id="title" class="title-bar" hidden><strong>{{.Title}}</strong>{{if .Subtitle}} <span>{{.Subtitle}}</span>{{end}}</div>

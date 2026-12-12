@@ -3,12 +3,20 @@ package admin_test
 import (
 	"context"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"media-service/internal/db"
+	"media-service/internal/playlink"
 	"media-service/internal/playlink/playlinktest"
+)
+
+var (
+	previewSrcRe = regexp.MustCompile(`data-src="([^"]*)/master\.m3u8"`)
+	previewExpRe = regexp.MustCompile(`data-expires-in="(\d+)"`)
 )
 
 // TestPreviewLink (Phase 18, ADR 0018): the admin previews renew their HLS link like the embed
@@ -34,6 +42,17 @@ func TestPreviewLink(t *testing.T) {
 	for _, lock := range []bool{false, true} {
 		if _, err := f.e.q.SetTenantHLSOriginLock(ctx, db.SetTenantHLSOriginLockParams{ID: f.tA.ID, HlsOriginLock: lock}); err != nil {
 			t.Fatal(err)
+		}
+		// The previews carry a short-lived link and where to renew it.
+		for _, path := range []string{"/admin/videos/" + f.videoA.ID, "/admin/videos/" + f.videoA.ID + "/quicklook",
+			"/admin/videos/" + f.videoA.ID + "/quicklook?panel=gallery"} {
+			page := mustPage(viewer, path)
+			src, exp := previewSrcRe.FindStringSubmatch(page), previewExpRe.FindStringSubmatch(page)
+			if src == nil || exp == nil || !strings.Contains(page, `data-refresh="/admin/videos/`+f.videoA.ID+`/hls-link"`) {
+				t.Fatalf("lock %v %s: preview without a renewable link", lock, path)
+			}
+			n, _ := strconv.Atoi(exp[1])
+			playlinktest.Check(t, testLinker, playlink.Link{Prefix: src[1], ExpiresIn: n}, f.videoA.ID, lock, f.e.clock.now(), 10*time.Minute)
 		}
 		for name, hdr := range map[string]map[string]string{"browser": {"Sec-Fetch-Site": "same-origin"},
 			"native": {"User-Agent": playlinktest.AppleCoreMedia}} {

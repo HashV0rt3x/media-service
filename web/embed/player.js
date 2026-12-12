@@ -12,20 +12,145 @@
     msg.textContent = text;
     msg.hidden = false;
   }
+  var prefs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""])
+    .map(function (l) { return String(l).toLowerCase().split("-")[0]; });
+  // Messages in the viewer's language (uz, ru, en).
+  var MSG = {
+    uz: { expired: "Video havolasining muddati tugadi. Sahifani yangilang.", refused: "Bu brauzerda videoni ijro etib bo\u02bblmadi. Sahifani yangilang yoki boshqa brauzerda oching.", broken: "Bu videoni ijro etib bo\u02bblmaydi.", unsupported: "Brauzeringiz bu videoni ijro eta olmaydi." },
+    ru: { expired: "\u0421\u0440\u043e\u043a \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044f \u0441\u0441\u044b\u043b\u043a\u0438 \u043d\u0430 \u0432\u0438\u0434\u0435\u043e \u0438\u0441\u0442\u0451\u043a. \u041e\u0431\u043d\u043e\u0432\u0438\u0442\u0435 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0443.", refused: "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0432\u043e\u0441\u043f\u0440\u043e\u0438\u0437\u0432\u0435\u0441\u0442\u0438 \u0432\u0438\u0434\u0435\u043e \u0432 \u044d\u0442\u043e\u043c \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0435. \u041e\u0431\u043d\u043e\u0432\u0438\u0442\u0435 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0443 \u0438\u043b\u0438 \u043e\u0442\u043a\u0440\u043e\u0439\u0442\u0435 \u0435\u0451 \u0432 \u0434\u0440\u0443\u0433\u043e\u043c \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0435.", broken: "\u042d\u0442\u043e \u0432\u0438\u0434\u0435\u043e \u043d\u0435 \u043c\u043e\u0436\u0435\u0442 \u0431\u044b\u0442\u044c \u0432\u043e\u0441\u043f\u0440\u043e\u0438\u0437\u0432\u0435\u0434\u0435\u043d\u043e.", unsupported: "\u0412\u0430\u0448 \u0431\u0440\u0430\u0443\u0437\u0435\u0440 \u043d\u0435 \u043c\u043e\u0436\u0435\u0442 \u0432\u043e\u0441\u043f\u0440\u043e\u0438\u0437\u0432\u0435\u0441\u0442\u0438 \u044d\u0442\u043e \u0432\u0438\u0434\u0435\u043e." },
+    en: { expired: "This playback link has expired. Please reload the page.", refused: "This video could not be played in this browser. Reload the page or open it in another browser.", broken: "This video cannot be played.", unsupported: "Your browser cannot play this video." }
+  };
+  var M = MSG[prefs.filter(function (l) { return MSG[l]; })[0] || "en"];
+
+  // gone: the player was removed from the page (the admin panel swaps it out without a page load)
+  var gone = function () { return !root.isConnected; };
 
   if (cfg.poster) video.poster = cfg.poster;
   video.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+  // ---- link refresh (Phase 18, ADR 0018) ------------------------------------------------
+  // A page that runs this player gets a short-lived HLS link (data-expires-in seconds) and the
+  // endpoint that renews it (data-refresh), authenticated by the page's embed token (data-token),
+  // its page token (data-page, token-less compatibility pages) or the admin session (CSRF meta).
+  // hls.js: every request uses the current link (xhrSetup); a link close to expiry is renewed
+  // first, and one 403 is retried with a fresh link. Native HLS (iOS before 17.1, some in-app
+  // browsers): the source is swapped for a fresh link at the current position before expiry.
+  // A failure that remains is shown and reported once (data-event; no tokens in the report).
+  var HLS_PREFIX = /\/hls\/[A-Za-z0-9_-]+\/\d+(?:\/[la])?\/[0-9a-f-]{36}(?=\/)/;
+  var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
+  var link = {
+    prefix: (String(cfg.src || "").match(HLS_PREFIX) || [""])[0],
+    lifetime: Math.max(0, parseInt(cfg.expiresIn, 10) || 0) * 1000,
+    expiresAt: 0,
+    page: cfg.page || "",
+    stale: false,      // a request was refused: renew before the next one
+    dead: false,       // the page's credential is no longer accepted
+    stopped: false,    // a failure is on screen: no more renewals
+    backoffUntil: 0,
+    notBefore: 0,      // at most one renewal every 5 s
+    refreshes: 0
+  };
+  link.expiresAt = Date.now() + link.lifetime;
+  var canRefresh = !!(cfg.refresh && link.prefix && link.lifetime > 0 && window.fetch && window.Promise);
+  var lead = function () { return Math.min(120000, link.lifetime / 4); };
+  var due = function () {
+    var now = Date.now();
+    return !link.dead && !link.stopped && now >= link.backoffUntil && (link.stale || (now >= link.notBefore && now >= link.expiresAt - lead()));
+  };
+  var rewrite = function (url) { return link.prefix ? String(url).replace(HLS_PREFIX, link.prefix) : url; };
+  var reported = false;
+  function report(event, engine, detail) {
+    if (reported || !cfg.event || !window.fetch) return;
+    reported = true;
+    var body = { event: event, engine: engine, detail: String(detail || "").replace(/[^A-Za-z0-9 _.:\/-]/g, "").slice(0, 64) };
+    if (cfg.token) body.token = cfg.token; else if (link.page) body.page = link.page;
+    try {
+      fetch(cfg.event, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        credentials: "same-origin", keepalive: true }).catch(function () { /* best effort */ });
+    } catch (e) { /* best effort */ }
+  }
+  var pending = null;
+  function refreshLink() {
+    if (pending) return pending;
+    var body = {};
+    if (cfg.token) body.token = cfg.token; else if (link.page) body.page = link.page;
+    var headers = { "Content-Type": "application/json", "Accept": "application/json" };
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+    pending = fetch(cfg.refresh, { method: "POST", headers: headers, body: JSON.stringify(body), credentials: "same-origin", cache: "no-store" })
+      .then(function (r) {
+        if (!r.ok) { var e = new Error("refresh " + r.status); e.status = r.status; throw e; }
+        return r.json();
+      })
+      .then(function (j) {
+        if (!j || typeof j.prefix !== "string" || !HLS_PREFIX.test(j.prefix + "/")) throw new Error("refresh answer");
+        link.prefix = j.prefix;
+        link.lifetime = Math.max(0, j.expires_in | 0) * 1000;
+        link.expiresAt = Date.now() + link.lifetime;
+        link.notBefore = Date.now() + 5000;
+        if (j.page) link.page = j.page;
+        link.stale = false;
+        link.refreshes++;
+        pending = null;
+        return true;
+      }, function (e) {
+        pending = null;
+        var st = e && e.status;
+        if (st >= 400 && st < 500 && st !== 429) { // the credential expired or the video went away
+          link.dead = true;
+          report("refresh_failed", hls ? "hls.js" : "native", "status " + st);
+        } else {
+          link.backoffUntil = Date.now() + 10000;
+        }
+        return false;
+      });
+    return pending;
+  }
+  function ensureFresh() { return canRefresh && due() ? refreshLink() : Promise.resolve(true); }
+  // One retry of a refused request, with a fresh link (hls.js retries no 4xx by itself).
+  function retryRefused(rc, count, isTimeout, response, retry) {
+    if (response && response.code === 403 && !link.dead) {
+      if (count < 1) { link.stale = true; return true; }
+      return false;
+    }
+    return retry;
+  }
+  function withRetry(policy) { // hls.js load policy with retryRefused (copied by hand: it holds Infinity)
+    var d = (policy && policy.default) || {}, copy = {}, er = {}, k;
+    for (k in d) copy[k] = d[k];
+    var src = d.errorRetry || { maxNumRetry: 1, retryDelayMs: 1000, maxRetryDelayMs: 8000 };
+    for (k in src) er[k] = src[k];
+    er.shouldRetry = retryRefused;
+    copy.errorRetry = er;
+    return { "default": copy };
+  }
+  function refused(engine, detail) {
+    link.stopped = true;
+    if (link.dead) { showMessage(M.expired); return; }
+    showMessage(M.refused);
+    report("playback_refused", engine, detail);
+  }
 
   // ---- playback -----------------------------------------------------------------------
   var hls = null;
   function attach() {
     if (window.Hls && window.Hls.isSupported()) {
-      hls = new window.Hls({ capLevelToPlayerSize: true, maxBufferLength: 30, backBufferLength: 60 });
+      var hcfg = { capLevelToPlayerSize: true, maxBufferLength: 30, backBufferLength: 60 };
+      if (canRefresh) {
+        var D = window.Hls.DefaultConfig || {};
+        hcfg.xhrSetup = function (xhr, url) {
+          return ensureFresh().then(function () { xhr.open("GET", rewrite(url), true); });
+        };
+        hcfg.manifestLoadPolicy = withRetry(D.manifestLoadPolicy);
+        hcfg.playlistLoadPolicy = withRetry(D.playlistLoadPolicy);
+        hcfg.fragLoadPolicy = withRetry(D.fragLoadPolicy);
+      }
+      hls = new window.Hls(hcfg);
       hls.on(window.Hls.Events.ERROR, function (_evt, data) {
         if (!data.fatal) return;
         var code = data.response && data.response.code;
         if (code === 403 || code === 410) {
-          showMessage("This playback link has expired. Please reload the page.");
+          if (canRefresh) refused("hls.js", (data.details || "") + " " + code);
+          else showMessage(M.expired);
           hls.destroy();
           return;
         }
@@ -34,7 +159,7 @@
         } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
           hls.recoverMediaError();
         } else {
-          showMessage("This video cannot be played.");
+          showMessage(M.broken);
           hls.destroy();
         }
       });
@@ -44,15 +169,69 @@
     }
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = cfg.src; // Safari / iOS native HLS
-      video.addEventListener("error", function () {
-        showMessage("This video cannot be played (the link may have expired). Please reload the page.");
-      });
+      if (canRefresh) {
+        nativeRefresh();
+        return;
+      }
+      video.addEventListener("error", function () { showMessage(M.expired); });
       return;
     }
-    showMessage("Your browser cannot play this video.");
+    showMessage(M.unsupported);
+  }
+
+  // Native HLS cannot rewrite its requests: before the link expires (while playing; a paused
+  // player renews when it resumes) the source is swapped for a fresh one at the same position.
+  // A media error gets one renewal; a second one is shown and reported.
+  function nativeRefresh() {
+    var retried = false, renewing = null, timer = 0;
+    var swap = function (resume) {
+      var t = video.currentTime, rate = video.playbackRate;
+      video.src = rewrite(cfg.src);
+      var ready = function () {
+        video.removeEventListener("loadedmetadata", ready);
+        if (t > 0) { try { video.currentTime = t; } catch (e) { /* not seekable yet */ } }
+        video.playbackRate = rate;
+        if (resume) { var p = video.play(); if (p && p.catch) p.catch(function () { /* needs a tap */ }); }
+      };
+      video.addEventListener("loadedmetadata", ready);
+    };
+    var renew = function (resume) {
+      if (!renewing) {
+        renewing = refreshLink().then(function (ok) {
+          renewing = null;
+          if (ok && !link.stopped) { swap(resume); schedule(); }
+          return ok;
+        });
+      }
+      return renewing;
+    };
+    var schedule = function () {
+      clearTimeout(timer);
+      if (link.dead || link.stopped || gone()) return;
+      timer = setTimeout(function () {
+        if (!gone() && !video.paused && !link.stopped) renew(true);
+      }, Math.max(5000, link.expiresAt - lead() - Date.now()));
+    };
+    video.addEventListener("play", function () {
+      if (renewing || link.stopped) return;
+      if (due()) renew(true); else schedule();
+    });
+    video.addEventListener("playing", function () { retried = false; });
+    video.addEventListener("error", function () {
+      if (renewing || link.stopped) return; // a fresh source is on its way, or the failure is shown
+      var detail = "media error " + (video.error ? video.error.code : 0);
+      if (!retried && !link.dead) {
+        retried = true;
+        link.stale = true;
+        renew(!video.paused).then(function (ok) { if (!ok) refused("native", detail); });
+        return;
+      }
+      refused("native", detail);
+    });
   }
   attach();
-  window.MSPlayer = { video: video, hls: function () { return hls; } };
+  window.MSPlayer = { video: video, hls: function () { return hls; },
+    link: function () { return { prefix: link.prefix, expiresAt: link.expiresAt, refreshes: link.refreshes, dead: link.dead }; } };
 
   // ---- QoE beacons ----------------------------------------------------------------------
   // Deltas are sent every 30 s and when the page is hidden; the server only adds them up.
@@ -94,8 +273,6 @@
       if (qoe.errors.length < 20) qoe.errors.push({ type: data.type || "otherError", details: data.details || "", fatal: !!data.fatal });
     });
   }
-  // gone: the player was removed from the page (the admin panel swaps it out without a page load)
-  var gone = function () { return !root.isConnected; };
   var tick = setInterval(function () {
     if (gone()) { clearInterval(tick); return; }
     var now = performance.now();
@@ -241,8 +418,6 @@
     ru: { audio: "\u042f\u0437\u044b\u043a \u0430\u0443\u0434\u0438\u043e", subs: "\u0421\u0443\u0431\u0442\u0438\u0442\u0440\u044b", off: "\u0412\u044b\u043a\u043b." },
     en: { audio: "Audio language", subs: "Subtitles", off: "Off" }
   };
-  var prefs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""])
-    .map(function (l) { return String(l).toLowerCase().split("-")[0]; });
   var T = UI[prefs.filter(function (l) { return UI[l]; })[0] || "en"];
   var store = {
     get: function (k) { try { return window.localStorage.getItem("ms-player:" + k); } catch (e) { return null; } },

@@ -146,7 +146,7 @@
 <div class="cols">
   <section class="card">
     {{if .HLSPath}}
-    <div id="player" class="admin-player" data-src="{{.HLSPath}}" data-poster="{{.PosterPath}}" data-viewer="{{.Viewer}}" data-video="{{.Video.ID}}">
+    <div id="player" class="admin-player" data-src="{{.HLSPath}}" data-poster="{{.PosterPath}}" data-viewer="{{.Viewer}}" data-video="{{.Video.ID}}" data-refresh="/admin/videos/{{.Video.ID}}/hls-link" data-expires-in="{{.ExpiresIn}}">
       <video controls playsinline webkit-playsinline preload="metadata" controlslist="nodownload nofullscreen" disablepictureinpicture></video>
       <button id="fs" class="fs-btn" type="button" aria-label="Full screen" hidden>&#x26F6;</button>
       <div id="msg" class="msg" role="alert" hidden></div>

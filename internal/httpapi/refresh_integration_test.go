@@ -158,6 +158,28 @@ func TestEmbedRefresh(t *testing.T) {
 	}
 }
 
+// TestEmbedPageLink: the embed page's link never outlives its token, and the page's refresh
+// round trip works with what the page carries.
+func TestEmbedPageLink(t *testing.T) {
+	e := newEnv(t)
+	tn, _ := e.tenantWithKey(t, 1<<30)
+	id := e.readyVideo(t, tn.ID)
+	short := signEmbed(t, testSigner, id, tn.ID, 2*time.Minute)
+	r, page := get(t, e.srv.URL+"/embed/"+id+"?token="+short)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("embed page: %d", r.StatusCode)
+	}
+	playlinktest.Check(t, testLinks, pageLink(t, page), id, false, time.Now(), 2*time.Minute)
+	if !strings.Contains(page, `data-token="`+short+`"`) || strings.Contains(page, "data-page=") {
+		t.Error("embed page credentials")
+	}
+	r2, b := postJSON(t, e.srv.URL+"/embed/"+id+"/refresh", map[string]string{"token": short}, nil)
+	if r2.StatusCode != http.StatusOK {
+		t.Fatalf("refresh: %d %s", r2.StatusCode, b)
+	}
+	playlinktest.Check(t, testLinks, playlinktest.Decode(t, b), id, false, time.Now(), 2*time.Minute)
+}
+
 // TestRefreshRateLimits: refreshes are limited per client IP and per video.
 func TestRefreshRateLimits(t *testing.T) {
 	for _, c := range []struct {

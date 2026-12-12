@@ -549,6 +549,7 @@ type videoView struct {
 	HLSPath    string
 	PosterPath string
 	Viewer     string
+	ExpiresIn  int // of the preview link: the player renews it at /admin/videos/{id}/hls-link
 	CanRetry   bool
 	SourceOK   bool
 	Playable   bool     // ready and not deleted: preview and test links
@@ -642,11 +643,11 @@ func (s *Server) renderVideo(w http.ResponseWriter, r *http.Request, vid db.Vide
 	st := video.Status(vid.Status)
 	v.CanRetry = vid.DeletedAt == nil && ((st == video.StatusFailed && v.SourceOK) || st == video.StatusUploaded || st == video.StatusProcessing)
 	if st == video.StatusReady && vid.DeletedAt == nil {
-		// Short-lived, same-origin preview link; viewer id = the admin.
-		prefix := s.Links.PrefixFor(id, s.Now().Add(15*time.Minute), s.pageLinkMode(ctx, vid.TenantID))
-		v.HLSPath = prefix + "/master.m3u8"
+		// Short-lived, same-origin preview link, renewed by the player; viewer id = the admin.
+		link := s.previewLinkFor(ctx, id, vid.TenantID)
+		v.HLSPath, v.ExpiresIn = link.Prefix+"/master.m3u8", link.ExpiresIn
 		if vid.HasPoster {
-			v.PosterPath = prefix + "/poster.jpg"
+			v.PosterPath = link.Prefix + "/poster.jpg"
 		}
 		if sess, ok := sessionFrom(ctx); ok {
 			v.Viewer = "admin:" + sess.Admin.Email

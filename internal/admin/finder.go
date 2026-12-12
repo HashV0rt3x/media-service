@@ -691,10 +691,10 @@ func (s *Server) quickLook(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]any{"Video": v}
 	if v.Status == string(video.StatusReady) && v.DeletedAt == nil {
-		prefix := s.Links.PrefixFor(v.ID, s.Now().Add(15*time.Minute), s.pageLinkMode(r.Context(), v.TenantID))
-		data["HLSPath"] = prefix + "/master.m3u8"
+		link := s.previewLinkFor(r.Context(), v.ID, v.TenantID)
+		data["HLSPath"], data["ExpiresIn"] = link.Prefix+"/master.m3u8", link.ExpiresIn
 		if v.HasPoster {
-			data["PosterPath"] = prefix + "/poster.jpg"
+			data["PosterPath"] = link.Prefix + "/poster.jpg"
 		}
 		if sess, ok := sessionFrom(r.Context()); ok {
 			data["Viewer"] = "admin:" + sess.Admin.Email

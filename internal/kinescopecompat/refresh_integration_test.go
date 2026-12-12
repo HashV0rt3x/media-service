@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -182,6 +183,72 @@ func TestCompatRefresh(t *testing.T) {
 		if r := refresh(v.ID, map[string]string{"token": embedTok}, nil); r.Status != want {
 			t.Errorf("%s, embed token: %d %s, want %d", c.name, r.Status, r.Body, want)
 		}
+	}
+}
+
+var (
+	dataSrcRe     = regexp.MustCompile(`data-src="([^"]*)/master\.m3u8"`)
+	dataExpiresRe = regexp.MustCompile(`data-expires-in="(\d+)"`)
+	dataPageRe    = regexp.MustCompile(`data-page="([^"]*)"`)
+)
+
+// pageLink is the HLS link of a player page: its data-src prefix and data-expires-in.
+func pageLink(t *testing.T, page string) playlink.Link {
+	t.Helper()
+	src, exp := dataSrcRe.FindStringSubmatch(page), dataExpiresRe.FindStringSubmatch(page)
+	if src == nil || exp == nil {
+		t.Fatalf("player page without data-src or data-expires-in")
+	}
+	n, _ := strconv.Atoi(exp[1])
+	return playlink.Link{Prefix: src[1], ExpiresIn: n}
+}
+
+// TestCompatPageLinks: the player page carries a short-lived link that follows the origin lock,
+// the refresh endpoints and — token-less only — a page token for this video; the page's refresh
+// round trip works with what the page carries.
+func TestCompatPageLinks(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a := e.tenant("Alpha")
+	v := e.readyVideo(a.ID, "Dars", nil)
+	links := auth.NewSecureLinker(strings.Repeat("s", 32))
+	if _, err := e.q.SetTenantCompat(ctx, db.SetTenantCompatParams{ID: a.ID, CompatTokenlessEmbed: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, lock := range []bool{false, true} {
+		if _, err := e.q.SetTenantHLSOriginLock(ctx, db.SetTenantHLSOriginLockParams{ID: a.ID, HlsOriginLock: lock}); err != nil {
+			t.Fatal(err)
+		}
+		before := time.Now()
+		page := string(e.callURL("GET", e.player.URL+"/embed/"+v.ID, "", nil, nil).Body)
+		playlinktest.Check(t, links, pageLink(t, page), v.ID, lock, time.Now(), 10*time.Minute)
+		for _, want := range []string{`data-refresh="/embed/` + v.ID + `/refresh"`, `data-event="/embed/` + v.ID + `/event"`, `data-token=""`} {
+			if !strings.Contains(page, want) {
+				t.Errorf("lock %v: token-less page lacks %s", lock, want)
+			}
+		}
+		m := dataPageRe.FindStringSubmatch(page)
+		if m == nil {
+			t.Fatalf("lock %v: token-less page without a page token", lock)
+		}
+		c, err := e.signer.Verify(auth.KindPage, m[1])
+		if err != nil || c.VideoID != v.ID || c.TenantID != a.ID || c.IssuedTime().Before(before.Truncate(time.Millisecond)) ||
+			c.IssuedTime().After(time.Now()) || time.Until(c.ExpiresAt()) > 30*time.Minute+time.Second {
+			t.Fatalf("lock %v: page token %+v %v", lock, c, err)
+		}
+		r := e.post(e.player.URL, "/embed/"+v.ID+"/refresh", map[string]string{"page": m[1]}, nativeSafari)
+		if r.Status != http.StatusOK {
+			t.Fatalf("lock %v: refresh with the page's token: %d %s", lock, r.Status, r.Body)
+		}
+		playlinktest.Check(t, links, playlinktest.Decode(t, r.Body), v.ID, lock, time.Now(), 10*time.Minute)
+	}
+
+	// Opened with a token: no page token, and no link past the token.
+	tok := e.sign(auth.KindEmbed, auth.Claims{VideoID: v.ID, TenantID: a.ID, ViewerID: "s1"}, 2*time.Minute)
+	page := string(e.callURL("GET", e.player.URL+"/embed/"+v.ID+"?token="+tok, "", nil, nil).Body)
+	playlinktest.Check(t, links, pageLink(t, page), v.ID, true, time.Now(), 2*time.Minute)
+	if m := dataPageRe.FindStringSubmatch(page); m == nil || m[1] != "" {
+		t.Errorf("token page carries a page token: %v", m)
 	}
 }
 

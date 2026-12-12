@@ -127,6 +127,9 @@ type embedPage struct {
 	VideoID      string
 	Token        string
 	QoEURL       string
+	// Link refresh (Phase 18): the player renews its short-lived link before ExpiresIn seconds.
+	RefreshURL, EventURL string
+	ExpiresIn            int
 }
 
 type errorPage struct {
@@ -186,18 +189,23 @@ func (s *server) embed(w http.ResponseWriter, r *http.Request) {
 		s.embedError(w, r, http.StatusInternalServerError, "Something went wrong.")
 		return
 	}
-	prefix := s.links.PrefixFor(v.ID, claims.ExpiresAt(), auth.PageLinkMode(t.HlsOriginLock))
+	// A short-lived link that follows the tenant's origin lock (ADR 0018); the player renews it
+	// at RefreshURL with its token, never past the token's expiry.
+	link := s.pageLinks.Mint(v.ID, t.HlsOriginLock, claims.ExpiresAt())
 	page := embedPage{
 		Title:        titleOr(v.Title),
 		AssetVersion: playerassets.Version,
-		HLSURL:       prefix + "/master.m3u8", // same origin as the page (nginx serves /hls/)
+		HLSURL:       link.Prefix + "/master.m3u8", // same origin as the page (nginx serves /hls/)
 		ViewerID:     claims.ViewerID,
 		VideoID:      v.ID,
 		Token:        tok,
 		QoEURL:       "/v1/qoe",
+		RefreshURL:   "/embed/" + v.ID + "/refresh",
+		EventURL:     "/embed/" + v.ID + "/event",
+		ExpiresIn:    link.ExpiresIn,
 	}
 	if v.HasPoster {
-		page.PosterURL = prefix + "/poster.jpg"
+		page.PosterURL = link.Prefix + "/poster.jpg"
 	}
 	var buf bytes.Buffer
 	if err := playerassets.Templates.ExecuteTemplate(&buf, "embed.html", page); err != nil {

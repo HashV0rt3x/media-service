@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -38,7 +39,12 @@ func (s *Server) previewLink(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "not ready"})
 		return
 	}
-	locked := s.pageLinkMode(r.Context(), v.TenantID) == auth.LinkLocked
 	playlink.Counted("admin", true)
-	writeJSON(w, http.StatusOK, s.PageLinks.Mint(v.ID, locked, time.Time{}))
+	writeJSON(w, http.StatusOK, s.previewLinkFor(r.Context(), v.ID, v.TenantID))
+}
+
+// previewLinkFor mints the HLS link of an admin preview of videoID (HLS_LINK_TTL, renewed by the
+// player at /admin/videos/{id}/hls-link): same-origin, so the tenant's origin lock decides.
+func (s *Server) previewLinkFor(ctx context.Context, videoID, tenantID string) playlink.Link {
+	return s.PageLinks.Mint(videoID, s.pageLinkMode(ctx, tenantID) == auth.LinkLocked, time.Time{})
 }
