@@ -5,10 +5,10 @@
 
 ## Status
 
-- **Current phase:** 17 — Multiple views + visual refresh (branch `feat/views-refresh`), done
-  2026-12-12; the player's seek-bar frames were moved to a future phase by the owner (see "Phase
-  17" at the end). Phase 16 (upload manager + Finder) done 2026-12-12 on
-  `feat/upload-manager-finder`. Phase 15 done 2026-12-02.
+- **Current phase:** 18 — HLS link hardening (branch `feat/hls-link-hardening`, from
+  `feat/views-refresh`): plan proposed 2026-12-12, waiting for the owner's approval. Phase 17
+  (multiple views + visual refresh) done 2026-12-12; its seek-bar frames moved to a future phase.
+  Phase 16 done 2026-12-12, Phase 15 done 2026-12-02.
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -34,6 +34,7 @@
 | 15 | Customer documentation page | done (2026-12-02) |
 | 16 | Persistent upload manager + Finder-style browser | done |
 | 17 | Multiple views + visual refresh | done (2026-12-12; seek-bar frames moved to a future phase) |
+| 18 | HLS link hardening (origin lock, short-lived links) | plan proposed (2026-12-12), waiting for approval |
 
 ## Environment (Phase 0)
 

@@ -326,6 +326,27 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
 
 ---
 
+## 18-bosqich. HLS havolalarini himoyalash
+
+**Maqsad:** imzolangan HLS havolalari faqat bizning pleyerimiz yuklaganda ishlaydi — havola to'g'ridan-to'g'ri ochilganda yoki boshqa sayt/vosita ishlatganda ishlamaydi. Bu tasodifiy ulashishni to'xtatadi, qat'iy yuklab oluvchilarni emas: ular uchun javob — DRM (egasi talabi 2026-12-12).
+
+**Vazifalar:**
+- nginx'da `/hls/` uchun Fetch Metadata tekshiruvi:
+  - faqat `Sec-Fetch-Site: same-origin` (embed sahifasining o'z origin'i) va `Sec-Fetch-Dest` qiymati `empty`, `video`, `audio` yoki `track` bo'lsa ruxsat;
+  - `Sec-Fetch-Site: none`/`cross-site` va `Sec-Fetch-Dest: document`/`iframe` — 403;
+  - Fetch Metadata headerlari yo'q so'rovlar (Safari < 16.4, iOS'ning native media stack'i, native ilovalar, curl/VLC) faqat API orqali beriladigan alohida "app" turidagi playback token bilan o'tadi, aks holda 403;
+  - butun tekshiruv — tenant sozlamasi `hls_origin_lock`: standart O'CHIQ, faqat platform_admin o'zgartiradi, audit'ga yoziladi. iOS Safari'ning native HLS'i (AVFoundation) bu headerlarni yubormasligi mumkin: haqiqiy iPhone'da tekshirilmaguncha production'da o'chiq turadi (egasi vazifasi);
+  - Kinescope bilan mos doimiy `hls_link` o'zining mavjud tenant sozlamasiga bo'ysunadi va bu tekshiruv bilan qulflanmaydi (compat mijozlari o'z pleyerlaridan foydalanishi mumkin) — hujjatlashtiriladi;
+  - 403 javoblarida ham CORS headerlari qoladi; mavjud token va muddat tekshiruvlari o'zgarmaydi.
+- Qisqa muddatli playback tokenlar va avtomatik yangilash: HLS havolasining standart muddati 10 daqiqa (sozlanadi); embed pleyer muddat tugashidan oldin embed sahifasidan yangi token oladi va ko'rinadigan uzilishsiz ijroni davom ettiradi (hls.js va native Safari yo'llari). Embed token tomoshabinga bog'langanicha qoladi.
+- Testlar: har bir header kombinatsiyasi va sozlamaning ikkala qiymati uchun curl bilan Go/nginx integratsion testlari; Chrome, Firefox va WebKit'da Playwright: ijro kamida 2 ta token yangilanishidan keyin ham davom etadi; master.m3u8 yangi tabda to'g'ridan-to'g'ri ochilsa 403 (sozlama yoqilgan); boshqa origin'dagi hls.js nusxalangan URL bilan 403 oladi (sozlama yoqilgan); sozlama o'chiq bo'lsa hammasi avvalgidek ijro etiladi.
+- Mijozlar hujjati (qaysi mijozlarga "app" token turi kerak) va ADR: kelishuvlar — tasodifiy ulashish to'xtaydi, qat'iy yuklab oluvchilar emas; ular uchun javob — DRM.
+- MyRobo VPS'iga tegilmaydi: nginx o'zgarishlari (17-bosqichdagi sprite fayllari bilan birga) aniq diff, qo'llash va orqaga qaytarish buyruqlari bilan egaga beriladi, egasi `main` ga birlashtirgandan keyin o'zi qo'yadi.
+
+**Tayyor mezoni:** yuqoridagi testlar uchala brauzerda o'tadi; sozlama o'chiq bo'lganda mavjud pleyer va compat testlari o'zgarishsiz o'tadi; mijozlar hujjati va ADR yozilgan; nginx diff va buyruqlar egaga berilgan.
+
+---
+
 ## Kelajakdagi bosqichlar
 
 Hali navbatga qo'yilmagan; boshlashdan oldin raqam beriladi va reja tasdiqlanadi.
