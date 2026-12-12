@@ -5,14 +5,14 @@
 
 ## Status
 
-- **Current phase:** 18 — HLS link hardening (branch `feat/hls-link-hardening`, from
-  `feat/views-refresh`): plan approved 2026-12-12 with the owner's additions; in progress (see
-  "Phase 18" at the end). Phase 17 done 2026-12-12 (seek-bar frames moved to a future phase),
-  Phase 16 done 2026-12-12, Phase 15 done 2026-12-02.
+- **Current phase:** none in progress. Phase 18 (HLS link hardening) done 2026-12-12, Phase 17
+  done 2026-12-12 (seek-bar frames moved to a future phase), Phase 16 done 2026-12-12, Phase 15
+  done 2026-12-02. Phases 16–18 reach `main` together through PR #3 (2026-12-13).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
-- **Branch:** `feat/admin-ui` (from `feat/roadmap`; `main` holds only docs/ARCHITECTURE.md + ROADMAP)
+- **Branch:** `main`. Phases 16–18 were built on stacked branches (`feat/upload-manager-finder` →
+  `feat/views-refresh` → `feat/hls-link-hardening`) and merged with PR #3; the branches are kept.
 
 | Phase | Title | Status |
 |------:|-------|--------|
@@ -34,7 +34,7 @@
 | 15 | Customer documentation page | done (2026-12-02) |
 | 16 | Persistent upload manager + Finder-style browser | done |
 | 17 | Multiple views + visual refresh | done (2026-12-12; seek-bar frames moved to a future phase) |
-| 18 | HLS link hardening (origin lock, short-lived links) | in progress (plan approved 2026-12-12) |
+| 18 | HLS link hardening (origin lock, short-lived links) | done (2026-12-12) |
 
 ## Environment (Phase 0)
 
@@ -1930,6 +1930,11 @@ lock is off by default.
 - Native path: after a failure was on screen, the renewal timer kept renewing the link and swapping
   in a source that would be refused again, every ~8 minutes. A shown failure now stops renewals
   (found while writing the refused-playback e2e, which covers it).
+- The first CI run of PR #3 on GitHub (2026-12-13) failed in govulncheck. Six Go standard-library
+  advisories published after `main`'s last run (GO-2026-7037, -7038, -7039, -7049, -7051, -7052:
+  net/http and its HTTP/2 code, mime/multipart, encoding/json) are all reachable from our code and
+  fixed in Go 1.27.5. `go.mod` and the build image (`deploy/Dockerfile`) moved to Go 1.27.5;
+  govulncheck is clean, and `make test` and `make lint` pass.
 
 ### Phase 18 — Done when (verified 2026-12-12)
 | Criterion | Evidence |
