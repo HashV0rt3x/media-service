@@ -14,6 +14,7 @@
   --text:          light-dark(#0a1628, #f5f8fc);
   --muted:         light-dark(#3f4d63, #c3cddb);
   --primary:       light-dark(#0a64e0, #6aa8ff);
+  --on-primary:    light-dark(#ffffff, #0a1628); /* text on a solid --primary: 5.2:1 light, 7.2:1 dark */
   --btn-solid:     #0a64e0;
   --btn-hover:     #0848b0;
   --btn-bg:        linear-gradient(180deg, #0a64e0, #0848b0);
@@ -111,7 +112,10 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 
 .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
 .topbar { position: sticky; top: 0; z-index: 30; height: var(--topbar-h); display: flex; align-items: center; gap: var(--sp-3);
-  padding: 0 var(--sp-5); background: var(--surface); border-bottom: 1px solid var(--border); }
+  padding: 0 var(--sp-5); background: var(--surface); border-bottom: 1px solid var(--border);
+  /* own compositing layer: WebKit otherwise repaints the sticky bar with the content under it on
+     every scrolled frame (5,000-card grid p95 73 -> 60 ms; ADR 0017). No fixed descendants. */
+  will-change: transform; }
 .topbar-right { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
 .topbar .hamburger { display: none; }
 .brand-top { display: none; color: var(--text); }
@@ -668,8 +672,10 @@ dialog h2 { margin-top: 0; }
 .fgrid[data-size="l"] { --card: 300px; }
 .fgrid[data-size="xl"] { --card: 420px; gap: var(--sp-6) var(--sp-5); }
 .fcard { position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: var(--radius-lg);
-  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--card-shadow); outline: none; cursor: default;
+  background: var(--surface); border: 1px solid var(--border); outline: none; cursor: default;
   transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), border-color var(--dur) var(--ease); }
+/* no resting shadow: the border outlines the card, and Firefox scrolling 5,000 shadowed cards
+   under a resting pointer dropped a frame in twenty (p95 33 -> 17 ms; ADR 0017) */
 .fcard:hover { transform: translateY(-2px); box-shadow: var(--card-shadow-hover); border-color: var(--border-strong); }
 .fcard:focus-visible { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--primary); }
 .fcard[aria-selected="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 7%, var(--surface));
@@ -681,7 +687,7 @@ dialog h2 { margin-top: 0; }
   border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0; background: linear-gradient(135deg, var(--thumb-a), var(--thumb-b)); }
 .fcard-thumb img:not(.i3d) { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .35s var(--ease); }
 .fcard:hover .fcard-thumb img:not(.i3d) { transform: scale(1.04); }
-.fcard-ph .i { width: 32px; height: 32px; opacity: .55; }
+.fcard-ph .i { width: 32px; height: 32px; color: color-mix(in srgb, currentColor 55%, transparent); } /* not opacity: Firefox paints every faded icon as its own group (5,000-card grid p95 33 -> 17 ms) */
 .fcard-dur { position: absolute; right: 8px; bottom: 8px; padding: 1px 6px; border-radius: var(--radius-sm); background: rgba(8, 12, 20, .78);
   color: #fff; font-size: 12px; line-height: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .fcard-body { display: grid; gap: 6px; padding: 10px var(--sp-3) var(--sp-3); min-width: 0; }
@@ -712,7 +718,7 @@ dialog h2 { margin-top: 0; }
 .chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: var(--pill); white-space: nowrap;
   font-size: 11.5px; line-height: 16px; font-weight: 600; color: var(--muted); background: color-mix(in srgb, currentColor 10%, transparent); }
 .chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.chip-ready { color: var(--ok); }
+.chip-ready { color: light-dark(#166534, var(--ok)); } /* --ok on its own 10% tint is 4.4:1 in light */
 .chip-failed { color: var(--danger); }
 .chip-processing, .chip-uploading { color: var(--warn); }
 .chip-uploaded, .chip-created { color: var(--info); }
@@ -769,16 +775,91 @@ dialog h2 { margin-top: 0; }
 .gal-strip .fcard-skel:nth-child(n+4) { display: none; }
 .gal-strip.drop-target, .gallery .drop-target { outline: 2px dashed var(--primary); outline-offset: 2px; }
 
-/* glass: only floating layers (top bar, menus, the upload widget, dialogs); never behind content.
-   Without backdrop-filter or with reduced transparency they stay solid. */
+/* hover scrub: the frame under the pointer over the poster, and how far along it is */
+.fcard-scrub { position: absolute; inset: 0; background-repeat: no-repeat; pointer-events: none; }
+.fcard-scrub-bar { position: absolute; left: 0; bottom: 0; width: 0; height: 3px; background: var(--primary); }
+.fcard-thumb:has(.fcard-scrub) .fcard-dur { opacity: 0; }
+
+/* while the page scrolls a transparent shield covers the results: cards streaming under a resting
+   pointer would start a hover (lift, shadow) on every frame, which tripled WebKit's frame time.
+   One element, shown and hidden: switching pointer-events off on the list instead restyles all
+   5,000 items (170 ms in Chrome, 400 ms in WebKit) at the start of every scroll. Absolute, not
+   fixed: a viewport-sized fixed layer makes software-painted WebKit repaint the whole page per
+   frame. */
+#results { position: relative; }
+.scroll-shield { position: absolute; inset: 0; z-index: 5; }
+.scroll-shield[hidden] { display: none; }
+/* the same inside a scrolling column: sticky at its top, as tall as any column, clipped by it
+   (inside the scroller, so the wheel keeps scrolling the column) */
+.fcol-shield { position: sticky; top: 0; z-index: 2; display: block; height: 0; list-style: none; }
+.fcol-shield::before { content: ""; position: absolute; inset: 0 0 auto; height: 2400px; }
+.fcol-shield[hidden] { display: none; }
+
+/* columns view: one column per folder level, a preview at the end. Rows stay cheap to paint
+   (no shadows, no transitions): a column holds up to 5,000 of them. */
+.fcols { display: flex; align-items: stretch; height: clamp(360px, calc(100dvh - 320px), 960px); overflow-x: auto; overflow-y: hidden;
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overscroll-behavior-x: contain; }
+.fcol { flex: none; width: 272px; margin: 0; padding: 4px; list-style: none; overflow-y: auto; overscroll-behavior-y: contain; background: var(--surface);
+  border-right: 1px solid var(--border); outline: none; }
+.fcol[aria-busy="true"] { background: linear-gradient(90deg, var(--thumb-a) 0%, var(--thumb-b) 50%, var(--thumb-a) 100%); background-size: 200% 100%; animation: fshimmer 1.4s ease-in-out infinite; }
+.fci { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 44px;
+  padding: 4px 4px 4px 6px; border-radius: var(--radius); cursor: default; outline: none; }
+.fci:hover { background: var(--surface-2); }
+.fci:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
+.fci.deleted { opacity: .6; }
+.fci.dragging { opacity: .5; }
+.fci.drop-target, .fcol.drop-target { outline: 2px dashed var(--primary); outline-offset: -2px; background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.fci-icon { display: grid; place-items: center; width: 48px; height: 27px; border-radius: var(--radius-sm); overflow: hidden; color: var(--muted); }
+.fci-thumb { background: var(--surface-2); }
+.fci-thumb img { width: 48px; height: 27px; object-fit: cover; display: block; }
+.fci-folder .fci-icon { color: var(--primary); }
+.fci-folder .fci-icon .i { width: 22px; height: 22px; fill: color-mix(in srgb, var(--primary) 18%, transparent); }
+.fci-text { display: grid; min-width: 0; }
+.fci-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.fci-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fci-state { font-weight: 600; }
+.fci .fr-more { width: 28px; height: 28px; visibility: hidden; }
+.fci:hover .fr-more, .fci[aria-selected="true"] .fr-more, .fci:focus-within .fr-more { visibility: visible; }
+@media (hover: none) { .fci .fr-more { visibility: visible; } }
+.fci-chev { display: grid; place-items: center; color: var(--muted); }
+.fci-chev .i { width: 16px; height: 16px; }
+/* the column being worked in: solid selection; the columns left of it: the path, quieter */
+#finder .fci[aria-selected="true"] { background: var(--primary); color: var(--on-primary); }
+#finder .fci[aria-selected="true"] :is(.fci-sub, .fci-chev, .fci-icon, .fci-state, .fr-more) { color: var(--on-primary); }
+.fcol:not(#finder) .fci[aria-selected="true"] { background: color-mix(in srgb, var(--text) 11%, transparent); }
+.fci-more { padding: var(--sp-3); text-align: center; }
+.fcol-empty { padding: var(--sp-5) var(--sp-3); text-align: center; }
+.fcol-pv { flex: 1 0 320px; max-width: 440px; padding: var(--sp-4); overflow-y: auto; display: grid; align-content: start; gap: var(--sp-4); }
+.fcol-pv[aria-busy="true"] { opacity: .6; }
+.fcol-pv-media { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: var(--radius-lg); overflow: hidden;
+  background: var(--stage-bg); color: #fff; }
+.fcol-pv-media > img:not(.i3d) { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fcol-pv-play { position: absolute; inset: auto auto 10px 10px; display: inline-grid; place-items: center; width: 40px; height: 40px; border: 0;
+  border-radius: 50%; background: rgba(8, 12, 20, .72); color: #fff; cursor: pointer; }
+.fcol-pv-play:hover { background: var(--primary); }
+.fcol-pv-play:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.fcol-pv-info { border: 0; padding: 0; box-shadow: none; background: none; }
+/* density: compact rows in the list and the columns */
+.finder[data-density="compact"] .fc { padding-top: 2px; padding-bottom: 2px; }
+.finder[data-density="compact"] .fr-thumb, .finder[data-density="compact"] .fr-thumb img { width: 48px; height: 27px; }
+.finder[data-density="compact"] .fr-sub { display: none; }
+.fcols[data-density="compact"] .fci { min-height: 32px; padding-top: 2px; padding-bottom: 2px; grid-template-columns: 32px minmax(0, 1fr) auto auto; }
+.fcols[data-density="compact"] .fci-icon, .fcols[data-density="compact"] .fci-thumb img { width: 32px; height: 18px; }
+.fcols[data-density="compact"] .fci-sub { display: none; }
+
+/* glass: only floating layers (menus, the upload widget, dialogs); never behind content.
+   Without backdrop-filter or with reduced transparency they stay solid. Not the sticky top bar:
+   it sits over everything that scrolls and re-blurring it every frame made scrolling in WebKit
+   janky (WebKit list: frames over 50 ms 249 of 1,200 with the blur, 43 without; Firefox grid:
+   118 of 900 vs 2; ADR 0017). */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .topbar, .fmenu, .upw-bar, .upw-panel, dialog {
+  .fmenu, .upw-bar, .upw-panel, dialog {
     background: color-mix(in srgb, var(--surface) 84%, transparent);
     -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .topbar, .fmenu, .upw-bar, .upw-panel, dialog { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .fmenu, .upw-bar, .upw-panel, dialog { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 @media (max-width: 900px) {
@@ -787,6 +868,8 @@ dialog h2 { margin-top: 0; }
   .fsize input[type="range"] { width: 72px; }
 }
 @media (max-width: 640px) {
+  .fcols { height: calc(100dvh - 230px); scroll-snap-type: x mandatory; }
+  .fcol, .fcol-pv { flex: 0 0 86vw; width: 86vw; max-width: none; scroll-snap-align: start; }
   .fgrid, .fgrid[data-size] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-2); }
   .fgrid[data-size="s"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .fgrid[data-size="l"], .fgrid[data-size="xl"] { grid-template-columns: minmax(0, 1fr); }

@@ -488,3 +488,65 @@ func TestFinderCardViews(t *testing.T) {
 		t.Errorf("cross-tenant gallery panel: %d", r.StatusCode)
 	}
 }
+
+// TestFinderColumnsAndSprites: the columns view (a column per level, a preview panel), compact
+// rows, and the hover-preview frames on cards (only for the video's current version).
+func TestFinderColumnsAndSprites(t *testing.T) {
+	f := newFinderFixture(t)
+	ctx := context.Background()
+	course := f.folder(f.tA, nil, "Course")
+	f.folder(f.tA, &course.ID, "Week 1")
+	withFrames := f.video(f.tA, &course.ID, "with frames")
+	stale := f.video(f.tA, &course.ID, "old frames")
+	if _, err := f.e.pool.Exec(ctx, `UPDATE videos SET status = 'ready', has_poster = true, sprite_version = 0, sprite_count = 40 WHERE id = $1`, withFrames.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.pool.Exec(ctx, `UPDATE videos SET status = 'ready', version = 2, sprite_version = 1, sprite_count = 40 WHERE id = $1`, stale.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if st, _ := f.editor.jsonDo("/admin/account/prefs", `{"view":"columns","density":"compact"}`, f.csrfEd); st != http.StatusNoContent && st != http.StatusOK {
+		t.Fatalf("prefs: %d", st)
+	}
+	_, page := f.editor.get("/admin/videos?tenant=" + f.tA.ID)
+	if !strings.Contains(page, `class="fcols" data-density="compact"`) || !strings.Contains(page, `class="fcol" role="listbox"`) ||
+		!strings.Contains(page, `data-mode="columns"`) || !strings.Contains(page, `data-view="columns" data-key="3"`) {
+		t.Fatal("columns view with compact rows not rendered")
+	}
+	if !strings.Contains(page, `class="fr fci fci-folder"`) || !strings.Contains(page, `data-name="Course"`) || strings.Contains(page, `data-name="Week 1"`) {
+		t.Error("the first column holds the top level only")
+	}
+	// the next column: a folder's contents, rendered as column items
+	r, b := f.editor.do(http.MethodGet, "/admin/videos/rows?folder="+course.ID+"&level=1", nil, map[string]string{"HX-Request": "true"})
+	if r.StatusCode != http.StatusOK || !strings.Contains(b, `data-name="Week 1"`) || !strings.Contains(b, `class="fr fci"`) || !strings.Contains(b, `draggable="true"`) {
+		t.Fatalf("column contents: %d", r.StatusCode)
+	}
+	if r, _ := f.adminB.get("/admin/videos/rows?folder=" + course.ID + "&level=1"); r.StatusCode != http.StatusNotFound {
+		t.Errorf("cross-tenant column: %d", r.StatusCode)
+	}
+	// the preview at the end of the columns
+	r, b = f.viewer.do(http.MethodGet, "/admin/videos/"+withFrames.ID+"/quicklook?panel=column", nil, map[string]string{"HX-Request": "true"})
+	if r.StatusCode != http.StatusOK || !strings.Contains(b, `class="fcol-pv-media"`) || !strings.Contains(b, `/poster.jpg`) ||
+		!strings.Contains(b, `data-col-ql`) || !strings.Contains(b, `data-item-menu`) || strings.Contains(b, "<html") {
+		t.Fatalf("column preview: %d", r.StatusCode)
+	}
+	if r, _ := f.adminB.get("/admin/videos/" + withFrames.ID + "/quicklook?panel=column"); r.StatusCode != http.StatusNotFound {
+		t.Errorf("cross-tenant column preview: %d", r.StatusCode)
+	}
+
+	// cards: frames of the current version only, signed like the poster
+	if st, _ := f.editor.jsonDo("/admin/account/prefs", `{"view":"grid"}`, f.csrfEd); st != http.StatusNoContent && st != http.StatusOK {
+		t.Fatalf("prefs: %d", st)
+	}
+	_, page = f.editor.get("/admin/videos?tenant=" + f.tA.ID + "&folder=" + course.ID)
+	m := regexp.MustCompile(`data-sprite="(/hls/[A-Za-z0-9_-]{22}/\d+/` + withFrames.ID + `/sprites/0/sprite\.jpg)" data-sprite-n="40"`).FindStringSubmatch(page)
+	if m == nil {
+		t.Error("card without its frame sheet")
+	}
+	if strings.Contains(page, stale.ID+"/sprites/") {
+		t.Error("frames of an old version offered")
+	}
+	if strings.Contains(page, `data-density`) && strings.Contains(page, `class="icon-btn" data-density`) {
+		t.Error("the grid has no density toggle (card size instead)")
+	}
+}

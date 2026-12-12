@@ -38,6 +38,8 @@ type finderRow struct {
 	Video    *db.FinderVideosRow
 	Poster   string   // signed, short-lived poster URL (same origin) or ""
 	Mosaic   []string // folder cards (grid, gallery): posters of up to four of its videos
+	Sprite   string   // hover-preview frame sheet (signed, like the poster) or ""
+	SpriteN  int      // frames in Sprite
 	Expanded bool
 	MoreURL  string
 }
@@ -86,6 +88,7 @@ type videosView struct {
 // view is the tree list.
 func (v videosView) Grid() bool    { return v.Prefs.View == "grid" }
 func (v videosView) Gallery() bool { return v.Prefs.View == "gallery" }
+func (v videosView) Columns() bool { return v.Prefs.View == "columns" }
 
 // Cards: grid and gallery render rows as cards (no tree, no columns).
 func (v videosView) Cards() bool { return v.Grid() || v.Gallery() }
@@ -212,7 +215,12 @@ func (l *finderLister) videos(tenantID string, folderID *string, inFolder bool, 
 	}
 	for i := range vs {
 		v := &vs[i]
-		l.rows = append(l.rows, finderRow{Kind: "video", Level: level, Parent: parent, Video: v, Poster: l.poster(v)})
+		row := finderRow{Kind: "video", Level: level, Parent: parent, Video: v, Poster: l.poster(v)}
+		if v.SpriteCount > 0 && v.DeletedAt == nil && v.Status == string(video.StatusReady) {
+			row.Sprite = l.s.Links.Prefix(v.ID, l.exp) + "/sprites/" + strconv.Itoa(int(v.Version)) + "/sprite.jpg"
+			row.SpriteN = int(v.SpriteCount)
+		}
+		l.rows = append(l.rows, row)
 	}
 	if more {
 		q := l.f.values()
@@ -674,8 +682,13 @@ func (s *Server) quickLook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	name := "quicklook"
-	if r.URL.Query().Get("panel") == "gallery" { // the stage of the gallery view: player + details
+	switch r.URL.Query().Get("panel") {
+	case "gallery": // the stage of the gallery view: player + details
 		name = "gallery-stage"
+	case "column": // the last column of the columns view: poster + details
+		name = "column-preview"
+	}
+	if name != "quicklook" {
 		langs, err := s.videoLanguages(r.Context(), v.ID)
 		if err != nil {
 			s.internal(w, r, err)

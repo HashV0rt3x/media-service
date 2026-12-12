@@ -22,6 +22,7 @@
   function rowsOf(f) { return Array.prototype.slice.call(f.querySelectorAll(".fr")); }
   function isList(f) { return f.dataset.mode === "list"; }
   function isGallery(f) { return f.dataset.mode === "gallery"; }
+  function isColumns(f) { return f.dataset.mode === "columns"; }
   function level(r) { return parseInt(r.getAttribute("aria-level") || "1", 10); }
   function selected(f) { return rowsOf(f).filter(function (r) { return r.getAttribute("aria-selected") === "true"; }); }
   function canEdit(f) { return f.dataset.canEdit === "true"; }
@@ -80,6 +81,7 @@
   function announce(f) {
     var n = selected(f).length;
     status(n > 1 ? fmt(f.dataset.msgSelected, { n: n }) : "");
+    if (isColumns(f)) colSync(f);
   }
   function current(f) { return f.querySelector('.fr[tabindex="0"]') || selected(f)[0] || rowsOf(f)[0]; }
 
@@ -89,6 +91,7 @@
     var f = finder();
     var first = f && f.querySelector(".fr");
     if (first && !f.querySelector('.fr[tabindex="0"]')) first.tabIndex = 0;
+    if (f && isColumns(f)) { colWatch(f); colRestore(f); }
     if (f && isGallery(f) && !selected(f).length) {
       var v = f.querySelector('.fr[data-kind="video"]') || first;
       if (v) { galShown = ""; selectOnly(f, v); f.querySelectorAll(".fr").forEach(function (x) { x.tabIndex = x === v ? 0 : -1; }); }
@@ -178,7 +181,7 @@
       return;
     }
     if (link) return; // the name opens (boosted navigation)
-    if (narrow.matches) { open(r); return; } // phones: a tap opens, "…" has the rest
+    if (narrow.matches && !isColumns(f)) { open(r); return; } // phones: a tap opens, "…" has the rest
     selectOnly(f, r);
     focusRow(f, r, true);
   });
@@ -198,14 +201,20 @@
 
   // ---- keyboard --------------------------------------------------------------------------------
   function columns(f, all) {
-    if (isList(f) || isGallery(f) || all.length < 2) return 1; // the gallery strip is one row
+    if (isList(f) || isGallery(f) || isColumns(f) || all.length < 2) return 1; // the gallery strip is one row
     var top = all[0].offsetTop, n = 0;
     while (n < all.length && all[n].offsetTop === top) n++;
     return Math.max(1, n);
   }
   document.addEventListener("keydown", function (e) {
     var f = finder();
-    if (!f || !f.contains(e.target) || e.target.closest("input, select, textarea")) return;
+    if (!f || !f.contains(e.target) || e.target.closest("input, select, textarea") || e.target.isContentEditable) return;
+    // 1–4 switch the view (the toolbar's data-key); plain digits only, never with a modifier
+    if (/^[1-4]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      var vb = document.querySelector('.finder-bar [data-view][data-key="' + e.key + '"]');
+      if (vb) { e.preventDefault(); if (vb.getAttribute("aria-pressed") !== "true") setView(vb.dataset.view, true); }
+      return;
+    }
     var all = rowsOf(f), r = e.target.closest(".fr") || current(f);
     if (!r) return;
     var i = all.indexOf(r), step = columns(f, all), next = null;
@@ -216,12 +225,14 @@
       case "Home": next = all[0]; break;
       case "End": next = all[all.length - 1]; break;
       case "ArrowRight":
+        if (isColumns(f)) { e.preventDefault(); colInto(f, r); return; }
         if (!isList(f)) { next = all[Math.min(all.length - 1, i + 1)]; break; }
         e.preventDefault();
         if (r.getAttribute("aria-expanded") === "false") expand(f, r);
         else if (r.getAttribute("aria-expanded") === "true" && all[i + 1] && level(all[i + 1]) > level(r)) { selectOnly(f, all[i + 1]); focusRow(f, all[i + 1]); }
         return;
       case "ArrowLeft":
+        if (isColumns(f)) { e.preventDefault(); colBack(f); return; }
         if (!isList(f)) { next = all[Math.max(0, i - 1)]; break; }
         e.preventDefault();
         if (r.getAttribute("aria-expanded") === "true") collapse(f, r);
@@ -284,11 +295,21 @@
       });
     });
   }
-  function setView(view) {
+  // setView: refocus — from the keyboard, focus goes back into the new view, on the same item if
+  // it is still shown (a child of an expanded folder is not, outside the list), else the first.
+  function setView(view, refocus) {
+    var f = finder(), was = f && current(f), id = was ? was.dataset.id : "";
     savePrefs({ view: view }).then(function (res) {
       if (!res.ok) return;
       document.querySelectorAll(".finder-bar [data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.view === view)); });
-      reloadResults();
+      reloadResults().then(function () {
+        var nf = finder();
+        if (!refocus || !nf) return;
+        var r = (id && nf.querySelector('.fr[data-id="' + id + '"]')) || rowsOf(nf)[0];
+        if (!r) return;
+        selectOnly(nf, r);
+        focusRow(nf, r);
+      });
     });
   }
 
@@ -507,8 +528,11 @@
   document.addEventListener("dragstart", function (e) {
     var f = finder(), r = e.target.closest && e.target.closest("#finder .fr[draggable=true]");
     if (!f || !r || !canEdit(f)) return;
-    if (r.getAttribute("aria-selected") !== "true") selectOnly(f, r);
-    dragging = selected(f).filter(function (x) { return x.getAttribute("draggable") === "true"; });
+    // columns: dragging an item that is not selected moves just it and leaves the selection (and
+    // with it the columns to the right, where it may be dropped) as it is
+    var unselected = r.getAttribute("aria-selected") !== "true";
+    if (unselected && !isColumns(f)) selectOnly(f, r);
+    dragging = (unselected && isColumns(f) ? [r] : selected(f)).filter(function (x) { return x.getAttribute("draggable") === "true"; });
     if (!dragging.length) { dragging = null; e.preventDefault(); return; }
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", dragging.map(function (x) { return x.dataset.name; }).join("\n"));
@@ -532,6 +556,13 @@
         var d = dragging[i];
         if (d.dataset.kind === "folder" && d.dataset.id === id) return null; // into itself
         if ((d.dataset.parent || f.dataset.folder || "") === id) return null; // already there
+      }
+      if (isColumns(f)) { // a column right of a dragged folder shows what is inside it
+        var cols = colList(), ti = cols.indexOf(t.closest(".fcol"));
+        for (var c = 0; c < ti; c++) {
+          var ps = cols[c].querySelectorAll('.fr[aria-selected="true"]');
+          if (ps.length === 1 && dragging.some(function (d) { return d.dataset.kind === "folder" && d.dataset.id === ps[0].dataset.id; })) return null;
+        }
       }
       if (t.classList.contains("fr")) { // below a dragged folder?
         for (var p = t; p; p = parentRow(f, p)) {
@@ -595,6 +626,8 @@
     galShown = r.dataset.id;
     clearTimeout(galTimer);
     galTimer = setTimeout(function () { // arrows held down: only the last one loads
+      stage = document.getElementById("gal-stage");
+      if (!stage || !r.isConnected) return; // the view changed meanwhile
       if (window.adminStopPlayer) window.adminStopPlayer();
       if (r.dataset.kind === "video") {
         window.htmx.ajax("GET", "/admin/videos/" + r.dataset.id + "/quicklook?panel=gallery", { target: "#gal-stage", swap: "innerHTML" });
@@ -617,7 +650,7 @@
     var actions = document.createElement("p"), a = document.createElement("a"), more = document.createElement("button");
     actions.className = "gal-actions";
     a.className = "btn btn-primary"; a.href = r.dataset.href; a.textContent = f.dataset.msgOpenFolder || "";
-    more.type = "button"; more.className = "btn icon-only"; more.setAttribute("data-gal-menu", "");
+    more.type = "button"; more.className = "btn icon-only"; more.setAttribute("data-item-menu", "");
     more.setAttribute("aria-label", f.dataset.msgMore || ""); more.title = f.dataset.msgMore || "";
     var dots = r.querySelector(".fr-more svg");
     if (dots) more.appendChild(dots.cloneNode(true));
@@ -632,7 +665,7 @@
     if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () { /* blocked or not loaded yet */ }); } else v.pause();
   }
   document.addEventListener("click", function (e) {
-    var b = e.target.closest("#gal-stage [data-gal-menu]"), f = finder();
+    var b = e.target.closest("#gal-stage [data-item-menu], .fcol-pv [data-item-menu]"), f = finder();
     if (!b || !f) return;
     var r = selected(f)[0];
     if (!r) return;
@@ -643,7 +676,251 @@
     // the list (view, filters, sort) or the stage is replaced: stop a playing stage first
     var t = e.detail.target;
     if (t && (t.id === "results" || t.id === "gal-stage") && document.querySelector("#gal-stage #player") && window.adminStopPlayer) window.adminStopPlayer();
-    if (t && t.id === "results") galShown = "";
+    if (t && t.id === "results") { galShown = ""; clearTimeout(galTimer); }
+  });
+
+  // ---- columns: every folder level opens in a column to the right, a video in a preview ----------
+  // Each column is a listbox; the one being worked in carries id="finder", so selection, keyboard,
+  // menu, move, delete and drops act on that column. The other columns keep their selection: the
+  // path. The path is remembered for the tab (sessionStorage) and opened again after a reload.
+  var colTimer = null;
+  function colsRoot() { return document.querySelector(".fcols"); }
+  function colList() { var c = colsRoot(); return c ? Array.prototype.slice.call(c.querySelectorAll(".fcol")) : []; }
+  function colActivate(col) {
+    var f = finder();
+    if (!col || col === f) return;
+    if (f) f.removeAttribute("id");
+    col.id = "finder";
+  }
+  function colTrim(col) { // drop every column (and the preview) right of col
+    while (col.nextElementSibling) col.nextElementSibling.remove();
+  }
+  function colKey() {
+    var c = colList()[0];
+    return c ? "fcols:" + (c.dataset.tenant || "") + ":" + (c.dataset.folder || "") : "";
+  }
+  function colSavePath() {
+    var ids = [];
+    colList().some(function (c) {
+      var s = c.querySelectorAll('.fr[aria-selected="true"]');
+      if (s.length !== 1) return true;
+      ids.push(s[0].dataset.id);
+      return false;
+    });
+    try { sessionStorage.setItem(colKey(), JSON.stringify(ids.slice(0, 32))); } catch (e) { /* private mode */ }
+  }
+  // colSync: the selection of column f changed. One item: show what is in it (debounced, arrows
+  // held down load only the last); none or several: nothing right of the column.
+  function colSync(f) {
+    var sel = selected(f), one = sel.length === 1 ? sel[0] : null, id = one ? one.dataset.id : "";
+    if (f.dataset.shows === id && (!id || f.nextElementSibling)) { colSavePath(); return; }
+    f.dataset.shows = id;
+    clearTimeout(colTimer);
+    colTrim(f);
+    colSavePath();
+    if (one) colTimer = setTimeout(function () { if (f.isConnected && f.dataset.shows === id) colOpen(f, one); }, 120);
+  }
+  // colOpen fills the column right of f for row r: a folder's contents or a video's preview.
+  function colOpen(f, r) {
+    clearTimeout(colTimer);
+    colTrim(f);
+    var video = r.dataset.kind === "video";
+    var url = video ? "/admin/videos/" + encodeURIComponent(r.dataset.id) + "/quicklook?panel=column"
+      : "/admin/videos/rows?" + new URLSearchParams({ folder: r.dataset.id, level: "1" }).toString();
+    var el = document.createElement(video ? "aside" : "ul");
+    if (video) {
+      el.className = "fcol-pv";
+      el.setAttribute("aria-label", r.dataset.name || "");
+    } else {
+      Array.prototype.forEach.call(colList()[0].attributes, function (a) {
+        if (a.name !== "id" && a.name !== "data-shows" && a.name !== "data-watched") el.setAttribute(a.name, a.value);
+      });
+      el.dataset.folder = r.dataset.id;
+      el.dataset.dropFolder = r.dataset.id;
+      el.dataset.folderName = r.dataset.name || "";
+      el.setAttribute("aria-label", r.dataset.name || "");
+      el.setAttribute("aria-busy", "true");
+    }
+    f.after(el);
+    if (!video) colWatch(el);
+    return fetch(url, { credentials: "same-origin", headers: { "HX-Request": "true" } })
+      .then(function (res) {
+        if (res.redirected || !res.ok) throw new Error(String(res.status));
+        return res.text();
+      })
+      .then(function (html) {
+        if (!el.isConnected) return null; // the selection moved on meanwhile
+        el.innerHTML = html; // server-rendered, escaped by html/template
+        el.removeAttribute("aria-busy");
+        if (!video) {
+          var first = el.querySelector(".fr");
+          if (first) first.tabIndex = 0;
+          else {
+            var li = document.createElement("li");
+            li.className = "fcol-empty muted small"; li.textContent = el.dataset.msgEmpty || "";
+            el.appendChild(li);
+          }
+        }
+        window.htmx.process(el);
+        var c = colsRoot();
+        if (c) c.scrollTo({ left: c.scrollWidth, behavior: "auto" });
+        return el;
+      })
+      .catch(function () { el.remove(); status(f.dataset.msgError); return null; });
+  }
+  // colInto (Right): into the selected folder's column, on its first item.
+  function colInto(f, r) {
+    if (r.dataset.kind !== "folder") return;
+    if (r.getAttribute("aria-selected") !== "true" || selected(f).length !== 1) selectOnly(f, r);
+    var next = f.nextElementSibling;
+    var ready = next && next.classList.contains("fcol") && next.dataset.folder === r.dataset.id && !next.hasAttribute("aria-busy")
+      ? Promise.resolve(next) : colOpen(f, r);
+    ready.then(function (col) {
+      var first = col && col.querySelector(".fr");
+      if (!first) return;
+      colActivate(col);
+      selectOnly(col, first);
+      focusRow(col, first);
+    });
+  }
+  // colBack (Left): to the parent column's item; this column stays (it shows that item).
+  function colBack(f) {
+    var prev = f.previousElementSibling;
+    if (!prev || !prev.classList.contains("fcol")) return;
+    clearTimeout(colTimer);
+    rowsOf(f).forEach(function (x) { setSel(x, false); });
+    f.dataset.shows = "";
+    colTrim(f);
+    var p = prev.querySelector('.fr[aria-selected="true"]') || current(prev);
+    colActivate(prev);
+    prev.dataset.shows = p ? p.dataset.id : "";
+    colSavePath();
+    if (p) focusRow(prev, p);
+  }
+  // colRestore opens the remembered path again (after a reload, a move, the back button).
+  function colRestore(root) {
+    var ids = [];
+    try { ids = JSON.parse(sessionStorage.getItem(colKey()) || "[]"); } catch (e) { ids = []; }
+    if (!Array.isArray(ids)) return;
+    (function step(col, i) {
+      if (!col || i >= ids.length || typeof ids[i] !== "string") return;
+      var r = col.querySelector('.fr[data-id="' + CSS.escape(ids[i]) + '"]');
+      if (!r) return;
+      rowsOf(col).forEach(function (x) { setSel(x, x === r); x.tabIndex = x === r ? 0 : -1; });
+      col.dataset.shows = r.dataset.id;
+      colActivate(col);
+      colOpen(col, r).then(function (next) { if (next && next.classList.contains("fcol")) step(next, i + 1); });
+    })(root, 0);
+  }
+  // pointer or focus in another column: it becomes the one being worked in
+  document.addEventListener("pointerdown", function (e) {
+    var col = e.target.closest && e.target.closest(".fcol");
+    if (col) colActivate(col);
+  }, true);
+  document.addEventListener("focusin", function (e) {
+    var col = e.target.closest && e.target.closest(".fcol");
+    if (col) colActivate(col);
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest(".fcol-pv [data-col-ql]"), f = finder();
+    if (b && f) quickLook(selected(f)[0]);
+  });
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    if (e.detail.target && e.detail.target.id === "results") clearTimeout(colTimer);
+  });
+
+  // ---- hover scrub: a card's frames follow the pointer across its poster (grid, gallery strip) --
+  // The frame sheet (10 per row, 16:9 tiles) loads on the first hover; until it is there the
+  // poster shows through. Mouse and pen only: a touch has no hover.
+  var scrubbing = null;
+  function scrubOff() {
+    if (scrubbing) { var el = scrubbing.querySelector(".fcard-scrub"); if (el) el.remove(); scrubbing = null; }
+  }
+  document.addEventListener("pointermove", function (e) {
+    if (e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+    var th = e.target.closest && e.target.closest(".fcard-thumb[data-sprite]");
+    if (th !== scrubbing) scrubOff();
+    if (!th) return;
+    var n = parseInt(th.dataset.spriteN, 10);
+    if (!(n > 0 && n <= 100)) return;
+    var box = th.getBoundingClientRect();
+    var frac = Math.min(0.9999, Math.max(0, (e.clientX - box.left) / box.width));
+    var i = Math.floor(frac * n), cols = Math.min(n, 10), rows = Math.ceil(n / cols);
+    var el = th.querySelector(".fcard-scrub"), bar;
+    if (!el) {
+      el = document.createElement("span");
+      el.className = "fcard-scrub";
+      el.setAttribute("aria-hidden", "true");
+      bar = document.createElement("span");
+      bar.className = "fcard-scrub-bar";
+      el.appendChild(bar);
+      el.style.backgroundImage = 'url("' + th.dataset.sprite.replace(/["\\\n]/g, "") + '")';
+      el.style.backgroundSize = (cols * 100) + "% " + (rows * 100) + "%";
+      th.appendChild(el);
+    } else bar = el.firstChild;
+    el.style.backgroundPosition = (cols > 1 ? (i % cols) / (cols - 1) * 100 : 0) + "% " + (rows > 1 ? Math.floor(i / cols) / (rows - 1) * 100 : 0) + "%";
+    bar.style.width = (frac * 100).toFixed(1) + "%";
+    scrubbing = th;
+  });
+  document.addEventListener("pointerleave", scrubOff);
+
+  // ---- scrolling: no hover effects until the scroll settles (.scroll-shield in admin.css) -------
+  // A shield comes down only when a frame shows no scroll for 150 ms. The check runs in a frame,
+  // after that frame's scroll events: a plain timer can fire between two slow frames (software
+  // painting in WebKit) and hiding the shield there puts the cards under the pointer back into
+  // hover, which makes the next frame slower still: a loop that held WebKit at ~300 ms per frame.
+  function shieldIdle(s) { // s: {el, last, timer}; call on every scroll event
+    s.last = performance.now();
+    if (s.timer) return;
+    s.el.hidden = false;
+    s.timer = setTimeout(function check() {
+      requestAnimationFrame(function () {
+        if (performance.now() - s.last < 150) { s.timer = setTimeout(check, 150); return; }
+        s.timer = null;
+        s.el.hidden = true;
+      });
+    }, 150);
+  }
+  var win = { el: null, last: 0, timer: null };
+  window.addEventListener("scroll", function () {
+    if (!win.timer) {
+      var res = document.getElementById("results");
+      if (!res || !finder()) return; // only the Videos page has thousands of hoverable items
+      if (!win.el || win.el.parentNode !== res) {
+        win.el = document.createElement("div");
+        win.el.className = "scroll-shield";
+        win.el.setAttribute("aria-hidden", "true");
+        res.appendChild(win.el);
+      }
+      scrubOff();
+    }
+    shieldIdle(win);
+  }, { passive: true });
+
+  // a column scrolls: its own shield (a listener on the column itself; scroll does not bubble)
+  function colShield() {
+    var col = this, sh = col.firstElementChild;
+    if (!sh || !sh.classList.contains("fcol-shield")) {
+      sh = document.createElement("li");
+      sh.className = "fcol-shield";
+      sh.setAttribute("role", "presentation");
+      sh.setAttribute("aria-hidden", "true");
+      col.prepend(sh);
+    }
+    shieldIdle(sh.idle || (sh.idle = { el: sh, last: 0, timer: null }));
+  }
+  function colWatch(col) {
+    if (col && !col.dataset.watched) { col.dataset.watched = "1"; col.addEventListener("scroll", colShield, { passive: true }); }
+  }
+
+  // ---- density (list and columns), remembered; applied at once, no reload -------------------------
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest(".finder-bar [data-density]");
+    if (!b) return;
+    var compact = b.getAttribute("aria-pressed") !== "true";
+    b.setAttribute("aria-pressed", String(compact));
+    document.querySelectorAll("#results [data-density]:not(button)").forEach(function (x) { x.dataset.density = compact ? "compact" : "comfortable"; });
+    savePrefs({ density: compact ? "compact" : "comfortable" });
   });
 
   // ---- quick look ------------------------------------------------------------------------------

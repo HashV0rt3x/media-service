@@ -50,7 +50,7 @@ LUCIDE = [
     "minus", "chevron-down", "chevron-up", "folder", "folder-input", "ellipsis", "layout-grid", "list",
     "pencil", "link", "arrow-up", "arrow-down", "eye", "file",
     # Phase 17: gallery view, card size
-    "gallery-horizontal-end", "image",
+    "gallery-horizontal-end", "image", "columns-3", "rows-3",
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
