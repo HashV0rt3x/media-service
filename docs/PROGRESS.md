@@ -5,11 +5,11 @@
 
 ## Status
 
-- **Current phase:** 16 — Persistent upload manager + Finder-style browser (branch
-  `feat/upload-manager-finder`, rebased on `main` at 13d6734). Plan approved 2026-12-12 with
-  conditions (see "Phase 16" at the end); in progress. Phase 17 (multiple views + visual refresh) added to the roadmap 2026-12-12; it builds
-  on Phase 16 (Finder list, hx-boost, upload widget, ui_prefs, 200-item paging) and starts after
-  Phase 16 is done. Phase 15 done 2026-12-02 (see "Phase 15" near the end).
+- **Current phase:** 17 — Multiple views + visual refresh (branch `feat/views-refresh`, on top of
+  Phase 16). Grid and Gallery design approved at the gate 2026-12-12; the rest of the phase
+  (columns, 1–4 shortcuts, density, hover-preview frames, solid top bar) built; see "Phase 17" at
+  the end. Phase 16 (upload manager + Finder) done 2026-12-12 on `feat/upload-manager-finder`.
+  Phase 15 done 2026-12-02.
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -33,8 +33,8 @@
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
 | 14 | Kinescope-compatible API (VOD core) + importer | done (2026-12-02) |
 | 15 | Customer documentation page | done (2026-12-02) |
-| 16 | Persistent upload manager + Finder-style browser | in progress |
-| 17 | Multiple views + visual refresh | planned (after 16) |
+| 16 | Persistent upload manager + Finder-style browser | done |
+| 17 | Multiple views + visual refresh | in progress (seek-bar frames: owner decision pending) |
 
 ## Environment (Phase 0)
 
@@ -1773,7 +1773,7 @@ Plan approved 2026-12-12 with these owner conditions:
 | Upload tokens revoked on logout/disable/downgrade/tenant removal; clear message | `TestUploadTokenRevocation`, `TestUploadRevokeInFlight`, `TestUploadTokenEndpointScope`; e2e: signing out in another tab halts the widget with "Yuklash ruxsati bekor qilindi …" and a sign-in link, the queue is kept |
 | Keepalive only while bytes move; 12 h absolute limit unchanged | `TestSessionKeepalive` |
 | ui_prefs allowlist, ≤ 16 KB, unknown keys rejected, never rendered raw | `TestUIPrefsEndpoint`, `prefs_test.go` |
-| The Finder works mouse-only and keyboard-only | `e2e/finder_e2e.py`: mouse (expand/collapse, Ctrl/Shift selection, menu, move, rename, drag-and-drop, delete, sort, grid, OS file drop) and keyboard (Tab, Home, arrows, Right/Left, Shift+Arrow, Space quick look, F2, Delete, Enter) — Chrome 40/40, Firefox 40/40, WebKit 39/39 (its `DragEvent` ignores `dataTransfer`, so the synthetic OS drop is skipped) (`finder-e2e.out`) |
+| The Finder works mouse-only and keyboard-only | `e2e/finder_e2e.py`: mouse (expand/collapse, Ctrl/Shift selection, menu, move, rename, drag-and-drop, delete, sort, grid, OS file drop) and keyboard (Tab, Home, arrows, Right/Left, Shift+Arrow, Space quick look, F2, Delete, Enter) — Chrome 40/40, Firefox 40/40, WebKit 39/39 (`finder-e2e.out`). Correction (Phase 17): WebKit skipped the OS file drop check on a wrong assumption; the drop really lost the file in WebKit (`entry.file()` rejects there), fixed in Phase 17 — now 40/40 in all three |
 | Drag-move respects roles | viewer: no draggable rows, no edit actions, Delete does nothing, a forged move is 403 (e2e); `TestFinderMove`, `TestFinderDeleteRename` (scope, cross-tenant 404, cycles 409, all-or-nothing) |
 | 5,000 items scroll smoothly | 5,000-video folder (`finder_seed.sql`): steady scroll p95 16.7 ms (Chrome), 17.1 ms (Firefox), 31 ms (WebKit, software rendering); loading all 25 pages while scrolling max frame 67 / 67 / 113 ms; select all 5,000 in 0.35 s |
 | Role, CSRF and cross-tenant tests extended | `TestRoleMatrix` and `TestIDORCrossTenant` with the new routes, `TestCSRFOnEveryStateChangingRoute` (walks every POST route), `TestFinderList`, `TestUploadAdopt` |
@@ -1782,3 +1782,57 @@ Plan approved 2026-12-12 with these owner conditions:
 
 Also: `make test` (Postgres) and `make lint` pass. Not verified: real Safari on macOS/iOS
 (Playwright WebKit on Linux only) and a production-size network.
+
+## Phase 17 — Multiple views + visual refresh (branch `feat/views-refresh`)
+
+Design gate: Grid and Gallery in the refreshed style (`docs/admin-screenshots/v3-preview/`),
+approved by the owner 2026-12-12 with these decisions: view shortcuts are plain 1–4 while the
+list/grid has focus (never in inputs, selects, textareas, contenteditable or with modifiers) and
+are shown in the toolbar tooltips; the glass top bar's scroll cost is measured in WebKit and its
+blur is dropped if it is not smooth, with the numbers in the ADR.
+
+### What was built
+- **Four views** on the Videos page — List (Phase 16), Grid, Columns, Gallery — with the same
+  selection, keyboard, context menu, rename/move/delete, drag-and-drop, OS file drops and role
+  checks. **Columns**: each folder level opens in a new column to the right, a video opens a
+  preview (poster, details, quick actions); arrows move within and across columns; the path is
+  kept per tab and restored after a reload. No new endpoints: columns use the Phase 16 rows and
+  quick-look endpoints (`level=1`, `panel=column`).
+- **Shortcuts 1–4** (list, grid, columns, gallery), in the tooltips and the keyboard hint line;
+  focus stays on the same item.
+- **Density** toggle (compact/comfortable) for the list and the columns, remembered in `ui_prefs`.
+- **Hover-preview frames**: worker job `sprites` (key frames of the smallest rendition, up to 100
+  tiles of 160×90 in one JPEG + WebVTT index, `videos/<id>/sprites/<version>/`), enqueued when a
+  video becomes fully ready or a replacement is switched in; `mediactl sprites backfill`
+  (`--tenant`, `--batch`, `--dry-run`, safe to re-run); migration 00014
+  (`sprite_version`, `sprite_count`); the frames follow the pointer over a card in the grid and
+  the gallery strip. nginx: the `/hls/` allowlist gains the two sprite files (template change;
+  **not deployed** — needs the owner's approval for the VPS).
+- **Visual refresh**: glass only on floating layers (menus, dialogs, the upload widget); the top
+  bar is solid on its own compositing layer (measured, ADR 0017); contrast fixes found by the
+  new automatic check (the "ready" chip in light, the selected column row in dark).
+- ADR 0017.
+
+### Found and fixed while verifying
+- **The Phase 16 WebKit "39/39" was a real bug.** The skipped check was the OS file drop: WebKit
+  rejects `FileSystemFileEntry.file()` with `NotFoundError` for dropped files and our code
+  swallowed the error, so the drop did nothing. Top-level files now come from `getAsFile()`;
+  the check runs in WebKit too (Finder 40/40 in all three browsers).
+- Scrolling 5,000 grid cards under a resting pointer: hover effects on every card passing under
+  it (WebKit p50 151 ms) → a scroll shield over the results while scrolling; its idle timer could
+  lock WebKit in a ~300 ms-per-frame loop → the idle check runs in a frame (ADR 0017 §6).
+- Firefox grid p95 33 ms: SVG icons faded with `opacity`, and the cards' resting shadow (ADR 0017 §6).
+- Columns: a pending column-open timer re-opened a column after Left; the gallery timer could
+  target a swapped-out stage (`htmx:targetError`).
+
+### Phase 17 — Done when
+| Criterion | Evidence |
+|---|---|
+| All four views work with mouse and keyboard in Chrome, Firefox and WebKit | `e2e/views_e2e.py` (5,000-video seed): 1–4 shortcuts (tooltips, focus kept, ignored in inputs and with modifiers), columns by mouse (open folder/video, path kept, empty folder, path restored after reload, context menu, drag between columns, OS file drop into a column) and by keyboard (Right/Down/Left/End/Space/Escape/Enter), density, viewer (nothing draggable, no edit actions), 5,000 items — **35/35 in Chrome, Firefox and WebKit**; `e2e/finder_e2e.py` (list, grid, Phase 16 behaviour) **40/40 in all three**; upload manager 14/14 and folder upload 15/15 in all three |
+| Hover-preview frames for new and backfilled videos | `TestSprites` (job after transcoding; sheet size and VTT cues; backfill selects only videos without current frames, then none; a stale-version job does nothing; a replacement makes the video eligible again), `TestSpritePlan/VTT/Segments/Sheet`; e2e: the frame follows the pointer and the sheet loads, in all three browsers (`v3_preview_shots.py`) |
+| Contrast checks pass in both themes | `v3_preview_shots.py` measures the rendered text over its composited background (4.5:1, 3:1 large) in grid, gallery, columns and compact list, desktop and phone, light and dark — all pass in Chrome, Firefox, WebKit |
+| New endpoints covered by role / CSRF / cross-tenant tests | no new routes (columns reuse rows/quick look); `TestFinderColumnsAndSprites` (column rows and preview: cross-tenant 404; sprite URL only for the current version), `TestRoleMatrix`, `TestCSRFOnEveryStateChangingRoute`, `TestIDORCrossTenant` pass |
+| 5,000 items smooth in every view | Steady scroll with the pointer resting over the items, p50/p95: grid Chrome 16.7/16.8 ms, Firefox 17.1/17.1 ms, WebKit 36/44 ms (software painting; Phase 16 list there 31/36 ms); a column with 5,000 items 16.7/16.8, 17.1/17.1, 16/17 ms; the list as in Phase 16 (16.7 / 17.1 / 31 ms). Not measured separately: the gallery's horizontal strip with 5,000 items (same cards and paging). Top bar and glass measured in `e2e/scroll_perf.py` (ADR 0017 §5) |
+| Screenshots updated | `docs/admin-screenshots/v3/` |
+| ADR | `docs/adr/0017-views-sprites-and-visual-refresh.md` |
+| Seek-bar frames in the player | **open** — the embed uses the browser's native controls; needs a custom control bar (public embed change); `thumbs.vtt` is produced. Owner decision pending |

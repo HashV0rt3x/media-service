@@ -1,6 +1,9 @@
 # Admin panel screenshots
 
-- `v2/` — current design (Phase 12, palette B), every page on desktop (1440×900) and mobile
+- `v3/` — the Videos page after Phase 17 (four views, hover-preview frames, refreshed style),
+  Chrome, Firefox and WebKit, desktop and phone, light and dark; see `v3/README.md`.
+  `v3-preview/` — the Phase 17 design gate (Grid and Gallery) as approved on 2026-12-12.
+- `v2/` — the Phase 12 design (palette B), every page on desktop (1440×900) and mobile
   (390×844 @2x), light and dark: `{desktop,mobile}-{light,dark}-<page>.png`. Pages: overview,
   videos (flat list and folder browsing), folder, nested folder, folder delete confirmation, video,
   upload (with a queue), tenants, tenant, users, user, API keys, webhooks, webhook, audit, account,
