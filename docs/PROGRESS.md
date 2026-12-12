@@ -5,11 +5,10 @@
 
 ## Status
 
-- **Current phase:** 17 — Multiple views + visual refresh (branch `feat/views-refresh`, on top of
-  Phase 16). Grid and Gallery design approved at the gate 2026-12-12; the rest of the phase
-  (columns, 1–4 shortcuts, density, hover-preview frames, solid top bar) built; see "Phase 17" at
-  the end. Phase 16 (upload manager + Finder) done 2026-12-12 on `feat/upload-manager-finder`.
-  Phase 15 done 2026-12-02.
+- **Current phase:** 17 — Multiple views + visual refresh (branch `feat/views-refresh`), done
+  2026-12-12; the player's seek-bar frames were moved to a future phase by the owner (see "Phase
+  17" at the end). Phase 16 (upload manager + Finder) done 2026-12-12 on
+  `feat/upload-manager-finder`. Phase 15 done 2026-12-02.
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
@@ -34,7 +33,7 @@
 | 14 | Kinescope-compatible API (VOD core) + importer | done (2026-12-02) |
 | 15 | Customer documentation page | done (2026-12-02) |
 | 16 | Persistent upload manager + Finder-style browser | done |
-| 17 | Multiple views + visual refresh | in progress (seek-bar frames: owner decision pending) |
+| 17 | Multiple views + visual refresh | done (2026-12-12; seek-bar frames moved to a future phase) |
 
 ## Environment (Phase 0)
 
@@ -1785,6 +1784,10 @@ Also: `make test` (Postgres) and `make lint` pass. Not verified: real Safari on 
 
 ## Phase 17 — Multiple views + visual refresh (branch `feat/views-refresh`)
 
+Owner decisions after the build (2026-12-12): the cards' resting shadow, removed for Firefox's
+scrolling, is accepted; the seek-bar frames go to a future phase; the nginx template change
+(sprite files) is deployed by the owner together with Phase 18.
+
 Design gate: Grid and Gallery in the refreshed style (`docs/admin-screenshots/v3-preview/`),
 approved by the owner 2026-12-12 with these decisions: view shortcuts are plain 1–4 while the
 list/grid has focus (never in inputs, selects, textareas, contenteditable or with modifiers) and
@@ -1835,4 +1838,4 @@ blur is dropped if it is not smooth, with the numbers in the ADR.
 | 5,000 items smooth in every view | Steady scroll with the pointer resting over the items, p50/p95: grid Chrome 16.7/16.8 ms, Firefox 17.1/17.1 ms, WebKit 36/44 ms (software painting; Phase 16 list there 31/36 ms); a column with 5,000 items 16.7/16.8, 17.1/17.1, 16/17 ms; the list as in Phase 16 (16.7 / 17.1 / 31 ms). Not measured separately: the gallery's horizontal strip with 5,000 items (same cards and paging). Top bar and glass measured in `e2e/scroll_perf.py` (ADR 0017 §5) |
 | Screenshots updated | `docs/admin-screenshots/v3/` |
 | ADR | `docs/adr/0017-views-sprites-and-visual-refresh.md` |
-| Seek-bar frames in the player | **open** — the embed uses the browser's native controls; needs a custom control bar (public embed change); `thumbs.vtt` is produced. Owner decision pending |
+| Seek-bar frames in the player | **moved to a future phase** by the owner (2026-12-12): the embed uses the browser's native controls, and a custom control bar would change the public embed for every tenant; `thumbs.vtt` is produced for it (ROADMAP, "Kelajakdagi bosqichlar") |

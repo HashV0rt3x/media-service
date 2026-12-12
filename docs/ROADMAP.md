@@ -313,7 +313,7 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
   - Galereya — tepada katta oldindan ko'rish/pleyer, pastda scroll qilinadigan posterlar tasmasi, yon tomonda ma'lumotlar paneli.
   - To'rttalasida bir xil: tanlash, klaviatura navigatsiyasi, kontekst menyu, sudrab ko'chirish, fayl tashlab yuklash va rol tekshiruvlari.
 - Posterlar mavjud `videos/<id>/poster.jpg` dan, imzolangan qisqa muddatli URL'lar bilan.
-- Kadrlar bo'ylab oldindan ko'rish (panjara va galereya): worker har bir video uchun kadrlar listi (sprite sheet, har N soniyada bitta kichik JPEG/WebP kadr) va WebVTT indeks yaratadi, `videos/<id>/sprites/` ga yozadi; yangi videolar uchun avtomatik, mavjudlari uchun `mediactl sprites backfill` buyrug'i bilan (to'xtab qolsa davom ettiriladi). Kartochka ustida sichqoncha yurganda kadrlar almashadi; pleyerdagi seek-bar ustida ham shu kadrlar ko'rsatiladi.
+- Kadrlar bo'ylab oldindan ko'rish (panjara va galereya): worker har bir video uchun kadrlar listi (sprite sheet, har N soniyada bitta kichik JPEG/WebP kadr) va WebVTT indeks yaratadi, `videos/<id>/sprites/` ga yozadi; yangi videolar uchun avtomatik, mavjudlari uchun `mediactl sprites backfill` buyrug'i bilan (to'xtab qolsa davom ettiriladi). Kartochka ustida sichqoncha yurganda kadrlar almashadi. Pleyerdagi seek-bar ustidagi kadrlar keyinga qoldirildi (egasi qarori 2026-12-12): buning uchun o'z boshqaruv paneli kerak, u esa barcha tenantlarning ommaviy embed'ini o'zgartiradi — "Kelajakdagi bosqichlar"ga qarang; `thumbs.vtt` shu bosqichda yoziladi.
 - Vizual yangilanish (tiniq va o'qilishi oson qoladi):
   - Sayqallangan kartochkalar, silliq hover/fokus o'tishlari, lazy-load paytida skeleton, 3D ikonkali bo'sh holatlar, chiroyliroq holat belgilari, ishlov berilayotgan videolar uchun progress halqasi.
   - Ixtiyoriy yengil "shisha" effekti (backdrop blur) FAQAT suzuvchi qatlamlarda: scroll qilinganda yuqori asboblar paneli (o'lchovdan keyin blur'siz qoldirildi — Firefox'da panjarani silliqlikdan chiqardi; egasi qoidasi 2026-12-12, raqamlar ADR 0017 da), kontekst menyu, yuklash vidjeti, modal oynalar va tezkor ko'rish oynasi. Matn yoki jadval orqasida hech qachon blur yo'q; AA kontrast saqlanadi; `backdrop-filter` qo'llab-quvvatlanmasa yoki `prefers-reduced-transparency` yoqilgan bo'lsa — oddiy to'q fon; `prefers-reduced-motion` hurmat qilinadi.
@@ -323,6 +323,25 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
 - Tasdiqlangan B palitrasi, Go shablonlari + htmx (hx-boost), qat'iy CSP, o'zbekcha (standart) va inglizcha.
 
 **Tayyor mezoni:** to'rttala ko'rinish Chrome, Firefox va WebKit'da sichqoncha va klaviatura bilan ishlaydi; kadrlar bo'ylab oldindan ko'rish yangi va backfill qilingan videolarda ishlaydi; kontrast tekshiruvlari ikkala mavzuda o'tadi; yangi endpointlar rol/CSRF/tenantlararo testlar bilan qoplangan; skrinshotlar yangilangan; ADR yozilgan.
+
+---
+
+## Kelajakdagi bosqichlar
+
+Hali navbatga qo'yilmagan; boshlashdan oldin raqam beriladi va reja tasdiqlanadi.
+
+### Pleyer: o'z boshqaruv paneli va seek-bar ustidagi kadrlar
+
+**Maqsad:** seek-bar ustida sichqoncha yoki barmoq turgan joydagi kadr ko'rinadi (17-bosqichdan ko'chirildi, egasi qarori 2026-12-12).
+
+**Nega alohida:** embed pleyer brauzerning o'z boshqaruv elementlaridan foydalanadi, sahifa ularning seek-bar'i ustiga chiza olmaydi. O'z boshqaruv paneli esa barcha tenantlar uchun ommaviy embed'ni o'zgartiradi.
+
+**Vazifalar:**
+- O'z boshqaruv paneli: ijro/pauza, seek-bar, vaqt, ovoz, tezlik, sifat, audio va subtitr menyulari (13-bosqich), to'liq ekran (iOS native fullscreen bilan), klaviatura va ekran o'quvchilar, mobil qurilmalar.
+- Seek-bar ustidagi kadrlar 17-bosqichda yoziladigan `thumbs.vtt` va sprite'dan.
+- Kinescope bilan mos IFrame API (14-bosqich) va mavjud embed parametrlari o'zgarishsiz ishlaydi.
+
+**Tayyor mezoni:** Chrome, Firefox, WebKit va haqiqiy iPhone'da sichqoncha, klaviatura va sensor bilan ishlaydi; mavjud pleyer e2e testlari o'tadi; ADR yozilgan.
 
 ---
 

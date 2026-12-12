@@ -75,8 +75,8 @@ on the server, Uzbek first.
   the sheet loads on the first hover, the poster shows until it is there.
 - **Not done: frames over the player's seek bar.** The embed player uses the browser's native
   controls, whose seek bar a page cannot draw on. `thumbs.vtt` is written so a custom control bar
-  can use it; whether to build one (it changes the public embed for every tenant) is an open owner
-  decision.
+  can use it. Building one changes the public embed for every tenant, so the owner moved it to a
+  future phase of its own (2026-12-12; ROADMAP, "Kelajakdagi bosqichlar").
 
 ### 5. Glass only where it does not cost smoothness
 - Backdrop blur only on floating layers (menus, dialogs, the upload widget), with a solid
