@@ -117,17 +117,21 @@
   }
   window.uploadDrop = {
     entries: function (dt) {
-      var entries = [];
+      var dirs = [], out = [];
       if (dt.items && dt.items.length && dt.items[0].webkitGetAsEntry) {
-        // all entries synchronously: the item list is only valid during the event
+        // everything synchronously: the item list is only valid during the event. Top-level files
+        // come from getAsFile(), not entry.file(): WebKit rejects entry.file() with NotFoundError
+        // for a dropped file that has no path on disk, and the file would be lost.
         for (var i = 0; i < dt.items.length; i++) {
-          var en = dt.items[i].kind === "file" ? dt.items[i].webkitGetAsEntry() : null;
-          if (en) entries.push(en);
+          if (dt.items[i].kind !== "file") continue;
+          var en = dt.items[i].webkitGetAsEntry(), file = dt.items[i].getAsFile();
+          if (en && en.isDirectory) dirs.push(en);
+          else if (file) out.push({ file: file, path: file.name });
         }
+      } else {
+        out = Array.prototype.map.call(dt.files, function (f) { return { file: f, path: f.name }; });
       }
-      if (!entries.length) return Promise.resolve(Array.prototype.map.call(dt.files, function (f) { return { file: f, path: f.name }; }));
-      var out = [];
-      return Promise.all(entries.map(function (en) { return walk(en, out); })).then(function () { return out; });
+      return Promise.all(dirs.map(function (en) { return walk(en, out); })).then(function () { return out; });
     },
     hasFiles: function (dt) { return !!dt && Array.prototype.indexOf.call(dt.types || [], "Files") >= 0; }
   };

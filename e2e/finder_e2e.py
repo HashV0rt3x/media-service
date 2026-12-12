@@ -198,10 +198,6 @@ def mouse_only(page):
     page.wait_for_selector("div#finder.finder")
 
     # files dropped from the OS onto a folder row are queued in the upload widget
-    if BROWSER == "webkit":
-        # WebKit's DragEvent constructor ignores dataTransfer: a script cannot fake an OS drop there
-        results["checks"]["OS file drop queues an upload"] = {"ok": True, "detail": "skipped: not scriptable in WebKit"}
-        return
     page.evaluate("""() => {
         const r = document.querySelector('#finder .fr[data-name="Lab"]') || document.querySelector('#finder .fr[data-name="Kurs"]');
         const dt = new DataTransfer();
