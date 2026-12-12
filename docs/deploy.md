@@ -97,6 +97,76 @@ proxy, `/v1/uploads` must stream: no request buffering, HTTP/1.1 upstream, unlim
 size, and a read timeout that covers one chunk on a slow link; see
 `deploy/nginx/edge-proxy.conf.example` (an nginx server block to copy from) and ADR 0015.
 
+## HLS link hardening (Phase 18, ADR 0018)
+
+**Order.** nginx first, then the api: the new nginx accepts the old links and the new locked (`/l/`)
+and app (`/a/`) forms; an old nginx answers the new forms with 404. Roll back in reverse: api
+first, then nginx.
+
+**Before deploying nginx**, check the link secret: the image refuses to start unless it is at
+least 32 random bytes (64 hex characters, or 43+ in another encoding, no `"`, `$`, `\` or spaces).
+
+```sh
+docker exec $(docker ps -qf name=media_nginx) sh -c 'tr -d "\r\n" </run/secrets/media_secure_link_secret | wc -c'   # >= 64 for hex
+```
+
+If it is shorter, rotate it first (below). On a single server run with `docker compose` and an
+`.env` file, check `.env` instead:
+
+```sh
+grep '^SECURE_LINK_SECRET=' .env | cut -d= -f2- | tr -d '\r\n' | wc -c                      # >= 64 for hex
+```
+
+**Settings** (api; defaults in brackets):
+
+| Variable | Meaning |
+|---|---|
+| `HLS_LINK_TTL` [10m] | lifetime of the links of pages that run our player (embed, compat player, admin previews), 30s–1h; the player renews them before expiry |
+| `HLS_REFRESH_RATE_LIMIT_RPS` / `_BURST` [5 / 100] | link refreshes per client IP (all hosts together) |
+| `HLS_REFRESH_VIDEO_RATE_LIMIT_RPS` / `_BURST` [20 / 600] | link refreshes per video |
+
+A playing viewer renews about once per 8 minutes (10-minute links), so 5/s per IP covers ~2,400
+viewers behind one address (a school's NAT) and 20/s per video ~9,600 viewers of one video at the
+same time. Raise them for bigger audiences; a refused refresh is retried after 10 s while the
+current link still works.
+
+**The origin lock** is per tenant and off by default. A platform admin turns it on in
+`/admin/tenants/<id>` ("HLS link protection") or with
+`mediactl tenant set-hls-lock --id <tenant> --on` (audited). Keep it off until playback has been
+checked on real iPhones: iOS 17.1+ (hls.js) and iOS 17.0 or older (native HLS). Watch:
+
+- nginx `hls_json` lines with `"status":403,"link":"ok"`: refused by the lock, with `ua`;
+- `player_events_total{event="playback_refused"}` and the api's `player event` log lines;
+- `hls_link_refresh_total{result="refused"|"rate_limited"}`.
+
+Turning the lock off takes effect for new links at once; links already issued keep their mode
+until they expire (at most `HLS_LINK_TTL` for player pages).
+
+**Edge proxy / CDN** in front of nginx: forward the `Sec-Fetch-*` request headers, and do not cache
+`/hls/` responses unless the cache honours `Vary` (the locked and app links carry
+`Vary: Sec-Fetch-Site, Sec-Fetch-Dest`). Its access logs see link paths: keep them out of log
+storage, as nginx does.
+
+### Rotating the link secret
+
+nginx checks one secret, so a rotation invalidates every link issued before it. Players of our
+pages recover by themselves (a refused request is retried with a fresh link); `hls_url` links
+handed to apps through the API stop working and must be requested again. Do it at a quiet time:
+
+```sh
+openssl rand -hex 32 | docker secret create media_secure_link_secret_v2 -
+# Same deploy command as in "4. Deploy", with the new name (keep it in the deploy environment):
+SECURE_LINK_SECRET_NAME=media_secure_link_secret_v2 docker stack deploy --with-registry-auth -c deploy/stack.yml media
+docker service ps media_nginx media_api        # both running with the new secret
+docker secret rm media_secure_link_secret       # so a deploy without the variable fails loudly
+```
+
+The next rotation uses `_v3`, and so on.
+
+On a single server run with `docker compose`, the secret is `SECURE_LINK_SECRET` in `.env`: put the
+output of `openssl rand -hex 32` there and recreate both containers that use it,
+`docker compose up -d api nginx`.
+
 ## 5. First tenant
 
 ```sh

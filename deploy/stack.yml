@@ -239,6 +239,8 @@ secrets:
   media_db_url: {external: true}            # postgres://media:<pw>@postgres:5432/media?sslmode=disable
   media_pg_password: {external: true}
   media_token_secret: {external: true}      # >= 32 random characters
-  media_secure_link_secret: {external: true}
+  media_secure_link_secret:                 # >= 32 random bytes; rotation: docs/deploy.md
+    external: true
+    name: ${SECURE_LINK_SECRET_NAME:-media_secure_link_secret}
   media_webhook_key: {external: true}       # 32 bytes, hex or base64
   media_restic_password: {external: true}
