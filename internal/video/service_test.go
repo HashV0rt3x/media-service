@@ -52,6 +52,13 @@ func (r *recorder) EnqueuePurge(_ context.Context, _ pgx.Tx, id string) error {
 	return nil
 }
 
+func (r *recorder) EnqueueSprites(_ context.Context, _ pgx.Tx, id string, version int32) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.jobs = append(r.jobs, fmt.Sprintf("sprites:%s:%d", id, version))
+	return nil
+}
+
 func newTenant(t *testing.T, q *db.Queries, maxUpload, quota int64) db.Tenant {
 	t.Helper()
 	tn, err := q.CreateTenant(context.Background(), db.CreateTenantParams{

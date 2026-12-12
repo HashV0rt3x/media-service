@@ -22,10 +22,12 @@ import (
 	"media-service/internal/db"
 	"media-service/internal/folder"
 	"media-service/internal/logx"
+	"media-service/internal/playlink"
 	"media-service/internal/queue"
 	"media-service/internal/ratelimit"
 	"media-service/internal/storage"
 	"media-service/internal/tracks"
+	"media-service/internal/uploadactivity"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 	adminassets "media-service/web/admin"
@@ -60,6 +62,12 @@ type Deps struct {
 	WebhookMaxAttempts int
 	Log                *slog.Logger
 	Now                func() time.Time
+	// Uploads tracks in-flight upload bodies of admin-issued upload tokens (shared with the
+	// tus handler): progress feeds the session keepalive, Revoke stops them. May be nil.
+	Uploads *uploadactivity.Registry
+	// PageLinks mints the previews' short-lived HLS links and limits their refresh (Phase 18),
+	// shared with the other hosts; nil: one with the defaults.
+	PageLinks *playlink.Minter
 }
 
 // Server serves /admin.
@@ -104,6 +112,9 @@ func New(d Deps) (*Server, error) {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
+	if d.PageLinks == nil {
+		d.PageLinks = playlink.New(playlink.Config{Links: d.Links, Now: d.Now})
+	}
 	m := hmac.New(sha256.New, []byte(c.TokenSecret))
 	m.Write([]byte("admin-login-csrf"))
 	s := &Server{
@@ -146,12 +157,14 @@ func (s *Server) Handler() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAdmin, s.checkCSRF)
 		r.Post("/logout", s.logout)
+		r.Post("/session/keepalive", s.sessionKeepalive)
 		r.Get("/account", s.accountPage)
 		r.Post("/account/password", s.changePassword)
 		r.Post("/account/2fa/start", s.start2FA)
 		r.Post("/account/2fa/confirm", s.confirm2FA)
 		r.Post("/account/2fa/disable", s.disable2FA)
 		r.Post("/account/theme", s.setTheme)
+		r.Post("/account/prefs", s.savePrefs)
 
 		// Everything below: 2FA enrolled when required, then one permission per group. Object
 		// handlers additionally check the object's tenant against the session (404 outside it).
@@ -160,18 +173,26 @@ func (s *Server) Handler() http.Handler {
 			r.With(s.require(permViewContent)).Group(func(r chi.Router) {
 				r.Get("/", s.overview)
 				r.Get("/videos", s.videosPage)
+				r.Get("/videos/rows", s.finderRows)
 				r.Get("/videos/{id}", s.videoPage)
+				r.Get("/videos/{id}/quicklook", s.quickLook)
+				r.Post("/videos/{id}/hls-link", s.previewLink)
 			})
 			r.With(s.require(permUpload)).Group(func(r chi.Router) {
 				r.Get("/upload", s.uploadPage)
 				r.Post("/upload/create", s.uploadCreate)
 				r.Post("/upload/folders", s.ensureFolders)
 				r.Post("/upload/cancel", s.uploadCancel)
+				r.Post("/upload/token", s.uploadToken)
+				r.Get("/upload/langs", s.uploadLangs)
 			})
 			r.With(s.require(permEditContent)).Group(func(r chi.Router) {
 				r.Post("/videos/{id}/retry", s.retryVideo)
 				r.Post("/videos/{id}/delete", s.deleteVideo)
 				r.Post("/folders", s.createFolder)
+				r.Post("/items/move", s.moveItems)
+				r.Post("/items/delete", s.deleteItems)
+				r.Post("/videos/{id}/rename", s.renameVideo)
 				r.Post("/folders/{id}/rename", s.renameFolder)
 				r.Post("/folders/{id}/move", s.moveFolder)
 				r.Get("/folders/{id}/delete", s.deleteFolderPage)
@@ -217,6 +238,7 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/tenants/{id}", s.tenantPage)
 				r.Post("/tenants/{id}", s.updateTenant)
 				r.Post("/tenants/{id}/compat", s.setTenantCompat)
+				r.Post("/tenants/{id}/hls-lock", s.setTenantHLSLock)
 				r.Post("/tenants/{id}/logo", s.setLogo)
 				r.Post("/tenants/{id}/logo/clear", s.clearLogo)
 				r.Get("/tenants/{id}/logo.png", s.tenantLogo)
@@ -293,16 +315,18 @@ type pageData struct {
 	SidebarCollapsed bool
 	NavItems         []navItem
 	Can              map[string]bool // permissions of the current user (hiding only)
+	Prefs            UIPrefs         // validated per-user UI preferences (never the raw JSON)
 }
 
 func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
 	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version, Theme: "system",
-		Chunk: int64(s.Config.UploadChunkMB) << 20}
+		Chunk: int64(s.Config.UploadChunkMB) << 20, Prefs: defaultPrefs()}
 	if sess, ok := sessionFrom(r.Context()); ok {
 		pd.CSRF = sess.CSRFToken
 		if !sess.MFAPending { // a password-only session must not see navigation or account data
 			pd.Admin = &sess.Admin
 			pd.Theme = themeOf(pd.Admin)
+			pd.Prefs = prefsOf(pd.Admin)
 			for _, n := range navItems {
 				if can(pd.Admin, n.Perm) {
 					pd.NavItems = append(pd.NavItems, n)
@@ -355,6 +379,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if r.Header.Get("HX-Request") == "true" && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		// A page rendered for a boosted POST: keep the address (a reload must not repeat the POST
+		// or GET a POST-only route).
+		w.Header().Set("HX-Push-Url", "false")
+	}
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
 }
@@ -375,7 +404,14 @@ func redirect(w http.ResponseWriter, r *http.Request, target, msg string) {
 		target += sep + "msg=" + url.QueryEscape(msg)
 	}
 	if r.Header.Get("HX-Request") == "true" {
-		w.Header().Set("HX-Redirect", target)
+		// HX-Location swaps the page in place (uploads in this tab keep running); the sign-in
+		// pages are a different layout and need a full load.
+		if strings.HasPrefix(target, "/admin/login") {
+			w.Header().Set("HX-Redirect", target)
+		} else {
+			loc, _ := json.Marshal(map[string]string{"path": target, "target": "body"})
+			w.Header().Set("HX-Location", string(loc))
+		}
 		w.WriteHeader(http.StatusOK)
 		return
 	}

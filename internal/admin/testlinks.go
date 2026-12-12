@@ -36,6 +36,7 @@ func validTestLinkTTL(sec int) bool {
 // testLink is a freshly generated playback URL for one video.
 type testLink struct {
 	Kind        string    `json:"kind"` // embed | hls
+	Mode        string    `json:"mode"` // of an hls link: open, or app while the tenant's origin lock is on
 	URL         string    `json:"url"`
 	ExpiresAt   time.Time `json:"expires_at"`
 	ExpiresText string    `json:"expires_text"` // in the panel's time zone
@@ -117,14 +118,25 @@ func (s *Server) createTestLink(w http.ResponseWriter, r *http.Request) {
 		link.ExpiresAt = claims.ExpiresAt()
 		link.URL = base + "/embed/" + vid.ID + "?token=" + url.QueryEscape(tok)
 	case "hls":
+		// For VLC or an app: while the tenant's origin lock is on, an app link (the only one
+		// issued outside the API, ADR 0018: VPN + session, audited with its mode below).
+		lock, err := s.q.TenantHLSOriginLock(ctx, vid.TenantID)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		mode := auth.AppLinkMode(lock)
+		link.Mode = mode.String()
 		link.ExpiresAt = time.Unix(s.Now().Add(ttl).Unix(), 0)
-		link.URL = base + s.Links.Prefix(vid.ID, link.ExpiresAt) + "/master.m3u8"
+		link.URL = base + s.Links.PrefixFor(vid.ID, link.ExpiresAt, mode) + "/master.m3u8"
 	}
 	link.ExpiresAt = link.ExpiresAt.UTC()
 	link.ExpiresText = localTime(link.ExpiresAt)
-	s.auditT(r, &vid.TenantID, actor, "", "video.test_link", "video", vid.ID, map[string]any{
-		"kind": kind, "ttl_seconds": ttlSec, "expires_at": link.ExpiresAt.Format(time.RFC3339),
-	}, true)
+	details := map[string]any{"kind": kind, "ttl_seconds": ttlSec, "expires_at": link.ExpiresAt.Format(time.RFC3339)}
+	if link.Mode != "" {
+		details["link_mode"] = link.Mode
+	}
+	s.auditT(r, &vid.TenantID, actor, "", "video.test_link", "video", vid.ID, details, true)
 
 	if wantJSON {
 		writeJSON(w, http.StatusCreated, link)

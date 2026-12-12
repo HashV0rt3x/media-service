@@ -47,7 +47,7 @@ func splitList(s string) []string {
 
 func cmdTenant(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: mediactl tenant create|list|set-domains|set-limits")
+		return errors.New("usage: mediactl tenant create|list|set-domains|set-limits|set-watermark|set-compat|set-hls-lock")
 	}
 	q, closeDB, err := openQueries(ctx)
 	if err != nil {
@@ -123,6 +123,8 @@ func cmdTenant(ctx context.Context, args []string) error {
 		return cmdSetWatermark(ctx, q, args[1:])
 	case "set-compat":
 		return cmdTenantSetCompat(ctx, q, args[1:])
+	case "set-hls-lock":
+		return cmdTenantSetHLSLock(ctx, q, args[1:])
 	default:
 		return fmt.Errorf("unknown tenant action %q", args[0])
 	}

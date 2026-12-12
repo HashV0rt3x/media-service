@@ -173,3 +173,26 @@ func cmdTenantSetCompat(ctx context.Context, q *db.Queries, args []string) error
 	return printJSON(map[string]any{"id": t.ID, "compat_strict_done": t.CompatStrictDone, "compat_stable_hls_link": t.CompatStableHlsLink,
 		"compat_tokenless_embed": t.CompatTokenlessEmbed})
 }
+
+// cmdTenantSetHLSLock turns a tenant's HLS origin lock on or off (Phase 18, ADR 0018), audited
+// like the panel's switch. Also the operator's way to turn it off quickly from the server.
+func cmdTenantSetHLSLock(ctx context.Context, q *db.Queries, args []string) error {
+	fs := flag.NewFlagSet("tenant set-hls-lock", flag.ContinueOnError)
+	id := fs.String("id", "", "tenant id")
+	on := fs.Bool("on", false, "lock the tenant's HLS links to our player pages")
+	off := fs.Bool("off", false, "open links again (the default)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *id == "" || *on == *off {
+		return errors.New("usage: mediactl tenant set-hls-lock --id ID --on|--off")
+	}
+	prev, err := q.SetTenantHLSOriginLock(ctx, db.SetTenantHLSOriginLockParams{ID: *id, HlsOriginLock: *on})
+	if err != nil {
+		return fmt.Errorf("tenant %s: %w", *id, err)
+	}
+	if err := auditCLI(ctx, q, *id, "tenant.hls_origin_lock", "tenant", *id, map[string]any{"from": prev, "to": *on}); err != nil {
+		return err
+	}
+	return printJSON(map[string]any{"id": *id, "hls_origin_lock": *on, "previous": prev})
+}

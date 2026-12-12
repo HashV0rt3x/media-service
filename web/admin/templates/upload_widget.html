@@ -1,0 +1,64 @@
+{{define "upload-widget"}}
+{{/* The upload manager (uploader.js). hx-preserve keeps this element — and the uploads it shows —
+     across boosted page changes; it is visible only while uploads are running, paused or failed. */}}
+<section id="upload-widget" class="upw" hx-preserve="true" hidden aria-label="{{t "upw.region"}}" data-user="{{.Admin.ID}}"
+  data-msg-not-video="{{t "upload.not_video"}}" data-msg-error="{{t "upload.error"}}"
+  data-msg-st-queued="{{t "upload.st_queued"}}" data-msg-st-creating="{{t "upload.st_creating"}}" data-msg-st-uploading="{{t "upload.st_uploading"}}"
+  data-msg-st-paused="{{t "upload.st_paused"}}" data-msg-st-done="{{t "upload.st_done"}}" data-msg-st-failed="{{t "upload.st_failed"}}"
+  data-msg-st-skipped="{{t "upload.st_skipped"}}" data-msg-st-waiting="{{t "upload.st_waiting"}}" data-msg-st-duplicate="{{t "upload.st_duplicate"}}"
+  data-msg-st-matched="{{t "upload.st_matched"}}"
+  data-msg-summary="{{t "upload.summary"}}" data-msg-waiting-note="{{t "upload.waiting_note"}}" data-msg-dup-text="{{t "upload.dup_text"}}"
+  data-msg-dup-skipped="{{t "upload.dup_skipped"}}" data-msg-open="{{t "upload.open_video"}}" data-msg-retry="{{t "upload.retry"}}"
+  data-msg-no-match="{{t "upload.no_match"}}" data-msg-no-lang="{{t "upload.no_lang"}}" data-msg-unknown-lang="{{t "upload.unknown_lang"}}"
+  data-msg-sidecar-sub="{{t "upload.sidecar_sub"}}" data-msg-sidecar-audio="{{t "upload.sidecar_audio"}}" data-msg-attached="{{t "upload.attached"}}"
+  data-msg-parent-gone="{{t "upload.parent_gone"}}" data-msg-progress="{{t "upload.progress"}}" data-msg-eta="{{t "upload.eta"}}"
+  data-msg-cancel="{{t "upload.cancel"}}" data-msg-cancel-all="{{t "upload.cancel_all_confirm"}}" data-msg-other-tab="{{t "upload.other_tab"}}"
+  data-msg-count="{{t "upw.count"}}" data-msg-interrupted="{{t "upw.interrupted"}}" data-msg-not-in-queue="{{t "upw.not_in_queue"}}"
+  data-msg-revoked="{{t "upw.revoked"}}" data-msg-session-ended="{{t "upw.session_ended"}}" data-msg-logout-confirm="{{t "upw.logout_confirm"}}"
+  data-msg-all-done="{{t "upw.all_done"}}" data-msg-stalled="{{t "upw.stalled"}}" data-msg-expand="{{t "upw.expand"}}" data-msg-collapse="{{t "upw.collapse"}}"
+  data-msg-dropped="{{t "upw.dropped"}}" data-msg-root="{{t "upw.root"}}">
+  <div class="upw-bar">
+    <button type="button" class="upw-main" data-upw="toggle" aria-expanded="false" aria-controls="upw-panel" title="{{t "upw.expand"}}">
+      <span class="upw-ring" aria-hidden="true"><svg viewBox="0 0 36 36" focusable="false"><circle class="upw-ring-bg" cx="18" cy="18" r="15.5"></circle><circle class="upw-ring-fg" cx="18" cy="18" r="15.5" pathLength="100"></circle></svg>{{icon "upload"}}</span>
+      <span class="upw-label"><strong class="upw-count">{{t "upw.title"}}</strong><span class="upw-sub"></span></span>
+      <span class="upw-chev">{{icon "chevron-up"}}</span>
+    </button>
+    <button type="button" class="icon-btn upw-min-btn" data-upw="minimize" aria-label="{{t "upw.minimize"}}" title="{{t "upw.minimize"}}">{{icon "minus"}}</button>
+  </div>
+  <div class="upw-panel" id="upw-panel" hidden>
+    <div class="upw-notice flash" data-upw-notice hidden>{{icon "triangle-alert"}}<div>
+      <p data-upw-notice-text></p>
+      <div class="upw-notice-actions">
+        <button class="btn btn-sm btn-primary" type="button" data-upw="pick-files">{{icon "upload"}}<span>{{t "upw.choose_files"}}</span></button>
+        <button class="btn btn-sm" type="button" data-upw="pick-folder">{{icon "folder-plus"}}<span>{{t "upw.choose_folder"}}</span></button>
+        <a class="btn btn-sm" href="/admin/login" hx-boost="false" data-upw-signin hidden>{{t "upw.sign_in"}}</a>
+      </div>
+    </div></div>
+    <div class="upw-head">
+      <p class="upw-summary small muted" data-upw-summary aria-live="polite"></p>
+      <div class="upw-actions">
+        <button class="icon-btn" type="button" data-q="pause" aria-label="{{t "upload.pause_all"}}" title="{{t "upload.pause_all"}}">{{icon "pause"}}</button>
+        <button class="icon-btn" type="button" data-q="resume" aria-label="{{t "upload.resume_all"}}" title="{{t "upload.resume_all"}}">{{icon "play"}}</button>
+        <button class="icon-btn" type="button" data-q="retry" aria-label="{{t "upload.retry_failed"}}" title="{{t "upload.retry_failed"}}">{{icon "rotate-ccw"}}</button>
+        <button class="icon-btn upw-danger" type="button" data-q="cancel" aria-label="{{t "upload.cancel_all"}}" title="{{t "upload.cancel_all"}}">{{icon "x"}}</button>
+        <a class="icon-btn" href="/admin/videos" data-upw-folder aria-label="{{t "upw.open_folder"}}" title="{{t "upw.open_folder"}}">{{icon "folder"}}</a>
+      </div>
+    </div>
+    <ul class="uploads upw-list" data-upw-list></ul>
+  </div>
+  <input type="file" multiple hidden data-upw-files accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.mpg,.mpeg,.ts,.mts,.m2ts,.3gp,.wmv,.flv,.ogv,.srt,.vtt,.m4a,.mp3,.aac,.wav,.ogg,.opus,.flac,.mka">
+  <input type="file" webkitdirectory multiple hidden data-upw-dir>
+  <dialog id="dup-dialog" aria-labelledby="dup-title">
+    <form method="dialog" class="form" hx-boost="false">
+      <h2 id="dup-title">{{t "upload.dup_title"}}</h2>
+      <p id="dup-text"></p>
+      <label class="check"><input type="checkbox" id="dup-all"> {{t "upload.dup_all"}}</label>
+      <div class="actions">
+        <button class="btn" value="skip">{{t "upload.dup_skip"}}</button>
+        <button class="btn btn-danger" value="replace">{{t "upload.dup_replace"}}</button>
+        <button class="btn btn-primary" value="keep">{{t "upload.dup_keep"}}</button>
+      </div>
+    </form>
+  </dialog>
+</section>
+{{end}}

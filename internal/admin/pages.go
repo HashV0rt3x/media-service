@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -199,27 +200,22 @@ func (s *Server) tenantPage(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
 		return
 	}
-	stats, err := s.q.AdminTenantStats(r.Context(), nil) // platform_admin only (route permission)
+	// The tenant row itself (every setting, e.g. the compat switches), the stats only for counts.
+	t, err := s.q.GetTenant(r.Context(), id) // platform_admin only (route permission)
+	if errors.Is(err, pgx.ErrNoRows) {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	var v *tenantView
-	for _, t := range stats {
-		if t.ID == id {
-			v = &tenantView{
-				Tenant: db.Tenant{ID: t.ID, Name: t.Name, AllowedDomains: t.AllowedDomains, MaxUploadBytes: t.MaxUploadBytes,
-					MaxDurationSeconds: t.MaxDurationSeconds, StorageQuotaBytes: t.StorageQuotaBytes, CreatedAt: t.CreatedAt,
-					UpdatedAt: t.UpdatedAt, BurninLogoKey: t.BurninLogoKey, BurninPosition: t.BurninPosition,
-					BurninOpacity: t.BurninOpacity, BurninScale: t.BurninScale},
-				UsedBytes: t.UsedBytes, VideoCount: t.VideoCount, APIKeyCount: t.ActiveKeys,
-			}
-		}
-	}
-	if v == nil {
-		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+	stats, err := s.q.AdminTenantStats(r.Context(), &id)
+	if err != nil || len(stats) != 1 {
+		s.internal(w, r, fmt.Errorf("tenant stats: %d rows: %w", len(stats), err))
 		return
 	}
+	v := &tenantView{Tenant: t, UsedBytes: stats[0].UsedBytes, VideoCount: stats[0].VideoCount, APIKeyCount: stats[0].ActiveKeys}
 	v.Domains = strings.Join(v.Tenant.AllowedDomains, "\n")
 	v.MaxUploadGB = gb(v.Tenant.MaxUploadBytes)
 	v.QuotaGB = gb(v.Tenant.StorageQuotaBytes)
@@ -492,153 +488,40 @@ func (s *Server) setTenantCompat(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/admin/tenants/"+id, "ok.saved")
 }
 
+// pageLinkMode is the link mode of admin previews of tenantID's videos: the tenant's origin lock
+// decides (ADR 0018). If the setting cannot be read, locked: same-origin admin pages play those too.
+func (s *Server) pageLinkMode(ctx context.Context, tenantID string) auth.LinkMode {
+	lock, err := s.q.TenantHLSOriginLock(ctx, tenantID)
+	if err != nil {
+		logx.From(ctx).Error("admin: read the HLS origin lock", "tenant_id", tenantID, "err", err)
+		return auth.LinkLocked
+	}
+	return auth.PageLinkMode(lock)
+}
+
+// setTenantHLSLock turns a tenant's HLS origin lock on or off (Phase 18, ADR 0018). Platform
+// admins only (permManageTenants); audited with the value before and after.
+func (s *Server) setTenantHLSLock(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if !validID(id) {
+		s.notFound(w, r)
+		return
+	}
+	on := r.PostFormValue("hls_origin_lock") == "1"
+	prev, err := s.q.SetTenantHLSOriginLock(r.Context(), db.SetTenantHLSOriginLockParams{ID: id, HlsOriginLock: on})
+	if errors.Is(err, pgx.ErrNoRows) {
+		s.notFound(w, r)
+		return
+	}
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.auditT(r, &id, s.actor(r), "", "tenant.hls_origin_lock", "tenant", id, map[string]any{"from": prev, "to": on}, true)
+	redirect(w, r, "/admin/tenants/"+id, "ok.saved")
+}
+
 // ---- videos ---------------------------------------------------------------------------------
-
-type videosView struct {
-	Videos     []db.AdminSearchVideosRow
-	Tenants    []db.AdminTenantStatsRow
-	F          videoFilter
-	NextCursor string
-	Statuses   []string
-	// Folder browsing (one tenant, no search filters): current folder, its path and children.
-	Browsing   bool
-	Folder     *db.Folder
-	Crumbs     []db.FolderAncestorsRow
-	Subfolders []db.ListChildFoldersRow
-	MoveTo     []db.FolderPathsRow // destinations for "move folder"
-	TenantName string
-}
-
-type videoFilter struct {
-	Tenant, Folder, Status, Q, From, To string
-	Deleted                             bool
-}
-
-// searching: any filter beyond tenant/folder turns browsing into a flat search.
-func (f videoFilter) searching() bool {
-	return f.Status != "" || f.Q != "" || f.From != "" || f.To != "" || f.Deleted
-}
-
-func (f videoFilter) query(cursor string) string {
-	v := url.Values{}
-	for k, val := range map[string]string{"tenant": f.Tenant, "folder": f.Folder, "status": f.Status, "q": f.Q, "from": f.From, "to": f.To, "cursor": cursor} {
-		if val != "" {
-			v.Set(k, val)
-		}
-	}
-	if f.Deleted {
-		v.Set("deleted", "1")
-	}
-	return v.Encode()
-}
-
-func parseDate(s string) *time.Time {
-	t, err := time.ParseInLocation("2006-01-02", s, time.Local)
-	if err != nil {
-		return nil
-	}
-	return &t
-}
-
-func (s *Server) videosPage(w http.ResponseWriter, r *http.Request) {
-	qv := r.URL.Query()
-	f := videoFilter{Tenant: qv.Get("tenant"), Folder: qv.Get("folder"), Status: qv.Get("status"), Q: strings.TrimSpace(qv.Get("q")),
-		From: qv.Get("from"), To: qv.Get("to"), Deleted: qv.Get("deleted") == "1"}
-	scope := s.scope(r)
-	if scope != nil {
-		f.Tenant = *scope // the tenant filter of a tenant user is always their own tenant
-	}
-	v := videosView{F: f}
-	var folder *db.Folder
-	if f.Folder != "" {
-		fd, ok := s.folderInScope(r, f.Folder)
-		if !ok {
-			s.notFound(w, r)
-			return
-		}
-		folder, f.Tenant = &fd, fd.TenantID
-		v.F = f
-	}
-	p := db.AdminSearchVideosParams{Lim: 51, IncludeDeleted: f.Deleted}
-	if validID(f.Tenant) {
-		p.TenantID = &f.Tenant
-		if !f.searching() { // browse one folder (or the root) of one tenant
-			v.Browsing, v.Folder = true, folder
-			p.InFolder = true
-			if folder != nil {
-				p.FolderID = &folder.ID
-			}
-		}
-	}
-	for _, st := range video.AllStatuses {
-		if string(st) == f.Status {
-			p.Status = &f.Status
-		}
-	}
-	if f.Q != "" && len(f.Q) <= 100 {
-		p.Q = &f.Q
-	}
-	if t := parseDate(f.From); t != nil {
-		p.Since = t
-	}
-	if t := parseDate(f.To); t != nil {
-		end := t.Add(24 * time.Hour)
-		p.Until = &end
-	}
-	if c := qv.Get("cursor"); c != "" {
-		ts, id, ok := strings.Cut(c, "_")
-		us, err := strconv.ParseInt(ts, 10, 64)
-		if ok && err == nil && validID(id) {
-			t := time.UnixMicro(us)
-			p.CursorCreatedAt, p.CursorID = &t, &id
-		}
-	}
-	vs, err := s.q.AdminSearchVideos(r.Context(), p)
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	if v.Browsing {
-		ctx := r.Context()
-		var parent *string
-		if folder != nil {
-			parent = &folder.ID
-			if v.Crumbs, err = s.q.FolderAncestors(ctx, folder.ID); err != nil {
-				s.internal(w, r, err)
-				return
-			}
-		}
-		if v.Subfolders, err = s.q.ListChildFolders(ctx, db.ListChildFoldersParams{TenantID: f.Tenant, ParentID: parent}); err != nil {
-			s.internal(w, r, err)
-			return
-		}
-		if folder != nil && can(s.actor(r), permEditContent) {
-			if v.MoveTo, err = s.q.FolderPaths(ctx, f.Tenant); err != nil {
-				s.internal(w, r, err)
-				return
-			}
-		}
-		if t, err := s.q.GetTenant(ctx, f.Tenant); err == nil {
-			v.TenantName = t.Name
-		}
-	}
-	if len(vs) > 50 {
-		vs = vs[:50]
-		last := vs[len(vs)-1]
-		v.NextCursor = f.query(strconv.FormatInt(last.CreatedAt.UnixMicro(), 10) + "_" + last.ID)
-	}
-	v.Videos = vs
-	for _, st := range video.AllStatuses {
-		v.Statuses = append(v.Statuses, string(st))
-	}
-	if v.Tenants, err = s.q.AdminTenantStats(r.Context(), scope); err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	pd := s.base(r, "videos", "nav.videos")
-	pd.Data = v
-	s.render(w, r, http.StatusOK, "videos", pd)
-}
 
 type jobAttempt struct {
 	ID          int64
@@ -666,6 +549,7 @@ type videoView struct {
 	HLSPath    string
 	PosterPath string
 	Viewer     string
+	ExpiresIn  int // of the preview link: the player renews it at /admin/videos/{id}/hls-link
 	CanRetry   bool
 	SourceOK   bool
 	Playable   bool     // ready and not deleted: preview and test links
@@ -759,11 +643,11 @@ func (s *Server) renderVideo(w http.ResponseWriter, r *http.Request, vid db.Vide
 	st := video.Status(vid.Status)
 	v.CanRetry = vid.DeletedAt == nil && ((st == video.StatusFailed && v.SourceOK) || st == video.StatusUploaded || st == video.StatusProcessing)
 	if st == video.StatusReady && vid.DeletedAt == nil {
-		// Short-lived, same-origin preview link; viewer id = the admin.
-		prefix := s.Links.Prefix(id, s.Now().Add(15*time.Minute))
-		v.HLSPath = prefix + "/master.m3u8"
+		// Short-lived, same-origin preview link, renewed by the player; viewer id = the admin.
+		link := s.previewLinkFor(ctx, id, vid.TenantID)
+		v.HLSPath, v.ExpiresIn = link.Prefix+"/master.m3u8", link.ExpiresIn
 		if vid.HasPoster {
-			v.PosterPath = prefix + "/poster.jpg"
+			v.PosterPath = link.Prefix + "/poster.jpg"
 		}
 		if sess, ok := sessionFrom(ctx); ok {
 			v.Viewer = "admin:" + sess.Admin.Email
@@ -832,7 +716,6 @@ type uploadView struct {
 	Folders    []db.FolderPathsRow
 	FolderID   string                  // destination ("" = the tenant's root)
 	Crumbs     []db.FolderAncestorsRow // path of the destination folder
-	LangAlias  string                  // JSON: language tag in file names → ISO 639-1 (sidecars)
 	LangNames  string                  // JSON: ISO 639-1 → endonym
 }
 
@@ -860,7 +743,7 @@ func (s *Server) uploadPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := uploadView{Tenants: ts}
-	v.LangAlias, v.LangNames = sidecarLanguages()
+	_, v.LangNames = sidecarLanguages()
 	// "Upload here" from a folder view: the folder is the destination and decides the tenant. A
 	// folder outside the user's tenant (or a malformed id) is not found — never a silent fallback.
 	if fid := r.URL.Query().Get("folder"); fid != "" {
@@ -938,6 +821,23 @@ func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 	case "keep":
 		mode = video.DuplicateKeep
 	}
+	// adopt=1: the browser was reloaded while an earlier create for this item was in flight and
+	// never learned its id. Hand back that video (same admin, folder, title and size, upload never
+	// started) instead of reporting it as a duplicate of itself and leaving an orphan behind.
+	if r.PostFormValue("adopt") == "1" {
+		if a := s.actor(r); a != nil {
+			id, err := s.q.FindAdoptableUpload(r.Context(), db.FindAdoptableUploadParams{TenantID: tid, FolderID: folderID,
+				Title: title, Size: size, AdminID: &a.ID})
+			if err == nil {
+				s.uploadCreated(w, r, tid, id, title, size, folderID, nil, true)
+				return
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				s.internal(w, r, err)
+				return
+			}
+		}
+	}
 	v, replaced, err := s.Videos.CreateIn(r.Context(), video.CreateParams{TenantID: tid, FolderID: folderID, Title: title, SizeBytes: &size, OnDuplicate: mode})
 	if errors.Is(err, video.ErrDuplicate) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "duplicate", "duplicate": true, "title": title})
@@ -952,16 +852,25 @@ func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, code, map[string]string{"error": err.Error()})
 		return
 	}
-	tok, claims, err := s.Signer.Sign(auth.KindUpload, auth.Claims{VideoID: v.ID, TenantID: tid}, 24*time.Hour)
+	s.uploadCreated(w, r, tid, v.ID, v.Title, size, folderID, replaced, false)
+}
+
+// uploadCreated answers a successful uploadCreate: a fresh upload token for the video, audited.
+func (s *Server) uploadCreated(w http.ResponseWriter, r *http.Request, tid, id, title string, size int64, folderID *string,
+	replaced []string, adopted bool) {
+	tok, claims, err := s.signUpload(r, auth.Claims{VideoID: id, TenantID: tid})
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	s.auditT(r, &tid, s.actor(r), "", "video.upload.create", "video", v.ID, map[string]any{"tenant_id": tid, "title": v.Title,
-		"size": size, "folder_id": folderID, "replaced": replaced}, true)
+	details := map[string]any{"tenant_id": tid, "title": title, "size": size, "folder_id": folderID, "replaced": replaced}
+	if adopted {
+		details["adopted"] = true
+	}
+	s.auditT(r, &tid, s.actor(r), "", "video.upload.create", "video", id, details, true)
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"video_id": v.ID, "title": v.Title, "upload_url": "/v1/uploads/", "upload_token": tok, "expires_at": claims.ExpiresAt().UTC(),
-		"video_url": "/admin/videos/" + v.ID,
+		"video_id": id, "title": title, "upload_url": "/v1/uploads/", "upload_token": tok, "expires_at": claims.ExpiresAt().UTC(),
+		"video_url": "/admin/videos/" + id, "adopted": adopted,
 	})
 }
 

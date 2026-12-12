@@ -49,7 +49,7 @@ sleep 2
 
 export DATABASE_URL="postgres://postgres:e2e@127.0.0.1:$PG_PORT/postgres?sslmode=disable"
 export MEDIA_ROOT=$WORK/media HTTP_ADDR=127.0.0.1:$API_PORT TRUST_PROXY_HEADERS=true LOG_FORMAT=text LOG_LEVEL=warn
-export SECURE_LINK_SECRET=$(openssl rand -hex 24) TOKEN_SECRET=$(openssl rand -hex 24) WEBHOOK_ENCRYPTION_KEY=$(openssl rand -hex 32)
+export SECURE_LINK_SECRET=$(openssl rand -hex 32) TOKEN_SECRET=$(openssl rand -hex 24) WEBHOOK_ENCRYPTION_KEY=$(openssl rand -hex 32)
 export ADMIN_ENABLED=true ADMIN_REQUIRE_2FA=false PUBLIC_BASE_URL=https://localhost:$PROXY_PORT
 export MAX_UPLOAD_BYTES=$((8 << 30)) UPLOAD_CHUNK_MB=$CHUNK_MB PUBLIC_RATE_LIMIT_RPS=200 PUBLIC_RATE_LIMIT_BURST=1000
 rm -rf "$WORK/media"/*

@@ -526,6 +526,9 @@ func funcsFor(lang string) template.FuncMap {
 			}
 			return *i
 		},
+		"seq": func(n int) []int { // {{range seq 6}}: repeat markup (skeleton placeholders)
+			return make([]int, min(max(n, 0), 64))
+		},
 		"dur": func(f *float64) string {
 			if f == nil {
 				return "—"
@@ -554,7 +557,7 @@ func parsePages() (map[string]*template.Template, error) {
 	for _, p := range []string{"login", "totp", "error", "overview", "tenants", "tenant", "apikeys", "videos", "video",
 		"upload", "webhooks", "webhook", "audit", "account", "users", "user", "invite", "folder_delete"} {
 		t, err := template.New(p).Funcs(baseFuncs).ParseFS(adminassets.Templates,
-			"templates/layout.html", "templates/sprite.html", "templates/"+p+".html")
+			"templates/layout.html", "templates/sprite.html", "templates/upload_widget.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", p, err)
 		}

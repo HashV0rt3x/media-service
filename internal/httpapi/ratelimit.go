@@ -19,12 +19,12 @@ func newLimiter(rps float64, burst int) *limiter { return ratelimit.New(rps, bur
 
 var rateLimited = prometheus.NewCounterVec(prometheus.CounterOpts{
 	Name: "http_rate_limited_total",
-	Help: "Requests rejected with 429 by scope (api_key, playback, public, auth_fail).",
+	Help: "Requests rejected with 429 by scope (api_key, playback, public, auth_fail, hls_refresh).",
 }, []string{"scope"})
 
 func init() {
 	prometheus.MustRegister(rateLimited)
-	for _, s := range []string{"api_key", "playback", "public", "auth_fail"} {
+	for _, s := range []string{"api_key", "playback", "public", "auth_fail", "hls_refresh"} {
 		rateLimited.WithLabelValues(s)
 	}
 }

@@ -611,3 +611,82 @@ func TestReplace(t *testing.T) {
 		t.Fatalf("compat statuses %q", compat)
 	}
 }
+
+// TestSprites: a video that becomes fully ready gets its hover-preview frames by itself (a job
+// enqueued with the state change); a job for another version does nothing; the backfill query
+// finds videos without current frames.
+func TestSprites(t *testing.T) {
+	h := newHarness(t, 0)
+	ctx := context.Background()
+	id := h.upload(t, "sample_720p.mp4")
+	q := db.New(h.pool)
+	missing := func() []string {
+		rows, err := q.VideosMissingSprites(ctx, db.VideosMissingSpritesParams{After: "00000000-0000-0000-0000-000000000000", Lim: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		return ids
+	}
+	h.start(t)
+	v := h.waitFinal(t, []string{id}, 2*time.Minute)[id]
+	if v.Status != "ready" || v.Partial {
+		t.Fatalf("video %s partial=%v", v.Status, v.Partial)
+	}
+	deadline := time.Now().Add(time.Minute)
+	for {
+		if v, _ = q.GetVideo(ctx, id); v.SpriteVersion != nil || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if v.SpriteVersion == nil || *v.SpriteVersion != 0 || v.SpriteCount == nil {
+		t.Fatalf("sprites not recorded: version=%v count=%v", v.SpriteVersion, v.SpriteCount)
+	}
+	n, _ := transcode.SpritePlan(*v.DurationSeconds)
+	if c := int(*v.SpriteCount); c < 1 || c > n {
+		t.Fatalf("%d frames, plan %d", c, n)
+	}
+	f, err := h.store.Open(ctx, storage.SpritesKey(id, 0, "sprite.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := jpeg.DecodeConfig(f)
+	_ = f.Close()
+	cols := min(int(*v.SpriteCount), transcode.SpriteCols)
+	rows := (int(*v.SpriteCount) + cols - 1) / cols
+	if err != nil || cfg.Width != cols*transcode.SpriteW || cfg.Height != rows*transcode.SpriteH {
+		t.Fatalf("sheet %dx%d (%v), want %dx%d", cfg.Width, cfg.Height, err, cols*transcode.SpriteW, rows*transcode.SpriteH)
+	}
+	vf, err := h.store.Open(ctx, storage.SpritesKey(id, 0, "thumbs.vtt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vtt, _ := io.ReadAll(vf)
+	_ = vf.Close()
+	if !strings.HasPrefix(string(vtt), "WEBVTT") || strings.Count(string(vtt), "-->") != int(*v.SpriteCount) {
+		t.Fatalf("index:\n%s", vtt)
+	}
+	if ids := missing(); len(ids) != 0 {
+		t.Fatalf("backfill would redo %v", ids)
+	}
+	// a job for a version the video does not have: nothing happens
+	w := &transcode.SpritesWorker{Pool: h.pool, Store: h.store, Tools: h.tools, WorkDir: t.TempDir(), Log: h.log}
+	if err := w.Work(ctx, &river.Job[queue.SpritesArgs]{JobRow: &rivertype.JobRow{ID: 5, Kind: "sprites", Attempt: 1, MaxAttempts: 3},
+		Args: queue.SpritesArgs{VideoID: id, Version: 7}}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := h.store.Exists(ctx, storage.SpritesKey(id, 7, "sprite.jpg")); ok {
+		t.Fatal("frames written for a version the video does not have")
+	}
+	// frames of an old version do not count: the backfill picks the video up again
+	if _, err := h.pool.Exec(ctx, `UPDATE videos SET version = 1 WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if ids := missing(); len(ids) != 1 || ids[0] != id {
+		t.Fatalf("backfill after a version change: %v", ids)
+	}
+}

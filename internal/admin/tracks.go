@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -290,7 +289,7 @@ func (s *Server) createAudio(w http.ResponseWriter, r *http.Request) {
 		s.trackFail(w, r, vid, err)
 		return
 	}
-	tok, _, err := s.Signer.Sign(auth.KindUpload, auth.Claims{VideoID: vid.ID, TenantID: vid.TenantID, TrackID: t.ID}, 24*time.Hour)
+	tok, _, err := s.signUpload(r, auth.Claims{VideoID: vid.ID, TenantID: vid.TenantID, TrackID: t.ID})
 	if err != nil {
 		s.internal(w, r, err)
 		return

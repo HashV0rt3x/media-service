@@ -63,6 +63,7 @@ type Event struct {
 type Jobs interface {
 	EnqueueTranscode(ctx context.Context, tx pgx.Tx, videoID string) error
 	EnqueuePurge(ctx context.Context, tx pgx.Tx, videoID string) error
+	EnqueueSprites(ctx context.Context, tx pgx.Tx, videoID string, version int32) error
 }
 
 // Events publishes lifecycle events (webhooks) inside the caller's transaction.
@@ -496,6 +497,12 @@ func (s *Service) transitionTx(ctx context.Context, tx pgx.Tx, v db.Video, to St
 	if evType != "" && s.events != nil {
 		if err := s.events.Publish(ctx, tx, nv.TenantID, Event{Type: evType, Video: nv}); err != nil {
 			return db.Video{}, fmt.Errorf("publish event: %w", err)
+		}
+	}
+	// fully ready: the hover-preview frames are made from the finished renditions
+	if to.Status == StatusReady && !to.Partial && s.jobs != nil {
+		if err := s.jobs.EnqueueSprites(ctx, tx, nv.ID, nv.Version); err != nil {
+			return db.Video{}, err
 		}
 	}
 	if s.events != nil {

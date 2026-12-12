@@ -5,12 +5,14 @@
 
 ## Status
 
-- **Current phase:** 15 — Customer documentation page (branch `feat/docs-site`, from
-  `feat/kinescope-compat`). Plan approved 2026-12-02; done 2026-12-02 (see "Phase 15" at the end).
+- **Current phase:** none in progress. Phase 18 (HLS link hardening) done 2026-12-12, Phase 17
+  done 2026-12-12 (seek-bar frames moved to a future phase), Phase 16 done 2026-12-12, Phase 15
+  done 2026-12-02. Phases 16–18 reach `main` together through PR #3 (2026-12-13).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
   were replaced by it).
-- **Branch:** `feat/admin-ui` (from `feat/roadmap`; `main` holds only docs/ARCHITECTURE.md + ROADMAP)
+- **Branch:** `main`. Phases 16–18 were built on stacked branches (`feat/upload-manager-finder` →
+  `feat/views-refresh` → `feat/hls-link-hardening`) and merged with PR #3; the branches are kept.
 
 | Phase | Title | Status |
 |------:|-------|--------|
@@ -30,6 +32,9 @@
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
 | 14 | Kinescope-compatible API (VOD core) + importer | done (2026-12-02) |
 | 15 | Customer documentation page | done (2026-12-02) |
+| 16 | Persistent upload manager + Finder-style browser | done |
+| 17 | Multiple views + visual refresh | done (2026-12-12; seek-bar frames moved to a future phase) |
+| 18 | HLS link hardening (origin lock, short-lived links) | done (2026-12-12) |
 
 ## Environment (Phase 0)
 
@@ -1690,3 +1695,269 @@ the full decision record.
 Not done here: the TLS proxy on the VPS in front of production still has 300 s proxy timeouts
 and the default `client_body_timeout`; `deploy/nginx/edge-proxy.conf.example` is the block to
 apply there (owner's server).
+
+## Phase 16 — Persistent upload manager + Finder-style browser (branch `feat/upload-manager-finder`)
+
+Plan approved 2026-12-12 with these owner conditions:
+- `ui_prefs` (jsonb): allowlisted schema only — `view` (`list`|`grid`|`columns`|`gallery`),
+  `expanded_folders` (folder UUIDs, max 500), sort column/direction, density, grid size —
+  validated on the server, max 16 KB, unknown keys rejected; raw `ui_prefs` is never rendered
+  into HTML.
+- Upload tokens: all of a user's active upload tokens are revoked immediately on logout,
+  account disable, role downgrade to viewer, or tenant removal; in-flight tus requests then fail
+  with a clear message in the widget. Tests.
+- Session keepalive during uploads: the idle timeout is extended only while bytes actually
+  progress (paused/stalled uploads do not keep the session alive); the 12 h absolute limit never
+  changes. Tests.
+- 200-item paging.
+
+### What was built
+- **Navigation without page loads** — `hx-boost` on the signed-in layout (links and GET forms),
+  `HX-Location` redirects after POSTs, title/sidebar/focus/scroll restored per history entry,
+  `historyCacheSize: 0` (no DOM snapshots with signed URLs in localStorage). All page scripts
+  are delegated or run from `htmx.onLoad`; the CSP is unchanged.
+- **Upload manager** (`web/admin/static/uploader.js`, `upload_widget.html`) — one queue per
+  user in localStorage, a floating widget kept across pages with `hx-preserve` (collapsed
+  "3/21 · 42%", expanded with per-file progress, speed, ETA, pause/resume, retry, cancel, "open
+  folder", minimized), tab title progress, `beforeunload` warning, logout confirmation. After a
+  reload: "N ta yuklash uzildi — …", re-choosing the files resumes each item from the server's
+  tus offset (`POST /admin/upload/token` for a fresh token).
+- **Upload tokens bound to the session** (commit `dc2b88f`): revoked on logout, disable,
+  downgrade to a role without upload, tenant removal and 2FA reset; in-flight PATCH bodies are
+  cut at once; the widget halts with a sign-in link. `POST /admin/session/keepalive` extends the
+  idle timeout only while bytes moved in the last 2 minutes; the 12 h absolute limit is fixed.
+- **ui_prefs** (commit `29b129c`): allowlisted schema, validated on the server, ≤ 16 KB,
+  unknown keys rejected, never rendered raw.
+- **Finder list** on the Videos page (`internal/admin/finder.go`, `queries/finder.sql`,
+  `videos.html`, `finder.js`) — ARIA treegrid with folders first, inline expand (remembered),
+  sortable columns (name, duration, size, status, languages, modified), 200-item pages loaded on
+  scroll, list/grid toggle (remembered), selection (click/Shift/Ctrl/Cmd/Ctrl+A), full keyboard
+  model, context and "…" menu, quick look dialog with the player, rename/move/delete dialogs,
+  copy embed link, upload here, drag-and-drop moves and OS file drops. Bulk JSON endpoints
+  `POST /admin/items/move` and `/admin/items/delete` check every item (scope, tenant, cycles)
+  before changing anything; everything is audited.
+- E2E: `e2e/run_admin_stack.sh` (isolated stack, optional per-tenant `SEED_SQL`, bandwidth
+  limit), `e2e/upload_manager_e2e.py`, `e2e/finder_e2e.py` + `e2e/finder_seed.sql` (5,000
+  videos), `e2e/folder_upload_e2e.py` adapted to the Finder. ADR 0016.
+
+### Found and fixed while verifying
+- The Finder's `htmx.onLoad` scanned every row for every inserted row (O(n²)): up to 500 ms
+  frames while pages loaded; now O(1) per row (≤ 100 ms).
+- WebKit scrolled the 5,000-row list at ~58 ms per frame: `content-visibility: auto` and
+  `user-select: none` on rows cost on every frame there, and so did a `<table>`; rows are now
+  CSS-grid `div`s without either (≈ 29 ms; Chrome/Firefox 16.7 ms).
+- htmx's settle step copied `style` attributes with `setAttribute`, which the CSP refuses
+  (console errors on every boosted navigation): `style` removed from `attributesToSettle`.
+- Re-choosing files after a reload attached a file to only one waiting item when the same file
+  was queued for two folders, and a normal add could resume another folder's item: matching
+  now resumes every waiting item from the widget, only the same destination otherwise.
+- A reload while `POST /admin/upload/create` was in flight left an orphan video and, on resume,
+  a "duplicate" prompt for the item's own video: the item now remembers `createPending` and
+  asks the server to adopt that video (`adopt=1`; same admin, folder, title and size, upload
+  never started; `TestUploadAdopt`).
+- Upload progress was stored only on state changes, so after a reload a file could show an old
+  percentage (Firefox, where one file often uploads alone): progress is now stored at most once
+  a second.
+- Found while building Phase 17: leaving a page with a player through a boosted link froze the
+  tab. The embed player's watermark guard (a MutationObserver that re-attaches the watermark)
+  kept re-attaching it inside the player once the player was no longer in the page — an endless
+  loop. The guard and the player's timers now stop when the player leaves the page.
+- Enter in the rename dialog cancelled it (Cancel is the default button); the role matrix's
+  rename case hit a video deleted earlier in the matrix; the grid's folder icon was stretched.
+
+### Phase 16 — Done when (verified 2026-12-12)
+| Criterion | Evidence |
+|---|---|
+| A 20-video nested folder upload continues across ≥ 5 admin pages and back/forward in Chrome, Firefox and WebKit | `e2e/upload_manager_e2e.py` (21 videos + 6 non-video files, 8 Mbit/s link): 5 boosted pages + back/back/forward, no page load, uploads progress meanwhile, all done — 14/14 checks in each browser (`docs/admin-screenshots/v2/phase16/upload-manager-e2e.out`) |
+| A reload offers to resume and continues from the server offset | same suite: "N ta yuklash uzildi" shown, the files re-chosen, the first PATCH after the reload carries `Upload-Offset` > 0 (Chrome 1,310,720, Firefox 6,568,957, WebKit 319,488 bytes), nothing re-uploaded from zero, all finished; `folder_upload_e2e.py` 15/15 in each browser |
+| Upload tokens revoked on logout/disable/downgrade/tenant removal; clear message | `TestUploadTokenRevocation`, `TestUploadRevokeInFlight`, `TestUploadTokenEndpointScope`; e2e: signing out in another tab halts the widget with "Yuklash ruxsati bekor qilindi …" and a sign-in link, the queue is kept |
+| Keepalive only while bytes move; 12 h absolute limit unchanged | `TestSessionKeepalive` |
+| ui_prefs allowlist, ≤ 16 KB, unknown keys rejected, never rendered raw | `TestUIPrefsEndpoint`, `prefs_test.go` |
+| The Finder works mouse-only and keyboard-only | `e2e/finder_e2e.py`: mouse (expand/collapse, Ctrl/Shift selection, menu, move, rename, drag-and-drop, delete, sort, grid, OS file drop) and keyboard (Tab, Home, arrows, Right/Left, Shift+Arrow, Space quick look, F2, Delete, Enter) — Chrome 40/40, Firefox 40/40, WebKit 39/39 (`finder-e2e.out`). Correction (Phase 17): WebKit skipped the OS file drop check on a wrong assumption; the drop really lost the file in WebKit (`entry.file()` rejects there), fixed in Phase 17 — now 40/40 in all three |
+| Drag-move respects roles | viewer: no draggable rows, no edit actions, Delete does nothing, a forged move is 403 (e2e); `TestFinderMove`, `TestFinderDeleteRename` (scope, cross-tenant 404, cycles 409, all-or-nothing) |
+| 5,000 items scroll smoothly | 5,000-video folder (`finder_seed.sql`): steady scroll p95 16.7 ms (Chrome), 17.1 ms (Firefox), 31 ms (WebKit, software rendering); loading all 25 pages while scrolling max frame 67 / 67 / 113 ms; select all 5,000 in 0.35 s |
+| Role, CSRF and cross-tenant tests extended | `TestRoleMatrix` and `TestIDORCrossTenant` with the new routes, `TestCSRFOnEveryStateChangingRoute` (walks every POST route), `TestFinderList`, `TestUploadAdopt` |
+| Screenshots desktop/mobile, light/dark | `docs/admin-screenshots/v2/phase16/` (Finder and upload widget, three browsers); `v2/e2e/` retaken |
+| ADR | `docs/adr/0016-upload-manager-and-finder.md` |
+
+Also: `make test` (Postgres) and `make lint` pass. Not verified: real Safari on macOS/iOS
+(Playwright WebKit on Linux only) and a production-size network.
+
+## Phase 17 — Multiple views + visual refresh (branch `feat/views-refresh`)
+
+Owner decisions after the build (2026-12-12): the cards' resting shadow, removed for Firefox's
+scrolling, is accepted; the seek-bar frames go to a future phase; the nginx template change
+(sprite files) is deployed by the owner together with Phase 18.
+
+Design gate: Grid and Gallery in the refreshed style (`docs/admin-screenshots/v3-preview/`),
+approved by the owner 2026-12-12 with these decisions: view shortcuts are plain 1–4 while the
+list/grid has focus (never in inputs, selects, textareas, contenteditable or with modifiers) and
+are shown in the toolbar tooltips; the glass top bar's scroll cost is measured in WebKit and its
+blur is dropped if it is not smooth, with the numbers in the ADR.
+
+### What was built
+- **Four views** on the Videos page — List (Phase 16), Grid, Columns, Gallery — with the same
+  selection, keyboard, context menu, rename/move/delete, drag-and-drop, OS file drops and role
+  checks. **Columns**: each folder level opens in a new column to the right, a video opens a
+  preview (poster, details, quick actions); arrows move within and across columns; the path is
+  kept per tab and restored after a reload. No new endpoints: columns use the Phase 16 rows and
+  quick-look endpoints (`level=1`, `panel=column`).
+- **Shortcuts 1–4** (list, grid, columns, gallery), in the tooltips and the keyboard hint line;
+  focus stays on the same item.
+- **Density** toggle (compact/comfortable) for the list and the columns, remembered in `ui_prefs`.
+- **Hover-preview frames**: worker job `sprites` (key frames of the smallest rendition, up to 100
+  tiles of 160×90 in one JPEG + WebVTT index, `videos/<id>/sprites/<version>/`), enqueued when a
+  video becomes fully ready or a replacement is switched in; `mediactl sprites backfill`
+  (`--tenant`, `--batch`, `--dry-run`, safe to re-run); migration 00014
+  (`sprite_version`, `sprite_count`); the frames follow the pointer over a card in the grid and
+  the gallery strip. nginx: the `/hls/` allowlist gains the two sprite files (template change;
+  **not deployed** — needs the owner's approval for the VPS).
+- **Visual refresh**: glass only on floating layers (menus, dialogs, the upload widget); the top
+  bar is solid on its own compositing layer (measured, ADR 0017); contrast fixes found by the
+  new automatic check (the "ready" chip in light, the selected column row in dark).
+- ADR 0017.
+
+### Found and fixed while verifying
+- **The Phase 16 WebKit "39/39" was a real bug.** The skipped check was the OS file drop: WebKit
+  rejects `FileSystemFileEntry.file()` with `NotFoundError` for dropped files and our code
+  swallowed the error, so the drop did nothing. Top-level files now come from `getAsFile()`;
+  the check runs in WebKit too (Finder 40/40 in all three browsers).
+- Scrolling 5,000 grid cards under a resting pointer: hover effects on every card passing under
+  it (WebKit p50 151 ms) → a scroll shield over the results while scrolling; its idle timer could
+  lock WebKit in a ~300 ms-per-frame loop → the idle check runs in a frame (ADR 0017 §6).
+- Firefox grid p95 33 ms: SVG icons faded with `opacity`, and the cards' resting shadow (ADR 0017 §6).
+- Columns: a pending column-open timer re-opened a column after Left; the gallery timer could
+  target a swapped-out stage (`htmx:targetError`).
+
+### Phase 17 — Done when
+| Criterion | Evidence |
+|---|---|
+| All four views work with mouse and keyboard in Chrome, Firefox and WebKit | `e2e/views_e2e.py` (5,000-video seed): 1–4 shortcuts (tooltips, focus kept, ignored in inputs and with modifiers), columns by mouse (open folder/video, path kept, empty folder, path restored after reload, context menu, drag between columns, OS file drop into a column) and by keyboard (Right/Down/Left/End/Space/Escape/Enter), density, viewer (nothing draggable, no edit actions), 5,000 items — **35/35 in Chrome, Firefox and WebKit**; `e2e/finder_e2e.py` (list, grid, Phase 16 behaviour) **40/40 in all three**; upload manager 14/14 and folder upload 15/15 in all three |
+| Hover-preview frames for new and backfilled videos | `TestSprites` (job after transcoding; sheet size and VTT cues; backfill selects only videos without current frames, then none; a stale-version job does nothing; a replacement makes the video eligible again), `TestSpritePlan/VTT/Segments/Sheet`; e2e: the frame follows the pointer and the sheet loads, in all three browsers (`v3_preview_shots.py`) |
+| Contrast checks pass in both themes | `v3_preview_shots.py` measures the rendered text over its composited background (4.5:1, 3:1 large) in grid, gallery, columns and compact list, desktop and phone, light and dark — all pass in Chrome, Firefox, WebKit |
+| New endpoints covered by role / CSRF / cross-tenant tests | no new routes (columns reuse rows/quick look); `TestFinderColumnsAndSprites` (column rows and preview: cross-tenant 404; sprite URL only for the current version), `TestRoleMatrix`, `TestCSRFOnEveryStateChangingRoute`, `TestIDORCrossTenant` pass |
+| 5,000 items smooth in every view | Steady scroll with the pointer resting over the items, p50/p95: grid Chrome 16.7/16.8 ms, Firefox 17.1/17.1 ms, WebKit 36/44 ms (software painting; Phase 16 list there 31/36 ms); a column with 5,000 items 16.7/16.8, 17.1/17.1, 16/17 ms; the list as in Phase 16 (16.7 / 17.1 / 31 ms). Not measured separately: the gallery's horizontal strip with 5,000 items (same cards and paging). Top bar and glass measured in `e2e/scroll_perf.py` (ADR 0017 §5) |
+| Screenshots updated | `docs/admin-screenshots/v3/` |
+| ADR | `docs/adr/0017-views-sprites-and-visual-refresh.md` |
+| Seek-bar frames in the player | **moved to a future phase** by the owner (2026-12-12): the embed uses the browser's native controls, and a custom control bar would change the public embed for every tenant; `thumbs.vtt` is produced for it (ROADMAP, "Kelajakdagi bosqichlar") |
+
+## Phase 18 — HLS link hardening (branch `feat/hls-link-hardening`)
+
+Plan approved 2026-12-12. Owner decisions on the plan:
+- The pilot (MyRobo) plays through the Kinescope-compatible player page, so the origin lock and the
+  short links cover that page too (it uses the same `player.js`, and `/hls/` on its own host).
+  Links in compat API responses (stable and signed `hls_link`, posters) stay unlocked.
+- Posters and preview frames: `Sec-Fetch-Dest: image` is allowed for same-origin `.jpg` files.
+- The API's `hls_url` keeps its `ttl_seconds` lifetime (players we do not control cannot refresh);
+  10-minute links with refresh are for pages that run our player (embed, compat player, admin).
+- Admin links follow the tenant's lock; admin previews refresh too; the admin "HLS test link"
+  becomes an app link while the lock is on.
+- Native Safari (iOS 17.0 and older; iOS 17.1+ plays through hls.js): option A — 10-minute links,
+  the player reloads the source at the current position before expiry. Option B (a link for the
+  whole video) rejected: the server cannot tell a native player from a script.
+
+Additions (owner, 2026-12-12):
+1. App links ("a") are issued only through an API key (`POST /v1/videos/{id}/playback-token`,
+   `kind: "app"`). The embed, compat and admin refresh endpoints never return one, not even for
+   the native Safari fallback (tested). Only exception: the admin "HLS test link" (VPN + session),
+   audited.
+2. Every refresh endpoint is rate-limited per IP and per video (above all the compat token-less
+   page); the signed page token is bound to one video and short-lived.
+3. ADR 0018 notes that MD5 comes from nginx `secure_link_md5` and is accepted, and requires a
+   secret of at least 32 random bytes; the deploy doc gets the secret rotation procedure.
+4. With the lock on, when playback still gets 403 after one refresh retry, the player shows a clear
+   message and sends one client log event (no tokens), so iPhone failures reach the logs before
+   customers report them.
+
+Unchanged: no change on the MyRobo VPS; one combined nginx diff (Phase 17 sprites + this phase)
+with apply and rollback commands at the end; deploy nginx then API, roll back API then nginx; the
+lock is off by default.
+
+### What was built
+- **Link modes in the signature** (nginx): open links keep the old format; locked (`/l/`) and app
+  (`/a/`) links sign the mode too, so it cannot be changed or dropped. Locked links are served only
+  to our player on its own origin (`Sec-Fetch-Site: same-origin` with `Sec-Fetch-Dest` empty,
+  video, audio or track; image for `.jpg` posters and preview frames); app links also to clients
+  that send no Fetch Metadata. Everything else is 403 with the CORS headers kept; `Vary` on both
+  headers. The `hls_json` line gains the mode, the signature state, both headers and, for lock
+  refusals only, the User-Agent.
+- **Link secret**: at least 32 random bytes (64 hex, or 43+ characters in another encoding; no
+  quotes, `$`, `\` or white space), enforced by the API config and the nginx entrypoint.
+- **Tokens kept out of the logs**: the base image's second `combined` access log, the error log of
+  missing files under valid links, and malformed `/hls/` requests no longer print link or embed
+  tokens.
+- **Tenant setting** `hls_origin_lock` (migration 00015, default off): platform admins only (tenant
+  page card "HLS link protection", `POST /admin/tenants/{id}/hls-lock`) and
+  `mediactl tenant set-hls-lock`; audited with the value before and after.
+- **Who gets which link** (ADR 0018 §4): pages that run our player (embed, compat player, admin
+  previews, posters, preview frames) get locked links when the lock is on and never app links;
+  `POST /v1/videos/{id}/playback-token` takes `kind: "web"|"app"` (app → app link with the lock on);
+  the admin "HLS test link" becomes an app link with the lock on, audited with `link_mode`; the
+  compat API's links (signed and stable `hls_link`, poster redirects) stay open.
+- **Short links with refresh** for the player pages: `HLS_LINK_TTL` (10 min, 30 s–1 h), never
+  longer than the page's credential. `POST /embed/{id}/refresh` (embed token),
+  `POST /embed/{video_id}/refresh` on the compat host (embed token, or the token-less page's signed
+  page token `mpv`: one video, renewed with each refresh, ends `PLAYBACK_TOKEN_TTL` after the first
+  load; the token-less switch and the privacy are checked again each time),
+  `POST /admin/videos/{id}/hls-link` (view permission, scope, CSRF). Limited per client IP and per
+  video across all hosts; `hls_link_refresh_total{endpoint,result}`.
+- **Player** (`web/embed/player.js`): hls.js requests always use the current link and renew it
+  shortly before expiry (only while loading: a paused player does not refresh); one 403 is retried
+  with a fresh link. Native HLS swaps the source for a fresh link at the current position before
+  expiry while playing, renews on play when due, and gets one renewal after a media error. A
+  failure that remains shows a message in uz/ru/en, stops renewing, and sends one event to
+  `POST /embed/{id}/event` (never the link; one API log line with the User-Agent and the lock,
+  no tokens; `player_events_total{event,engine,origin_lock}`).
+- **Found on the way**: the admin tenant page always showed the three compatibility switches as off,
+  so saving the form switched off any the admin did not tick again (fixed, 57611bf).
+- **e2e**: `e2e/run_lock_stack.sh` (isolated stack: its own Postgres, the API, the real nginx image
+  with TLS, the worker; `HLS_LINK_TTL=30s`) and `e2e/hls_lock_e2e.py`.
+- **Docs**: ADR 0018; customer guide (en, uz) "Link protection" with the `kind: "app"` example;
+  `docs/deploy.md` (order, secret check, settings, what to watch, edge proxy, secret rotation);
+  `deploy/stack.yml` takes the secret's name from `SECURE_LINK_SECRET_NAME` for rotation.
+
+### Found and fixed while verifying
+- The first browser run passed "opened directly" and "another origin" for the wrong reason: the
+  link it used had expired (nginx logged `"link":"expired"`). The checks now take a link minted a
+  moment before, require a same-origin request with that link to get 200, and check after the last
+  request that the link was still valid; every 403 in the nginx log is `"link":"ok"`, i.e. the lock.
+- hls.js loaded the whole 150 s test clip at once — its buffer goal grows to `maxBufferSize`
+  (60 MB) ÷ bitrate, up to 600 s for a 360p rendition — so no refresh ever happened. The pages the
+  e2e plays get an 8-second forward buffer (a wrapper around `window.Hls` in the test only), so the
+  player keeps loading as it does in a lesson longer than its buffer.
+- `TestPlaybackLinkModes` expected the embed page's link to live as long as the embed token; it now
+  checks the short link (`playlinktest.Check`).
+- Native path: after a failure was on screen, the renewal timer kept renewing the link and swapping
+  in a source that would be refused again, every ~8 minutes. A shown failure now stops renewals
+  (found while writing the refused-playback e2e, which covers it).
+- The first CI run of PR #3 on GitHub (2026-12-13) failed in govulncheck. Six Go standard-library
+  advisories published after `main`'s last run (GO-2026-7037, -7038, -7039, -7049, -7051, -7052:
+  net/http and its HTTP/2 code, mime/multipart, encoding/json) are all reachable from our code and
+  fixed in Go 1.27.5. `go.mod` and the build image (`deploy/Dockerfile`) moved to Go 1.27.5;
+  govulncheck is clean, and `make test` and `make lint` pass.
+
+### Phase 18 — Done when (verified 2026-12-12)
+| Criterion | Evidence |
+|---|---|
+| Go/nginx tests with curl for every header combination, lock on and off | `deploy/nginx/nginx_test.go` on the real image (`make test-nginx`, CI job "nginx"): every mode × `Sec-Fetch-Site` × `Sec-Fetch-Dest` × file kind, absent headers, tampered and removed modes, expiry, bad tokens, CORS and `Vary` on 200 and 403, no token or secret in either log stream. Go: `TestPlaybackLinkModes`, `TestEmbedRefresh`, `TestEmbedPageLink`, `TestRefreshRateLimits`, `TestEmbedEvent`, `TestCompatRefresh`, `TestCompatPageLinks`, `TestCompatRefreshLimits`, `TestCompatEvent`, `TestPreviewLink`, the role, CSRF and cross-tenant matrices; `make test` (throwaway Postgres) all ok, `make lint` 0 issues |
+| Playback past two refreshes in Chrome, Firefox and WebKit | `e2e/hls_lock_e2e.py` on `e2e/run_lock_stack.sh` (real nginx with TLS, 30-second links), lock on: the embed page renews twice and plays on (t ≈ 48 s, 36 requests all 200 over 3 locked links, no message, no event) and the token-less compat page renews with its page token — in all three |
+| A link opened directly gets 403 (lock on) | a link minted a moment before: fetched by its page 200; `master.m3u8` and `poster.jpg` opened in a tab 403 while it is still valid; nginx logs those 403s as `"link":"ok"` (the lock, not expiry) — all three |
+| Another origin's hls.js gets 403 (lock on) | the same link from `http://127.0.0.1:<port>`: hls.js 403, `fetch()` 403 — all three |
+| Native HLS path | Chrome plays HLS itself with hls.js blocked: two source swaps at the current position, t ≈ 44 s, 79 range requests (`same-origin`/`video`) over 3 locked links. Firefox and Playwright's WebKit build do not play HLS natively (skipped there); iOS is an owner item |
+| A refusal that remains: message and one event | every `/hls/` request answered 403: the player renews once, retries, shows "This video could not be played in this browser…" and sends exactly one `playback_refused` event (204), never the link — hls.js in all three, native in Chrome; the api logged exactly one `player event` line per report, without links or tokens (checked by the runner) |
+| App links only through API keys | `playlinktest.Check` rejects any `/a/` link from the embed, compat and admin refresh endpoints and pages, also for requests with iOS native headers (`AppleCoreMedia`, no Fetch Metadata); in the e2e every link of the player pages is locked or open |
+| Rate limits on every refresh endpoint | `TestRefreshRateLimits`, `TestCompatRefreshLimits`: per IP and per video, shared across the hosts, `Retry-After`; the compat page token is bound to one video and ends with the page (`TestCompatPageLinks`, `TestCompatRefresh`) |
+| Lock off: everything plays as before | the embed and token-less compat pages renew and play with open links, a fresh link plays in a tab and on another origin (200) — all three; `e2e/player_e2e.py` (desktop Chrome, Firefox, WebKit, Pixel 7, iPhone 15) passes on the same stack. Its QoE shows two non-fatal `fragLoadTimeOut` per profile: the test sleeps 13 s inside Playwright's sync API, which holds the requests it proxies (the test's own, unchanged since Phase 8) |
+| Customer docs and ADR | `docs-site/guides/{en,uz}/05-playback.md` "Link protection" (who needs `kind: "app"`, what the lock refuses, not DRM), `native.playbackTokenApp` example; `make docs-check` ok; `docs/adr/0018-hls-link-hardening.md` |
+| nginx diff and commands for the owner | in the phase report: one combined diff against `main` (Phase 17 preview frames + this phase), apply nginx → API, roll back API → nginx, the lock stays off |
+
+Owner items:
+1. **Real iPhones before turning the lock on** for any tenant: iOS 17.1+ (hls.js with
+   ManagedMediaSource) and iOS 17.0 or older (native HLS). With the lock on for a test tenant,
+   watch nginx `hls_json` lines with `"status":403,"link":"ok"` (with `ua`) and the api's
+   `player event` lines; turn it off with `mediactl tenant set-hls-lock --id <tenant> --off`.
+2. **Production link secret** must be at least 32 random bytes before the new nginx and API start
+   (`docs/deploy.md`, "HLS link hardening"); otherwise rotate it first.
+3. **The TLS proxy / tunnel in front of nginx** must pass `Sec-Fetch-Site` and `Sec-Fetch-Dest`:
+   after the deploy (lock still off) the `hls_json` lines of browser requests show non-empty
+   `fetch_site` and `fetch_dest`.

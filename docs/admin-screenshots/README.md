@@ -1,6 +1,9 @@
 # Admin panel screenshots
 
-- `v2/` — current design (Phase 12, palette B), every page on desktop (1440×900) and mobile
+- `v3/` — the Videos page after Phase 17 (four views, hover-preview frames, refreshed style),
+  Chrome, Firefox and WebKit, desktop and phone, light and dark; see `v3/README.md`.
+  `v3-preview/` — the Phase 17 design gate (Grid and Gallery) as approved on 2026-12-12.
+- `v2/` — the Phase 12 design (palette B), every page on desktop (1440×900) and mobile
   (390×844 @2x), light and dark: `{desktop,mobile}-{light,dark}-<page>.png`. Pages: overview,
   videos (flat list and folder browsing), folder, nested folder, folder delete confirmation, video,
   upload (with a queue), tenants, tenant, users, user, API keys, webhooks, webhook, audit, account,
@@ -19,4 +22,11 @@
   `player-subtitles-uz-*.png` (cue above the watermark), `player-iphone-fullscreen-subtitles-webkit.png`
   (`e2e/multilang_e2e.py`); `sidecar-queue-*.png`, `sidecar-queue-done-*.png`,
   `sidecar-tracks-tab-*.png` (`e2e/sidecar_upload_e2e.py`).
+- `v2/phase16/` — Phase 16 in Chrome, Firefox and WebKit. `finder-<browser>-{desktop,mobile}-{light,dark}.png`:
+  the Finder list (5,000-video folder, an expanded folder, a selection); `*-mobile-*-menu.png`
+  the "…" menu on a phone; `*-grid-desktop-light.png` the grid view; `*-quicklook.png` quick
+  look (`e2e/finder_e2e.py` with `e2e/finder_seed.sql`). `upw-<browser>-expanded.png`: the
+  upload widget while navigating; `upw-*-interrupted.png`: after a reload ("N ta yuklash
+  uzildi"); `upw-*-revoked.png`: after signing out in another tab (`e2e/upload_manager_e2e.py`).
+  `v2/e2e/folder-view-*` and `upload-*` were retaken with the Phase 16 UI.
 - `*.png` in this folder — the Phase 10 design (superseded), kept as Phase 10 evidence.

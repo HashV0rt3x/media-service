@@ -213,6 +213,12 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	sess, _ := sessionFrom(r.Context())
 	_ = s.q.DeleteAdminSession(r.Context(), sess.ID)
 	clearCookie(w, sessionCookie)
+	// Signing out ends every upload of the user (all tabs and devices): tokens issued so far
+	// stop working and bodies in flight are cut off.
+	if err := s.revokeUploadTokens(r.Context(), s.q, sess.Admin.ID); err != nil {
+		logx.From(r.Context()).Error("revoke upload tokens", "err", err)
+	}
+	s.stopUploads(r.Context(), sess.Admin.ID)
 	s.audit(r, &sess.Admin, "", "logout", "admin", sess.Admin.ID, nil, true)
 	redirect(w, r, "/admin/login", "ok.logged_out")
 }

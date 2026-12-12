@@ -2,7 +2,7 @@
 
 ## Playback tokenlar va muddati
 
-`POST /v1/videos/{id}/playback-token` — har bir sahifa ochilishi uchun. `ttl_seconds` standart 4 soat, eng ko'pi 24 soat. Javobdagi `embed_url` va `hls_url` shu muddatgacha ishlaydi; video fayllari imzolangan va muddati tugaydigan havolalar orqali beriladi.
+`POST /v1/videos/{id}/playback-token` — har bir sahifa ochilishi uchun. `ttl_seconds` standart 4 soat, eng ko'pi 24 soat. Javobdagi `embed_url` va `hls_url` shu muddatgacha ishlaydi; video fayllari imzolangan va muddati tugaydigan havolalar orqali beriladi. Pleyer sahifasi ichida bu havolalar 10 daqiqa yashaydi va pleyer ularni o'zi, ko'rinadigan uzilishsiz yangilaydi.
 
 ```curl ref=native.embedPage
 ```
@@ -56,7 +56,29 @@ Hodisalar (`player.Events.*`): `Loaded`, `Play`, `Playing`, `Pause`, `Ended`, `T
 
 ## HLS havola
 
-`hls_url` (asosiy API) va `hls_link` (Kinescope bilan mos) — o'z pleyeringiz uchun HLS master playlist. Ular imzolangan va qisqa muddatli. Kompaniya sozlamasida "doimiy hls_link" yoqilgan bo'lsa, `hls_link` o'zgarmaydi va har so'rovda yangi imzolangan havolaga yo'naltiradi — bunday havolani bilgan har kim videoni ko'ra oladi.
+`hls_url` (asosiy API) va `hls_link` (Kinescope bilan mos) — o'z pleyeringiz uchun HLS master playlist. Ular imzolangan va qisqa muddatli; havolalarni himoyalash yoqilganda `hls_url` faqat ilovalarda ijro etiladi (`kind: "app"`, [Havolalarni himoyalash](#uz-link-protection) bo'limiga qarang). Kompaniya sozlamasida "doimiy hls_link" yoqilgan bo'lsa, `hls_link` o'zgarmaydi va har so'rovda yangi imzolangan havolaga yo'naltiradi — bunday havolani bilgan har kim videoni ko'ra oladi.
+
+## Havolalarni himoyalash {#link-protection}
+
+Platforma administratori kompaniyangiz uchun **HLS havolalarini himoyalash**ni yoqqanda, video havolalari faqat bizning pleyerimiz yuklaganda ishlaydi:
+
+| Havola qayerda ishlatiladi | Himoya o'chiq | Himoya yoqilgan |
+|---|---|---|
+| bizning pleyerda (`embed_url`, Kinescope bilan mos pleyer sahifasi) | ijro etiladi | ijro etiladi |
+| brauzer tabida to'g'ridan-to'g'ri ochilganda | ijro etiladi | 403 |
+| boshqa saytning pleyeri yoki skriptida | ijro etiladi | 403 |
+| o'z domeningizdagi o'z veb-pleyeringizda | ijro etiladi | 403 — o'rniga bizning pleyerni joylang |
+| mobil yoki TV ilovangizda, VLC'da (`kind: "app"`) | ijro etiladi | ijro etiladi |
+
+Veb-sahifa bo'lmagan mijozlar uchun — iOS va Android ilovalari (AVPlayer, ExoPlayer), Smart TV, VLC — tokenni `kind: "app"` bilan so'rang:
+
+```curl ref=native.playbackTokenApp
+```
+
+- `kind` standart qiymati `web`; javob uni qaytaradi. "app" havolalari faqat API kalitlariga beriladi: tokenni serveringizda so'rang va ilovaga `hls_url` ni uzating — API kalitini hech qachon ilova yoki sahifaga qo'ymang.
+- Kinescope bilan mos API havolalari (`hls_link`, doimiy `hls_link`, posterlar) qulflanmaydi.
+- Himoya nusxalangan havolalarni tasodifan ulashishni to'xtatadi, qat'iy yuklab oluvchini emas — ekranni yozib olishni hech narsa to'xtatmaydi. Yozuvni tomoshabinga bog'laydigan narsa — harakatlanuvchi watermark.
+- Agar biror qurilma himoya yoqilganda ijro eta olmasa, pleyer xabar ko'rsatadi va biz bu xatoni loglarimizda ko'ramiz.
 
 ## Domen cheklovlari va watermark
 

@@ -2,7 +2,7 @@
 
 ## Playback tokens and TTL
 
-`POST /v1/videos/{id}/playback-token` — once per page view. `ttl_seconds` defaults to 4 hours, at most 24 hours. `embed_url` and `hls_url` work until then; media files are delivered through signed, expiring links.
+`POST /v1/videos/{id}/playback-token` — once per page view. `ttl_seconds` defaults to 4 hours, at most 24 hours. `embed_url` and `hls_url` work until then; media files are delivered through signed, expiring links. Inside the player page those links live 10 minutes and the player renews them by itself, without a visible break.
 
 ```curl ref=native.embedPage
 ```
@@ -56,7 +56,29 @@ Events (`player.Events.*`): `Loaded`, `Play`, `Playing`, `Pause`, `Ended`, `Time
 
 ## HLS link
 
-`hls_url` (native API) and `hls_link` (Kinescope-compatible) are HLS master playlists for your own player. They are signed and short-lived. With the company setting "stable hls_link", `hls_link` never changes and redirects to a freshly signed link on every request — anyone who has such a link can play the video.
+`hls_url` (native API) and `hls_link` (Kinescope-compatible) are HLS master playlists for your own player. They are signed and short-lived; with link protection on, `hls_url` plays only in apps (`kind: "app"`, see [Link protection](#en-link-protection)). With the company setting "stable hls_link", `hls_link` never changes and redirects to a freshly signed link on every request — anyone who has such a link can play the video.
+
+## Link protection {#link-protection}
+
+When a platform administrator turns on **HLS link protection** for your company, media links work only where our player loads them:
+
+| The link is used… | Protection off | Protection on |
+|---|---|---|
+| in our player (`embed_url`, the Kinescope-compatible player page) | plays | plays |
+| opened in a browser tab | plays | 403 |
+| by another site's player or script | plays | 403 |
+| by your own web player on your domain | plays | 403 — embed our player instead |
+| by your mobile or TV app, VLC (`kind: "app"`) | plays | plays |
+
+For clients that are not web pages — native iOS and Android apps (AVPlayer, ExoPlayer), smart TVs, VLC — request the token with `kind: "app"`:
+
+```curl ref=native.playbackTokenApp
+```
+
+- `kind` is `web` by default; the answer repeats it. Only API keys get app links: request the token on your server and pass `hls_url` to the app — never put an API key into an app or a page.
+- The Kinescope-compatible API's links (`hls_link`, the stable `hls_link`, posters) are not locked.
+- Protection stops casual sharing of copied links, not a determined downloader — nothing stops a screen recorder. The moving watermark is what traces a recording to a viewer.
+- If a device cannot play with protection on, the player shows a message and we see the failure in our logs.
 
 ## Domain restrictions and watermark
 

@@ -282,6 +282,90 @@ Qoida: oldingi bosqichning "Tayyor mezoni" bajarilmaguncha keyingisiga o'tilmayd
 
 ---
 
+## 16-bosqich. Doimiy yuklash menejeri va Finder uslubidagi fayl brauzeri
+
+**Maqsad:** admin panelda sahifalar orasida yurganda yuklashlar to'xtamaydi, videolar va papkalar esa macOS Finder'dagi kabi bitta ro'yxatda sichqoncha va klaviatura bilan boshqariladi.
+
+**Vazifalar:**
+- Sahifasiz navigatsiya: admin ichidagi barcha havolalar va GET formalar uchun `hx-boost` — sahifa to'liq qayta yuklanmasdan almashadi; `<title>`, sidebar'dagi faol band, fokus va scroll to'g'ri yangilanadi; brauzerning orqaga/oldinga tugmalari ishlaydi (`hx-push-url`, tarixni tiklash). Admin'dan tashqari havolalar va chiqish odatdagidek qoladi. hx-boost orqali yuborilgan har bir so'rovda CSRF; rol tekshiruvlari o'zgarmaydi.
+- Global yuklash menejeri: navbat mexanizmi Yuklash sahifasidan umumiy modulga ko'chiriladi, UI'si o'ng pastki burchakda suzuvchi vidjet sifatida chiqadi va `hx-preserve` (barqaror id) bilan sahifalar almashganda saqlanadi. Holatlar: yig'ilgan tugma ("3/21 · 42%"), ochilgan panel (har bir fayl progressi, tezlik, qolgan vaqt, hammasini to'xtatish/davom ettirish, xatolarni qayta urinish, bekor qilish, tugaganda "papkani ochish" havolasi) va kichraytirilgan. Mobilda asosiy tugmalarni yopmaydi (pastki xavfsiz hududdan yuqorida).
+- Vidjet faqat faol, to'xtatilgan yoki xato bergan yuklashlar bo'lganda ko'rinadi; hammasi tugagach bir necha soniyadan keyin yo'qoladi (muvaffaqiyat xabari bilan). Faol yuklash bo'lsa, tabni yopish yoki sahifani qayta yuklashda `beforeunload` ogohlantirishi.
+- Sahifa qayta yuklangandan keyin: "N ta yuklash uzildi — davom ettirish uchun xuddi shu fayllarni tanlang" ro'yxat bilan; davom ettirish serverdagi offsetdan (tus), tugagan baytlar qayta yuklanmaydi. Yuklash paytida sessiya muddati tugasa: sessiya yangilanadi yoki aniq xabar bilan to'xtatiladi; progress hech qachon jimgina yo'qolmaydi.
+- Finder ro'yxati (Videolar sahifasi): papkalar va videolar bitta vertikal ro'yxatda; har bir papkada ochish uchbirchagi — ichidagilar shu joyda, chekinish bilan ochiladi (htmx bilan kerak bo'lganda yuklanadi), ochilgan papkalar foydalanuvchi bo'yicha eslab qolinadi. Ustunlar: nom (ikonka yoki poster miniatyurasi), davomiylik, hajm, holat belgisi, tillar (audio/subtitr), o'zgartirilgan sana; sarlavhani bosib saralash, papkalar har doim birinchi.
+- Tanlash: bosish, Shift+bosish (oraliq), Cmd/Ctrl+bosish (bir nechta); klaviatura: strelkalar yuradi, O'ng/Chap — papkani ochish/yopish, Enter — ochish, Probel — tezkor ko'rish (kichik pleyer oynasi), Delete — tasdiqlash bilan o'chirish.
+- Sudrab tashlash: videolar va papkalarni papkalar orasida ko'chirish (rol tekshiruvi bilan, papka o'z ichiga ko'chirilmaydi); OS'dan fayllarni papka ustiga tashlab, shu papkaga yuklash (yuklash menejeri orqali). O'ng tugma / "…" menyusi: ochish, nomini o'zgartirish, ko'chirish, embed havolasini nusxalash, shu yerga yuklash, o'chirish.
+- Tepada yo'l (breadcrumb), qidiruv/filtr maydoni, shu ro'yxat va hozirgi ko'rinish (grid) orasida almashtirish — foydalanuvchi bo'yicha eslab qolinadi. Unumdorlik: uzun ro'yxatlar sahifalanadi/virtuallashtiriladi (5 000 ta element silliq), miniatyuralar kerak bo'lganda, qat'iy o'lchamda yuklanadi, sahifa siljimaydi. Mobilda: oddiy bosiladigan ro'yxat va "…" menyusi (hover yoki o'ng tugmaga bog'liq emas).
+- Tasdiqlangan B palitrasi, Go shablonlari + htmx, qat'iy CSP, o'zbekcha (standart) va inglizcha.
+
+**Tayyor mezoni:** 20 ta videoli ichma-ich papkani yuklash kamida 5 ta admin sahifasi bo'ylab yurganda va orqaga/oldinga bosilganda ham davom etadi — Chrome, Firefox va WebKit'da; sahifa qayta yuklanganda davom ettirish taklifi chiqadi va yuklash serverdagi offsetdan davom etadi; Finder ro'yxati faqat sichqoncha bilan ham, faqat klaviatura bilan ham ishlaydi; sudrab ko'chirish rollarni hurmat qiladi (viewer ko'chira olmaydi); 5 000 ta element silliq scroll qilinadi; rol/CSRF/tenantlararo testlar kengaytirilgan; skrinshotlar yangilangan (desktop/mobil, yorug'/qorong'i); ADR yozilgan.
+
+---
+
+## 17-bosqich. Bir nechta ko'rinish va vizual yangilanish
+
+**Maqsad:** Videolar brauzerida to'rtta ko'rinish (Ro'yxat, Panjara, Ustunlar, Galereya), kartochka ustida sichqoncha yurganda kadrlar bo'ylab oldindan ko'rish va tiniq, o'qilishi oson yangilangan dizayn. 16-bosqich (Finder ro'yxati, hx-boost, yuklash vidjeti, ui_prefs) tugagandan keyin boshlanadi.
+
+**Vazifalar:**
+- To'rtta ko'rinish, asboblar panelida almashtirgich, foydalanuvchi bo'yicha `ui_prefs` da eslab qolinadi, tezkor tugmalar 1–4 (ro'yxat yoki panjara fokusda bo'lganda; maydonga yozilayotganda va modifikator bilan ishlamaydi — Cmd/Ctrl+1..4 brauzer tablari bilan to'qnashadi; egasi qarori 2026-12-12), asboblar panelidagi maslahatlarda ko'rsatiladi:
+  - Ro'yxat — 16-bosqichdagi Finder ro'yxati, o'zgarishsiz.
+  - Panjara/Ikonkalar — poster kartochkalari: nom, davomiylik belgisi, holat va til chiplari; o'lcham slayderi (S/M/L/XL); papkalar birinchi videolarining 2x2 poster mozaikasi bilan papka kartochkasi sifatida.
+  - Ustunlar (Finder ustun ko'rinishi) — har bir papka darajasi o'ngda yangi ustunda ochiladi, oxirgi ustunda oldindan ko'rish paneli (poster, ma'lumotlar, tezkor amallar); gorizontal scroll, klaviatura bilan yurish.
+  - Galereya — tepada katta oldindan ko'rish/pleyer, pastda scroll qilinadigan posterlar tasmasi, yon tomonda ma'lumotlar paneli.
+  - To'rttalasida bir xil: tanlash, klaviatura navigatsiyasi, kontekst menyu, sudrab ko'chirish, fayl tashlab yuklash va rol tekshiruvlari.
+- Posterlar mavjud `videos/<id>/poster.jpg` dan, imzolangan qisqa muddatli URL'lar bilan.
+- Kadrlar bo'ylab oldindan ko'rish (panjara va galereya): worker har bir video uchun kadrlar listi (sprite sheet, har N soniyada bitta kichik JPEG/WebP kadr) va WebVTT indeks yaratadi, `videos/<id>/sprites/` ga yozadi; yangi videolar uchun avtomatik, mavjudlari uchun `mediactl sprites backfill` buyrug'i bilan (to'xtab qolsa davom ettiriladi). Kartochka ustida sichqoncha yurganda kadrlar almashadi. Pleyerdagi seek-bar ustidagi kadrlar keyinga qoldirildi (egasi qarori 2026-12-12): buning uchun o'z boshqaruv paneli kerak, u esa barcha tenantlarning ommaviy embed'ini o'zgartiradi — "Kelajakdagi bosqichlar"ga qarang; `thumbs.vtt` shu bosqichda yoziladi.
+- Vizual yangilanish (tiniq va o'qilishi oson qoladi):
+  - Sayqallangan kartochkalar, silliq hover/fokus o'tishlari, lazy-load paytida skeleton, 3D ikonkali bo'sh holatlar, chiroyliroq holat belgilari, ishlov berilayotgan videolar uchun progress halqasi.
+  - Ixtiyoriy yengil "shisha" effekti (backdrop blur) FAQAT suzuvchi qatlamlarda: scroll qilinganda yuqori asboblar paneli (o'lchovdan keyin blur'siz qoldirildi — Firefox'da panjarani silliqlikdan chiqardi; egasi qoidasi 2026-12-12, raqamlar ADR 0017 da), kontekst menyu, yuklash vidjeti, modal oynalar va tezkor ko'rish oynasi. Matn yoki jadval orqasida hech qachon blur yo'q; AA kontrast saqlanadi; `backdrop-filter` qo'llab-quvvatlanmasa yoki `prefers-reduced-transparency` yoqilgan bo'lsa — oddiy to'q fon; `prefers-reduced-motion` hurmat qilinadi.
+  - Yorug' va qorong'i mavzu ikkalasi ham sayqallanadi; zich/qulay (compact/comfortable) almashtirgichi.
+- Unumdorlik: posterlar va sprite'lar qat'iy o'lchamda, kerak bo'lganda yuklanadi (sahifa siljimaydi), 16-bosqichdagi kabi 200 talik sahifalash, har bir ko'rinishda 5 000 ta element silliq.
+- Dizayn tasdig'i bosqichi: avval Videolar sahifasida yangilangan uslubda faqat Panjara va Galereya qilinadi, skrinshotlar (desktop + mobil, yorug' + qorong'i) `docs/admin-screenshots/v3-preview/` ga saqlanadi va qolganini qilishdan oldin egasining tasdig'i kutiladi.
+- Tasdiqlangan B palitrasi, Go shablonlari + htmx (hx-boost), qat'iy CSP, o'zbekcha (standart) va inglizcha.
+
+**Tayyor mezoni:** to'rttala ko'rinish Chrome, Firefox va WebKit'da sichqoncha va klaviatura bilan ishlaydi; kadrlar bo'ylab oldindan ko'rish yangi va backfill qilingan videolarda ishlaydi; kontrast tekshiruvlari ikkala mavzuda o'tadi; yangi endpointlar rol/CSRF/tenantlararo testlar bilan qoplangan; skrinshotlar yangilangan; ADR yozilgan.
+
+---
+
+## 18-bosqich. HLS havolalarini himoyalash
+
+**Maqsad:** imzolangan HLS havolalari faqat bizning pleyerimiz yuklaganda ishlaydi — havola to'g'ridan-to'g'ri ochilganda yoki boshqa sayt/vosita ishlatganda ishlamaydi. Bu tasodifiy ulashishni to'xtatadi, qat'iy yuklab oluvchilarni emas: ular uchun javob — DRM (egasi talabi 2026-12-12).
+
+**Vazifalar:**
+- nginx'da `/hls/` uchun Fetch Metadata tekshiruvi:
+  - faqat `Sec-Fetch-Site: same-origin` (embed sahifasining o'z origin'i) va `Sec-Fetch-Dest` qiymati `empty`, `video`, `audio` yoki `track` bo'lsa ruxsat;
+  - `Sec-Fetch-Site: none`/`cross-site` va `Sec-Fetch-Dest: document`/`iframe` — 403;
+  - Fetch Metadata headerlari yo'q so'rovlar (Safari < 16.4, iOS'ning native media stack'i, native ilovalar, curl/VLC) faqat API orqali beriladigan alohida "app" turidagi playback token bilan o'tadi, aks holda 403;
+  - butun tekshiruv — tenant sozlamasi `hls_origin_lock`: standart O'CHIQ, faqat platform_admin o'zgartiradi, audit'ga yoziladi. iOS Safari'ning native HLS'i (AVFoundation) bu headerlarni yubormasligi mumkin: haqiqiy iPhone'da tekshirilmaguncha production'da o'chiq turadi (egasi vazifasi);
+  - Kinescope bilan mos doimiy `hls_link` o'zining mavjud tenant sozlamasiga bo'ysunadi va bu tekshiruv bilan qulflanmaydi (compat mijozlari o'z pleyerlaridan foydalanishi mumkin) — hujjatlashtiriladi;
+  - 403 javoblarida ham CORS headerlari qoladi; mavjud token va muddat tekshiruvlari o'zgarmaydi.
+- Qisqa muddatli playback tokenlar va avtomatik yangilash: HLS havolasining standart muddati 10 daqiqa (sozlanadi); embed pleyer muddat tugashidan oldin embed sahifasidan yangi token oladi va ko'rinadigan uzilishsiz ijroni davom ettiradi (hls.js va native Safari yo'llari). Embed token tomoshabinga bog'langanicha qoladi.
+- Testlar: har bir header kombinatsiyasi va sozlamaning ikkala qiymati uchun curl bilan Go/nginx integratsion testlari; Chrome, Firefox va WebKit'da Playwright: ijro kamida 2 ta token yangilanishidan keyin ham davom etadi; master.m3u8 yangi tabda to'g'ridan-to'g'ri ochilsa 403 (sozlama yoqilgan); boshqa origin'dagi hls.js nusxalangan URL bilan 403 oladi (sozlama yoqilgan); sozlama o'chiq bo'lsa hammasi avvalgidek ijro etiladi.
+- Mijozlar hujjati (qaysi mijozlarga "app" token turi kerak) va ADR: kelishuvlar — tasodifiy ulashish to'xtaydi, qat'iy yuklab oluvchilar emas; ular uchun javob — DRM.
+- MyRobo VPS'iga tegilmaydi: nginx o'zgarishlari (17-bosqichdagi sprite fayllari bilan birga) aniq diff, qo'llash va orqaga qaytarish buyruqlari bilan egaga beriladi, egasi `main` ga birlashtirgandan keyin o'zi qo'yadi.
+
+**Tayyor mezoni:** yuqoridagi testlar uchala brauzerda o'tadi; sozlama o'chiq bo'lganda mavjud pleyer va compat testlari o'zgarishsiz o'tadi; mijozlar hujjati va ADR yozilgan; nginx diff va buyruqlar egaga berilgan.
+
+---
+
+## Kelajakdagi bosqichlar
+
+Hali navbatga qo'yilmagan; boshlashdan oldin raqam beriladi va reja tasdiqlanadi.
+
+### Pleyer: o'z boshqaruv paneli va seek-bar ustidagi kadrlar
+
+**Maqsad:** seek-bar ustida sichqoncha yoki barmoq turgan joydagi kadr ko'rinadi (17-bosqichdan ko'chirildi, egasi qarori 2026-12-12).
+
+**Nega alohida:** embed pleyer brauzerning o'z boshqaruv elementlaridan foydalanadi, sahifa ularning seek-bar'i ustiga chiza olmaydi. O'z boshqaruv paneli esa barcha tenantlar uchun ommaviy embed'ni o'zgartiradi.
+
+**Vazifalar:**
+- O'z boshqaruv paneli: ijro/pauza, seek-bar, vaqt, ovoz, tezlik, sifat, audio va subtitr menyulari (13-bosqich), to'liq ekran (iOS native fullscreen bilan), klaviatura va ekran o'quvchilar, mobil qurilmalar.
+- Seek-bar ustidagi kadrlar 17-bosqichda yoziladigan `thumbs.vtt` va sprite'dan.
+- Kinescope bilan mos IFrame API (14-bosqich) va mavjud embed parametrlari o'zgarishsiz ishlaydi.
+
+**Tayyor mezoni:** Chrome, Firefox, WebKit va haqiqiy iPhone'da sichqoncha, klaviatura va sensor bilan ishlaydi; mavjud pleyer e2e testlari o'tadi; ADR yozilgan.
+
+---
+
 ## Ishlash bo'yicha maslahatlar
 
 1. Ishni boshlashdan oldin `docs/ARCHITECTURE.md` ni o'qing.

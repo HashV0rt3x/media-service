@@ -52,6 +52,7 @@ func inputErr(field, format string, a ...any) error {
 // Enqueuer schedules the encode of an uploaded audio file (inside the caller's transaction).
 type Enqueuer interface {
 	EnqueueAudioTrack(ctx context.Context, tx pgx.Tx, trackID string) error
+	EnqueueSprites(ctx context.Context, tx pgx.Tx, videoID string, version int32) error
 }
 
 // Service manages tracks and writes master playlists.
@@ -1218,6 +1219,17 @@ func (s *Service) FinishReplace(ctx context.Context, videoID string, version int
 		}
 		if err := q.DeleteReplacement(ctx, videoID); err != nil {
 			return err
+		}
+		// the frames of the old version go with its renditions; the new version gets its own
+		if v.SpriteVersion != nil {
+			if err := s.garbage(ctx, q, storage.SpritesPrefix(videoID, *v.SpriteVersion)); err != nil {
+				return err
+			}
+		}
+		if s.jobs != nil {
+			if err := s.jobs.EnqueueSprites(ctx, tx, videoID, nv.Version); err != nil {
+				return err
+			}
 		}
 		subs, err := q.ListSubtitleTracks(ctx, videoID)
 		if err != nil {

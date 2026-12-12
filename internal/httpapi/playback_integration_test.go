@@ -6,12 +6,16 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"media-service/internal/auth"
 	"media-service/internal/db"
+	"media-service/internal/playlink"
+	"media-service/internal/playlink/playlinktest"
 	"media-service/internal/video"
 )
 
@@ -37,6 +41,22 @@ func (e *env) readyVideo(t *testing.T, tenantID string) string {
 		}
 	}
 	return v.ID
+}
+
+var (
+	dataSrcRe     = regexp.MustCompile(`data-src="([^"]*)/master\.m3u8"`)
+	dataExpiresRe = regexp.MustCompile(`data-expires-in="(\d+)"`)
+)
+
+// pageLink is the HLS link of a player page: its data-src prefix and data-expires-in.
+func pageLink(t *testing.T, page string) playlink.Link {
+	t.Helper()
+	src, exp := dataSrcRe.FindStringSubmatch(page), dataExpiresRe.FindStringSubmatch(page)
+	if src == nil || exp == nil {
+		t.Fatalf("player page without data-src or data-expires-in")
+	}
+	n, _ := strconv.Atoi(exp[1])
+	return playlink.Link{Prefix: src[1], ExpiresIn: n}
 }
 
 func get(t *testing.T, rawURL string) (*http.Response, string) {
@@ -166,5 +186,61 @@ func TestPlaybackTokenAndEmbed(t *testing.T) {
 	}
 	if resp, _ := get(t, tok.EmbedURL); resp.StatusCode != 404 {
 		t.Fatalf("deleted video embed: %d", resp.StatusCode)
+	}
+}
+
+// TestPlaybackLinkModes (Phase 18, ADR 0018): hls_url follows the tenant's HLS origin lock and the
+// request's kind; the embed page's links follow the lock and are never app links.
+func TestPlaybackLinkModes(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tn, key := e.tenantWithKey(t, 1<<30)
+	id := e.readyVideo(t, tn.ID)
+	links := auth.NewSecureLinker(strings.Repeat("s", 32))
+	path := "/v1/videos/" + id + "/playback-token"
+
+	for _, bad := range []string{"APP", "native", "a", "locked"} {
+		if r, body := e.call(t, http.MethodPost, path, key, map[string]any{"kind": bad}); r.StatusCode != http.StatusBadRequest {
+			t.Errorf("kind %q: %d %s", bad, r.StatusCode, body)
+		}
+	}
+	for _, lock := range []bool{false, true} {
+		if _, err := e.q.SetTenantHLSOriginLock(ctx, db.SetTenantHLSOriginLockParams{ID: tn.ID, HlsOriginLock: lock}); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{"", "web", "app"} {
+			body := map[string]any{"viewer_id": "s1"}
+			if kind != "" {
+				body["kind"] = kind
+			}
+			r, raw := e.call(t, http.MethodPost, path, key, body)
+			var tok struct {
+				Kind      string    `json:"kind"`
+				EmbedURL  string    `json:"embed_url"`
+				HLSURL    string    `json:"hls_url"`
+				PosterURL string    `json:"poster_url"`
+				ExpiresAt time.Time `json:"expires_at"`
+			}
+			if r.StatusCode != http.StatusCreated || json.Unmarshal(raw, &tok) != nil {
+				t.Fatalf("lock %v kind %q: %d %s", lock, kind, r.StatusCode, raw)
+			}
+			wantKind, mode := "web", auth.PageLinkMode(lock)
+			if kind == "app" {
+				wantKind, mode = "app", auth.AppLinkMode(lock)
+			}
+			prefix := e.srv.URL + links.PrefixFor(id, tok.ExpiresAt, mode)
+			if tok.Kind != wantKind || tok.HLSURL != prefix+"/master.m3u8" || tok.PosterURL != prefix+"/poster.jpg" {
+				t.Errorf("lock %v kind %q: kind %q hls %s poster %s, want prefix %s", lock, kind, tok.Kind, tok.HLSURL, tok.PosterURL, prefix)
+			}
+			// The embed page of the same token runs our player: short-lived page links, never app
+			// links, renewed at the refresh endpoint.
+			_, page := get(t, tok.EmbedURL)
+			playlinktest.Check(t, links, pageLink(t, page), id, lock, time.Now(), 10*time.Minute)
+			for _, want := range []string{`data-refresh="/embed/` + id + `/refresh"`, `data-event="/embed/` + id + `/event"`} {
+				if !strings.Contains(page, want) {
+					t.Errorf("lock %v kind %q: embed page lacks %s", lock, kind, want)
+				}
+			}
+		}
 	}
 }

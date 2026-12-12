@@ -24,6 +24,7 @@ import (
 	"media-service/internal/fetch"
 	"media-service/internal/folder"
 	"media-service/internal/logx"
+	"media-service/internal/playlink"
 	"media-service/internal/ratelimit"
 	"media-service/internal/storage"
 	"media-service/internal/tracks"
@@ -69,6 +70,9 @@ type Deps struct {
 	AuthFailLimit *ratelimit.Limiter // failed authentications per client IP
 	ClientIP      func(context.Context) string
 	Now           func() time.Time
+	// PageLinks mints the player page's short-lived HLS links and limits their refresh (Phase
+	// 18), shared with the main host; nil: one with the defaults.
+	PageLinks *playlink.Minter
 }
 
 type api struct {

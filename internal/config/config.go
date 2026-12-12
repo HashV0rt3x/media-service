@@ -42,11 +42,14 @@ type Config struct {
 	WebhookKey       []byte // 32-byte key encrypting webhook secrets at rest
 
 	// Uploads
-	MaxUploadBytes    int64 // global hard cap per file
-	UploadChunkMB     int   // tus chunk size the admin upload pages use (MiB)
-	UploadTokenTTL    time.Duration
-	PlaybackTTL       time.Duration // default playback token lifetime
-	PlaybackMaxTTL    time.Duration
+	MaxUploadBytes int64 // global hard cap per file
+	UploadChunkMB  int   // tus chunk size the admin upload pages use (MiB)
+	UploadTokenTTL time.Duration
+	PlaybackTTL    time.Duration // default playback token lifetime
+	PlaybackMaxTTL time.Duration
+	// HLSLinkTTL is the lifetime of one HLS link of a page that runs our player (embed, compat
+	// player, admin previews); the player gets a fresh one before it expires (Phase 18).
+	HLSLinkTTL        time.Duration
 	UploadCompleteTTL time.Duration
 
 	// Rate limiting (requests per second and burst), per process.
@@ -58,6 +61,11 @@ type Config struct {
 	PublicRateBurst   int
 	AuthFailRateRPS   float64 // per client IP: failed authentications
 	AuthFailRateBurst int
+	// HLS link refresh of player pages (Phase 18): per client IP and per video.
+	HLSRefreshRateRPS        float64
+	HLSRefreshRateBurst      int
+	HLSRefreshVideoRateRPS   float64
+	HLSRefreshVideoRateBurst int
 
 	// Admin UI (/admin)
 	AdminEnabled         bool
@@ -136,6 +144,7 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 		UploadTokenTTL:    e.duration("UPLOAD_TOKEN_TTL", 24*time.Hour),
 		PlaybackTTL:       e.duration("PLAYBACK_TOKEN_TTL", 4*time.Hour),
 		PlaybackMaxTTL:    e.duration("PLAYBACK_TOKEN_MAX_TTL", 24*time.Hour),
+		HLSLinkTTL:        e.duration("HLS_LINK_TTL", 10*time.Minute),
 		UploadCompleteTTL: e.duration("UPLOAD_INCOMPLETE_TTL", 7*24*time.Hour),
 
 		RateLimitRPS:      e.float("RATE_LIMIT_RPS", 20),
@@ -146,6 +155,12 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 		PublicRateBurst:   e.integer("PUBLIC_RATE_LIMIT_BURST", 100),
 		AuthFailRateRPS:   e.float("AUTH_FAIL_RATE_LIMIT_RPS", 0.2),
 		AuthFailRateBurst: e.integer("AUTH_FAIL_RATE_LIMIT_BURST", 10),
+		// A viewer refreshes about every 8 minutes: these leave room for a school behind one
+		// address and a thousand viewers of one video.
+		HLSRefreshRateRPS:        e.float("HLS_REFRESH_RATE_LIMIT_RPS", 5),
+		HLSRefreshRateBurst:      e.integer("HLS_REFRESH_RATE_LIMIT_BURST", 100),
+		HLSRefreshVideoRateRPS:   e.float("HLS_REFRESH_VIDEO_RATE_LIMIT_RPS", 20),
+		HLSRefreshVideoRateBurst: e.integer("HLS_REFRESH_VIDEO_RATE_LIMIT_BURST", 600),
 
 		AdminEnabled:         e.boolean("ADMIN_ENABLED", true),
 		AdminSessionIdle:     e.duration("ADMIN_SESSION_IDLE", 30*time.Minute),
@@ -218,7 +233,7 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 		e.errs = append(e.errs, fmt.Errorf("LOG_FORMAT: want json or text, got %q", c.LogFormat))
 	}
 	if role == RoleAPI || role == RoleWorker {
-		requireSecret(e, "SECURE_LINK_SECRET", c.SecureLinkSecret)
+		requireLinkSecret(e, c.SecureLinkSecret)
 		requireSecret(e, "TOKEN_SECRET", c.TokenSecret)
 		if c.WebhookKey == nil {
 			e.errs = append(e.errs, errors.New("WEBHOOK_ENCRYPTION_KEY is required"))
@@ -235,6 +250,11 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 	if c.PlaybackTTL <= 0 || c.PlaybackMaxTTL < c.PlaybackTTL {
 		e.errs = append(e.errs, errors.New("PLAYBACK_TOKEN_TTL must be positive and <= PLAYBACK_TOKEN_MAX_TTL"))
 	}
+	// The player refreshes ahead of expiry (a quarter of the lifetime, at most 2 min): below 30 s
+	// it would mostly be refreshing; above an hour a copied link lives too long.
+	if c.HLSLinkTTL < 30*time.Second || c.HLSLinkTTL > time.Hour {
+		e.errs = append(e.errs, fmt.Errorf("HLS_LINK_TTL: want 30s..1h, got %s", c.HLSLinkTTL))
+	}
 	if c.TranscodeWorkers < 1 || c.WebhookWorkers < 1 {
 		e.errs = append(e.errs, errors.New("TRANSCODE_WORKERS and WEBHOOK_WORKERS must be >= 1"))
 	}
@@ -250,7 +270,9 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 		rps   float64
 		burst int
 	}{{"RATE_LIMIT", c.RateLimitRPS, c.RateLimitBurst}, {"PLAYBACK_RATE_LIMIT", c.PlaybackRateRPS, c.PlaybackRateBurst},
-		{"PUBLIC_RATE_LIMIT", c.PublicRateRPS, c.PublicRateBurst}, {"AUTH_FAIL_RATE_LIMIT", c.AuthFailRateRPS, c.AuthFailRateBurst}} {
+		{"PUBLIC_RATE_LIMIT", c.PublicRateRPS, c.PublicRateBurst}, {"AUTH_FAIL_RATE_LIMIT", c.AuthFailRateRPS, c.AuthFailRateBurst},
+		{"HLS_REFRESH_RATE_LIMIT", c.HLSRefreshRateRPS, c.HLSRefreshRateBurst},
+		{"HLS_REFRESH_VIDEO_RATE_LIMIT", c.HLSRefreshVideoRateRPS, c.HLSRefreshVideoRateBurst}} {
 		if rl.rps <= 0 || rl.burst < 1 {
 			e.errs = append(e.errs, fmt.Errorf("%s_RPS must be > 0 and %s_BURST >= 1", rl.name, rl.name))
 		}
@@ -267,6 +289,29 @@ const MinSecretLen = 32
 func requireSecret(e *envReader, name, v string) {
 	if len(v) < MinSecretLen {
 		e.errs = append(e.errs, fmt.Errorf("%s is required and must be at least %d characters", name, MinSecretLen))
+	}
+}
+
+// SECURE_LINK_SECRET keys MD5 in nginx's secure_link_md5 (ADR 0018), so it must hold at least 32
+// random bytes: 64 characters of hex (openssl rand -hex 32), 43 of another encoding such as
+// base64. It is pasted into a quoted nginx string, where " $ \ change the meaning, and nginx
+// keeps white space this loader trims. deploy/nginx/05-secret-from-file.envsh has the same rule.
+const (
+	minLinkSecretHex   = 64
+	minLinkSecretOther = 43
+)
+
+func requireLinkSecret(e *envReader, v string) {
+	need := minLinkSecretOther
+	if strings.Trim(v, "0123456789abcdefABCDEF") == "" {
+		need = minLinkSecretHex
+	}
+	switch {
+	case len(v) < need:
+		e.errs = append(e.errs, fmt.Errorf("SECURE_LINK_SECRET is required and must hold at least 32 random bytes: "+
+			"%d characters in this encoding, got %d (generate with: openssl rand -hex 32)", need, len(v)))
+	case strings.ContainsAny(v, "\"$\\ \t\r\n\v\f"):
+		e.errs = append(e.errs, errors.New(`SECURE_LINK_SECRET must not contain quotes, $, \ or white space`))
 	}
 }
 

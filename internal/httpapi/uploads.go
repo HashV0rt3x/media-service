@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"path"
 	"strings"
+	"time"
 	"unicode"
 
 	tusd "github.com/tus/tusd/v2/pkg/handler"
@@ -18,6 +20,13 @@ import (
 	"media-service/internal/tusstore"
 	"media-service/internal/video"
 )
+
+// AdminUploadGrants decides whether an upload token issued by the admin panel to adminID (at
+// issued, for tenantID) is still valid: the user may have signed out, been disabled or lost the
+// upload permission since (Phase 16).
+type AdminUploadGrants interface {
+	UploadGrantValid(ctx context.Context, adminID, tenantID string, issued time.Time) (bool, error)
+}
 
 // UploadDirProvider gives the directory the resumable-upload store writes into.
 type UploadDirProvider interface {
@@ -83,6 +92,7 @@ func (s *server) uploadAuth(next http.Handler) http.Handler {
 		}
 		tok := bearerToken(r)
 		var p auth.Principal
+		var adminID string
 		switch {
 		case auth.IsAPIKey(tok):
 			var err error
@@ -103,6 +113,20 @@ func (s *server) uploadAuth(next http.Handler) http.Handler {
 				return
 			}
 			p = auth.Principal{TenantID: c.TenantID, VideoID: c.VideoID, TrackID: c.TrackID}
+			if c.AdminID != "" {
+				ok, err := s.adminGrantValid(r.Context(), c)
+				if err != nil {
+					logx.From(r.Context()).Error("check admin upload grant", "err", err)
+					writeError(w, r, http.StatusInternalServerError, "internal", "internal server error")
+					return
+				}
+				if !ok { // a genuine token of a user whose uploads were revoked: not an auth failure
+					writeError(w, r, http.StatusUnauthorized, "upload_token_revoked",
+						"upload permission was withdrawn (signed out, session expired, account disabled or role changed); sign in again to resume")
+					return
+				}
+				adminID = c.AdminID
+			}
 		default:
 			unauthorized(w, r)
 			return
@@ -117,8 +141,24 @@ func (s *server) uploadAuth(next http.Handler) http.Handler {
 		}
 		ctx := auth.WithPrincipal(r.Context(), p)
 		ctx = logx.With(ctx, logx.From(ctx).With("tenant_id", p.TenantID))
+		if adminID != "" && r.Method == http.MethodPatch && r.Body != nil {
+			// Revocation must stop this body at once, even while it waits for the network.
+			rc := http.NewResponseController(w)
+			b := s.activity.Track(adminID, r.Body, func() { _ = rc.SetReadDeadline(time.Now()) })
+			defer b.Done()
+			r.Body = b
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// adminGrantValid checks an admin-issued upload token against its user (fail closed without a
+// checker).
+func (s *server) adminGrantValid(ctx context.Context, c auth.Claims) (bool, error) {
+	if s.adminGrants == nil || c.IssuedAt == 0 {
+		return false, nil
+	}
+	return s.adminGrants.UploadGrantValid(ctx, c.AdminID, c.TenantID, c.IssuedTime())
 }
 
 // uploadVisible reports whether upload id (a video, or an audio track of a video) belongs to

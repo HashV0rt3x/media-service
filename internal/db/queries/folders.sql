@@ -65,6 +65,19 @@ DELETE FROM folders WHERE id = @id;
 -- name: VideosInFolders :many
 SELECT id FROM videos WHERE folder_id = ANY(@folder_ids::uuid[]) AND deleted_at IS NULL;
 
+-- name: FindAdoptableUpload :one
+-- A video the same admin created for this upload (same folder, title and size) during the last
+-- day whose upload never started: the browser was reloaded while the create request was in
+-- flight, so it never learned the id. Adopting it avoids a false duplicate and an orphan.
+SELECT v.id FROM videos v
+WHERE v.tenant_id = @tenant_id AND v.folder_id IS NOT DISTINCT FROM sqlc.narg(folder_id) AND v.title = @title
+  AND v.status = 'created' AND v.upload_size_bytes = @size::bigint AND v.deleted_at IS NULL
+  AND v.created_at > now() - interval '24 hours'
+  AND EXISTS (SELECT 1 FROM admin_audit_log a WHERE a.action = 'video.upload.create' AND a.target_id = v.id::text
+              AND a.admin_id = @admin_id AND a.success)
+ORDER BY v.created_at DESC
+LIMIT 1;
+
 -- name: FindVideosByTitle :many
 -- Non-deleted videos with exactly this title in one folder (NULL = root), for duplicates.
 SELECT id FROM videos

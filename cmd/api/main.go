@@ -26,6 +26,7 @@ import (
 	"media-service/internal/ratelimit"
 	"media-service/internal/storage"
 	"media-service/internal/tracks"
+	"media-service/internal/uploadactivity"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 )
@@ -89,6 +90,13 @@ func run() error {
 	videos := video.NewService(pool, jobs, publisher, cfg.MaxUploadBytes)
 	trk := tracks.New(pool, store, publisher, jobs)
 	var adminHandler http.Handler
+	var adminGrants httpapi.AdminUploadGrants
+	// Upload bodies of admin-issued tokens (session keepalive, revocation). In-process is enough:
+	// one api process handles all tus requests (instancelock above).
+	activity := uploadactivity.New(nil)
+	// Short-lived HLS links of the player pages and their refresh limits (Phase 18), one for
+	// every host so the limits count all refresh endpoints together.
+	pageLinks := httpapi.NewPageLinks(cfg, auth.NewSecureLinker(cfg.SecureLinkSecret))
 	if cfg.AdminEnabled {
 		admin.ClientIP = httpapi.ClientIPFrom
 		as, err := admin.New(admin.Deps{
@@ -101,11 +109,13 @@ func run() error {
 			Pool: pool, Videos: videos, Store: store, Sealer: sealer,
 			Signer: auth.NewSigner(cfg.TokenSecret), Links: auth.NewSecureLinker(cfg.SecureLinkSecret),
 			Queue: jobs, Tracks: trk, WebhookMaxAttempts: cfg.WebhookMaxAttempts, Log: log,
+			Uploads: activity, PageLinks: pageLinks,
 		})
 		if err != nil {
 			return err
 		}
 		adminHandler = as.Handler()
+		adminGrants = as
 	}
 	compatHosts := map[string]http.Handler{}
 	if cfg.CompatAPIHost != "" || cfg.CompatPlayerHost != "" {
@@ -121,6 +131,7 @@ func run() error {
 			AuthFailLimit: ratelimit.New(cfg.AuthFailRateRPS, cfg.AuthFailRateBurst),
 			PublicLimit:   ratelimit.New(cfg.PublicRateRPS, cfg.PublicRateBurst),
 			ClientIP:      httpapi.ClientIPFrom,
+			PageLinks:     pageLinks,
 		}
 		if cfg.CompatAPIHost != "" {
 			compatHosts[cfg.CompatAPIHost] = kinescopecompat.NewAPI(cd)
@@ -154,6 +165,10 @@ func run() error {
 		Webhooks: publisher,
 		Tracks:   trk,
 		Admin:    adminHandler,
+
+		AdminGrants:    adminGrants,
+		UploadActivity: activity,
+		PageLinks:      pageLinks,
 
 		CompatHosts: compatHosts,
 	})

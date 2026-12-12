@@ -1,0 +1,48 @@
+== chrome
+# ok   [chrome] destination folder created in the UI 
+# ok   [chrome] upload here: destination preselected E2E-chrome / e2e-chrome-1797065381
+# ok   [chrome] non-video files skipped skipped=6 want=6
+# ok   [chrome] big upload interrupted after its first chunk refused=2
+# ok   [chrome] before reload: no resume note 
+# ok   [chrome] after reload: interrupted file waits for the file waiting
+# ok   [chrome] after reload: resume note shown 
+# ok   [chrome] all videos uploaded {"done": 21, "total": 21, "skipped": 6, "failed": 0, "waiting": 0, "active": 0}
+# ok   [chrome] resumed from the server offset, not from 0 offsets=[10485760, 15728640]
+# ok   [chrome] nothing uploaded twice (no new videos created) creates=0
+# ok   [chrome] folder structure and titles preserved 
+# ok   [chrome] non-video files not uploaded 
+# ok   [chrome] duplicate: keep both → “(2)” ['1-dars Tanishuv', '1-dars Tanishuv (2)', '2-dars Xavfsizlik', '3-dars Asboblar']
+# ok   [chrome] duplicate: skip → nothing added ['1-dars Tanishuv', '1-dars Tanishuv (2)', '2-dars Xavfsizlik', '3-dars Asboblar']
+# ok   [chrome] no console errors 
+== firefox
+# ok   [firefox] destination folder created in the UI 
+# ok   [firefox] upload here: destination preselected E2E-firefox / e2e-firefox-1797065407
+# ok   [firefox] non-video files skipped skipped=6 want=6
+# ok   [firefox] big upload interrupted after its first chunk refused=2
+# ok   [firefox] before reload: no resume note 
+# ok   [firefox] after reload: interrupted file waits for the file waiting
+# ok   [firefox] after reload: resume note shown 
+# ok   [firefox] all videos uploaded {"done": 21, "total": 21, "skipped": 6, "failed": 0, "waiting": 0, "active": 0}
+# ok   [firefox] resumed from the server offset, not from 0 offsets=[10485760, 15728640]
+# ok   [firefox] nothing uploaded twice (no new videos created) creates=0
+# ok   [firefox] folder structure and titles preserved 
+# ok   [firefox] non-video files not uploaded 
+# ok   [firefox] duplicate: keep both → “(2)” ['1-dars Tanishuv', '1-dars Tanishuv (2)', '2-dars Xavfsizlik', '3-dars Asboblar']
+# ok   [firefox] duplicate: skip → nothing added ['1-dars Tanishuv', '1-dars Tanishuv (2)', '2-dars Xavfsizlik', '3-dars Asboblar']
+# ok   [firefox] no console errors 
+== webkit
+# ok   [webkit] destination folder created in the UI 
+# ok   [webkit] upload here: destination preselected E2E-webkit / e2e-webkit-1797065433
+# ok   [webkit] non-video files skipped skipped=6 want=6
+# ok   [webkit] big upload interrupted after its first chunk refused=2
+# ok   [webkit] before reload: no resume note 
+# ok   [webkit] after reload: interrupted file waits for the file waiting
+# ok   [webkit] after reload: resume note shown 
+# ok   [webkit] all videos uploaded {"done": 21, "total": 21, "skipped": 6, "failed": 0, "waiting": 0, "active": 0}
+# ok   [webkit] resumed from the server offset, not from 0 offsets=[10485760, 15728640]
+# ok   [webkit] nothing uploaded twice (no new videos created) creates=0
+# ok   [webkit] folder structure and titles preserved 
+# ok   [webkit] non-video files not uploaded 
+# ok   [webkit] duplicate: keep both → “(2)” ['1-dars Tanishuv', '1-dars Tanishuv (2)', '2-dars Xavfsizlik', '3-dars Asboblar']
+# ok   [webkit] duplicate: skip → nothing added ['1-dars Tanishuv', '1-dars Tanishuv (2)', '2-dars Xavfsizlik', '3-dars Asboblar']
+# ok   [webkit] no console errors  (ignored 4 CSP refusals of the screenshot tool's style)

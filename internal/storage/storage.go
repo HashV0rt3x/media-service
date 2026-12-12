@@ -85,6 +85,15 @@ func VersionedRenditionKey(videoID string, version int32, rendition, file string
 	return VideoPrefix(videoID) + "/" + RenditionDir(version, rendition) + "/" + file
 }
 
+// SpritesPrefix is the directory of the hover-preview frames of one version of a video (the
+// sheet "sprite.jpg" and its WebVTT index "thumbs.vtt"); SpritesKey a file in it.
+func SpritesPrefix(videoID string, version int32) string {
+	return VideoPrefix(videoID) + "/sprites/" + strconv.Itoa(int(version))
+}
+func SpritesKey(videoID string, version int32, file string) string {
+	return SpritesPrefix(videoID, version) + "/" + file
+}
+
 // AudioPrefix is the directory of one audio rendition; AudioKey a file in it.
 func AudioPrefix(videoID, dir string) string    { return VideoPrefix(videoID) + "/audio/" + dir }
 func AudioKey(videoID, dir, file string) string { return AudioPrefix(videoID, dir) + "/" + file }

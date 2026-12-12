@@ -26,10 +26,15 @@ var viewerIDRe = regexp.MustCompile(`^[\p{L}\p{N} ._@:+#-]{1,64}$`)
 type playbackTokenRequest struct {
 	ViewerID   string `json:"viewer_id"`
 	TTLSeconds int    `json:"ttl_seconds"`
+	// Kind of hls_url (Phase 18, ADR 0018): "web" (default) for players in web pages, "app" for
+	// clients that send no Fetch Metadata (native apps, smart TVs, VLC). Matters only while the
+	// tenant's HLS origin lock is on.
+	Kind string `json:"kind"`
 }
 
 type playbackTokenResponse struct {
 	VideoID   string    `json:"video_id"`
+	Kind      string    `json:"kind"`
 	EmbedURL  string    `json:"embed_url"`
 	HLSURL    string    `json:"hls_url"`
 	PosterURL string    `json:"poster_url,omitempty"`
@@ -54,6 +59,14 @@ func (s *server) createPlaybackToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid_argument", "viewer_id must be 1-64 letters, digits, spaces or ._@:+#-")
 		return
 	}
+	switch req.Kind {
+	case "":
+		req.Kind = "web"
+	case "web", "app":
+	default:
+		writeError(w, r, http.StatusBadRequest, "invalid_argument", `kind must be "web" or "app"`)
+		return
+	}
 	ttl := s.cfg.PlaybackTTL
 	if req.TTLSeconds != 0 {
 		ttl = time.Duration(req.TTLSeconds) * time.Second
@@ -72,15 +85,27 @@ func (s *server) createPlaybackToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusConflict, "not_ready", "video is not ready for playback (status "+v.Status+")")
 		return
 	}
+	t, err := s.videos.Tenant(r.Context(), p.TenantID)
+	if err != nil {
+		serviceError(w, r, err)
+		return
+	}
 	tok, claims, err := s.signer.Sign(auth.KindEmbed, auth.Claims{VideoID: v.ID, TenantID: p.TenantID, ViewerID: req.ViewerID}, ttl)
 	if err != nil {
 		serviceError(w, r, err)
 		return
 	}
+	// With the origin lock on, web links play only in our player pages and app links also in
+	// clients without Fetch Metadata; app links come only from here (an API key), ADR 0018.
+	mode := auth.PageLinkMode(t.HlsOriginLock)
+	if req.Kind == "app" {
+		mode = auth.AppLinkMode(t.HlsOriginLock)
+	}
 	base := s.cfg.PublicBaseURL.String()
-	prefix := s.links.Prefix(v.ID, claims.ExpiresAt())
+	prefix := s.links.PrefixFor(v.ID, claims.ExpiresAt(), mode)
 	resp := playbackTokenResponse{
 		VideoID:   v.ID,
+		Kind:      req.Kind,
 		EmbedURL:  base + "/embed/" + v.ID + "?token=" + url.QueryEscape(tok),
 		HLSURL:    base + prefix + "/master.m3u8",
 		ExpiresAt: claims.ExpiresAt().UTC(),
@@ -102,6 +127,9 @@ type embedPage struct {
 	VideoID      string
 	Token        string
 	QoEURL       string
+	// Link refresh (Phase 18): the player renews its short-lived link before ExpiresIn seconds.
+	RefreshURL, EventURL string
+	ExpiresIn            int
 }
 
 type errorPage struct {
@@ -161,18 +189,23 @@ func (s *server) embed(w http.ResponseWriter, r *http.Request) {
 		s.embedError(w, r, http.StatusInternalServerError, "Something went wrong.")
 		return
 	}
-	prefix := s.links.Prefix(v.ID, claims.ExpiresAt())
+	// A short-lived link that follows the tenant's origin lock (ADR 0018); the player renews it
+	// at RefreshURL with its token, never past the token's expiry.
+	link := s.pageLinks.Mint(v.ID, t.HlsOriginLock, claims.ExpiresAt())
 	page := embedPage{
 		Title:        titleOr(v.Title),
 		AssetVersion: playerassets.Version,
-		HLSURL:       prefix + "/master.m3u8", // same origin as the page (nginx serves /hls/)
+		HLSURL:       link.Prefix + "/master.m3u8", // same origin as the page (nginx serves /hls/)
 		ViewerID:     claims.ViewerID,
 		VideoID:      v.ID,
 		Token:        tok,
 		QoEURL:       "/v1/qoe",
+		RefreshURL:   "/embed/" + v.ID + "/refresh",
+		EventURL:     "/embed/" + v.ID + "/event",
+		ExpiresIn:    link.ExpiresIn,
 	}
 	if v.HasPoster {
-		page.PosterURL = prefix + "/poster.jpg"
+		page.PosterURL = link.Prefix + "/poster.jpg"
 	}
 	var buf bytes.Buffer
 	if err := playerassets.Templates.ExecuteTemplate(&buf, "embed.html", page); err != nil {

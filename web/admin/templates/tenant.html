@@ -35,6 +35,17 @@
   </form>
 </section>
 <section class="card">
+  <h2>{{t "hlslock.title"}}</h2>
+  <p class="muted">{{t "hlslock.help"}}</p>
+  <form method="post" action="/admin/tenants/{{.Tenant.ID}}/hls-lock" class="form">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <label class="check"><input type="checkbox" name="hls_origin_lock" value="1" {{if .Tenant.HlsOriginLock}}checked{{end}}> {{t "hlslock.on"}}</label>
+    <p class="hint">{{t "hlslock.hint"}}</p>
+    <p class="hint">{{t "hlslock.iphone"}}</p>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "common.save"}}</button></div>
+  </form>
+</section>
+<section class="card">
   <h2>{{t "tenant.logo"}}</h2>
   <p class="muted">{{t "tenant.logo_help"}}</p>
   {{if .LogoURL}}<div class="logo-row"><img class="logo-preview" src="{{.LogoURL}}" alt="{{t "tenant.logo"}}" height="48"> <span class="small muted">{{.Tenant.BurninPosition}} · {{.Tenant.BurninOpacity}} · {{.Tenant.BurninScale}}</span></div>{{end}}

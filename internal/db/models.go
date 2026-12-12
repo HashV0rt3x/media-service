@@ -10,24 +10,26 @@ import (
 )
 
 type Admin struct {
-	ID            string
-	Email         string
-	Name          string
-	PasswordHash  *string
-	TotpSecretEnc []byte
-	TotpEnabled   bool
-	TotpLastStep  int64
-	FailedLogins  int32
-	LockedUntil   *time.Time
-	LastLoginAt   *time.Time
-	DisabledAt    *time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	Theme         string
-	Role          string
-	TenantID      *string
-	Require2fa    bool
-	InvitedBy     *string
+	ID                     string
+	Email                  string
+	Name                   string
+	PasswordHash           *string
+	TotpSecretEnc          []byte
+	TotpEnabled            bool
+	TotpLastStep           int64
+	FailedLogins           int32
+	LockedUntil            *time.Time
+	LastLoginAt            *time.Time
+	DisabledAt             *time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+	Theme                  string
+	Role                   string
+	TenantID               *string
+	Require2fa             bool
+	InvitedBy              *string
+	UiPrefs                json.RawMessage
+	UploadTokensValidAfter *time.Time
 }
 
 type AdminAuditLog struct {
@@ -234,6 +236,7 @@ type Tenant struct {
 	CompatStrictDone     bool
 	CompatStableHlsLink  bool
 	CompatTokenlessEmbed bool
+	HlsOriginLock        bool
 }
 
 type TrackGarbage struct {
@@ -269,6 +272,8 @@ type Video struct {
 	Version         int32
 	PrivacyType     *string
 	PrivacyDomains  []string
+	SpriteVersion   *int32
+	SpriteCount     *int32
 }
 
 type VideoPublicID struct {

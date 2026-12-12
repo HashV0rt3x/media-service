@@ -372,7 +372,7 @@ func (q *Queries) CompatTenantFolders(ctx context.Context, tenantID string) ([]F
 }
 
 const compatVideosByIDs = `-- name: CompatVideosByIDs :many
-SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains FROM videos WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
+SELECT id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains, sprite_version, sprite_count FROM videos WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
 `
 
 type CompatVideosByIDsParams struct {
@@ -417,6 +417,8 @@ func (q *Queries) CompatVideosByIDs(ctx context.Context, arg CompatVideosByIDsPa
 			&i.Version,
 			&i.PrivacyType,
 			&i.PrivacyDomains,
+			&i.SpriteVersion,
+			&i.SpriteCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1376,7 +1378,7 @@ func (q *Queries) SetReplacementStatus(ctx context.Context, arg SetReplacementSt
 const setTenantCompat = `-- name: SetTenantCompat :one
 UPDATE tenants SET compat_strict_done = $1, compat_stable_hls_link = $2,
     compat_tokenless_embed = $3, updated_at = now()
-WHERE id = $4 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link, compat_tokenless_embed
+WHERE id = $4 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link, compat_tokenless_embed, hls_origin_lock
 `
 
 type SetTenantCompatParams struct {
@@ -1410,6 +1412,7 @@ func (q *Queries) SetTenantCompat(ctx context.Context, arg SetTenantCompatParams
 		&i.CompatStrictDone,
 		&i.CompatStableHlsLink,
 		&i.CompatTokenlessEmbed,
+		&i.HlsOriginLock,
 	)
 	return i, err
 }
@@ -1445,7 +1448,7 @@ func (q *Queries) StartReplacement(ctx context.Context, arg StartReplacementPara
 const switchVideoVersion = `-- name: SwitchVideoVersion :one
 UPDATE videos SET version = $1, audio_layout = 'muxed', duration_seconds = $2,
     width = $3, height = $4, source_metadata = $5, updated_at = now()
-WHERE id = $6 RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains
+WHERE id = $6 RETURNING id, tenant_id, title, status, partial, failure_reason, upload_size_bytes, source_size_bytes, duration_seconds, width, height, source_metadata, has_poster, created_at, updated_at, ready_at, deleted_at, source_purged_at, folder_id, audio_layout, ignored_streams, description, subtitle, tags, version, privacy_type, privacy_domains, sprite_version, sprite_count
 `
 
 type SwitchVideoVersionParams struct {
@@ -1496,6 +1499,8 @@ func (q *Queries) SwitchVideoVersion(ctx context.Context, arg SwitchVideoVersion
 		&i.Version,
 		&i.PrivacyType,
 		&i.PrivacyDomains,
+		&i.SpriteVersion,
+		&i.SpriteCount,
 	)
 	return i, err
 }

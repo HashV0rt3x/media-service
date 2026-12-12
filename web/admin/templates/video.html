@@ -30,7 +30,7 @@
     {{if and $.Can.edit (not .Legacy)}}
     <details class="pop">
       <summary class="btn">{{icon "upload"}}<span>{{t "tracks.add_audio"}}</span></summary>
-      <form class="pop-body form" id="audio-form" action="/admin/videos/{{$vid}}/audio" data-video="{{$vid}}" data-duration="{{.Duration}}"
+      <form class="pop-body form" id="audio-form" hx-boost="false" action="/admin/videos/{{$vid}}/audio" data-video="{{$vid}}" data-duration="{{.Duration}}"
         data-msg-mismatch="{{t "tracks.err_duration"}}" data-msg-uploading="{{t "tracks.uploading"}}" data-msg-error="{{t "upload.error"}}" data-msg-done="{{t "tracks.uploaded"}}">
         <label>{{t "tracks.language"}}<select name="language" required><option value="">—</option>{{range $langs}}<option value="{{.Code}}">{{.Name}} ({{.Code}})</option>{{end}}</select></label>
         <label>{{t "tracks.label"}}<input name="label" maxlength="64" autocomplete="off" placeholder="{{t "tracks.label_auto"}}"></label>
@@ -139,22 +139,18 @@
 </section>{{end}}
 <p class="hint tracks-note">{{t "tracks.no_retranscode"}}</p>
 {{end}}
-{{if $.Can.edit}}<script src="/admin/static/tus.min.js?v={{$.Version}}" defer></script>
-<script src="/admin/static/tus-safe.js?v={{$.Version}}" defer></script>
-<script src="/admin/static/tracks.js?v={{$.Version}}" defer></script>{{end}}
+
 {{else}}
 {{if .Video.FailureReason}}<div class="flash flash-err">{{icon "triangle-alert"}}<span><strong>{{t "video.failure"}}:</strong> {{derefs .Video.FailureReason}}</span></div>{{end}}
 
 <div class="cols">
   <section class="card">
     {{if .HLSPath}}
-    <div id="player" class="admin-player" data-src="{{.HLSPath}}" data-poster="{{.PosterPath}}" data-viewer="{{.Viewer}}" data-video="{{.Video.ID}}">
+    <div id="player" class="admin-player" data-src="{{.HLSPath}}" data-poster="{{.PosterPath}}" data-viewer="{{.Viewer}}" data-video="{{.Video.ID}}" data-refresh="/admin/videos/{{.Video.ID}}/hls-link" data-expires-in="{{.ExpiresIn}}">
       <video controls playsinline webkit-playsinline preload="metadata" controlslist="nodownload nofullscreen" disablepictureinpicture></video>
       <button id="fs" class="fs-btn" type="button" aria-label="Full screen" hidden>&#x26F6;</button>
       <div id="msg" class="msg" role="alert" hidden></div>
     </div>
-    <script src="/embed/assets/hls.min.js?v={{$.Version}}" defer></script>
-    <script src="/embed/assets/player.js?v={{$.Version}}" defer></script>
     <p class="hint">{{t "video.preview_help"}}</p>
     {{else}}<div class="empty">{{i3d "videos" 48}}<p>{{t "video.no_preview"}}</p></div>{{end}}
   </section>
@@ -179,9 +175,9 @@
 <section class="card" id="test-links" aria-labelledby="tl-title">
   <h2 id="tl-title">{{t "links.title"}}</h2>
   <p class="hint">{{t "links.help"}}</p>
-  <form method="post" action="/admin/videos/{{.Video.ID}}/test-link" class="tl-form" id="tl-form"
+  <form hx-boost="false" method="post" action="/admin/videos/{{.Video.ID}}/test-link" class="tl-form" id="tl-form"
     data-msg-working="{{t "links.working"}}" data-msg-copied="{{t "links.copied"}}" data-msg-copy-failed="{{t "links.copy_failed"}}"
-    data-msg-error="{{t "upload.error"}}" data-label-embed="{{t "links.label_embed"}}" data-label-hls="{{t "links.label_hls"}}">
+    data-msg-error="{{t "upload.error"}}" data-label-embed="{{t "links.label_embed"}}" data-label-hls="{{t "links.label_hls"}}" data-label-hls-app="{{t "links.label_hls_app"}}">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
     <label class="tl-ttl">{{t "links.ttl"}}<select name="ttl" id="tl-ttl">{{range .LinkTTLs}}<option value="{{.Seconds}}"{{if eq .Seconds $link.TTLSeconds}} selected{{end}}>{{t .Label}}</option>{{end}}</select></label>
     <div class="tl-actions">
@@ -191,7 +187,7 @@
   </form>
   <p class="tl-status small" id="tl-status" role="status">{{if $link.URL}}{{t "links.generated"}}{{end}}</p>
   <div class="tl-result" id="tl-result"{{if not $link.URL}} hidden{{end}}>
-    <label for="tl-url" id="tl-label">{{if eq $link.Kind "hls"}}{{t "links.label_hls"}}{{else}}{{t "links.label_embed"}}{{end}}</label>
+    <label for="tl-url" id="tl-label">{{if eq $link.Kind "hls"}}{{if eq $link.Mode "app"}}{{t "links.label_hls_app"}}{{else}}{{t "links.label_hls"}}{{end}}{{else}}{{t "links.label_embed"}}{{end}}</label>
     <div class="tl-row">
       <input id="tl-url" class="mono" type="text" readonly autocomplete="off" spellcheck="false" value="{{$link.URL}}">
       <button class="btn" type="button" data-copy="#tl-url">{{icon "copy"}}<span>{{t "links.copy"}}</span></button>

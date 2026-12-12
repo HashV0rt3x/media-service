@@ -20,9 +20,18 @@ log_format main_json escape=json '{"time":"$time_iso8601","service":"nginx","kin
     '"method":"$request_method","uri":"$uri","status":$status,"bytes_sent":$bytes_sent,'
     '"request_time":$request_time,"upstream_time":"$upstream_response_time",'
     '"request_id":"$sent_http_x_request_id","remote_addr":"$remote_addr"}';
+# mode: link mode ("" open, "l" locked, "a" app); link: signature check (ok, expired, bad);
+# fetch_site/fetch_dest: the request's Fetch Metadata; ua: the user agent, only for requests the
+# origin lock refused (to tell which clients send no Fetch Metadata, e.g. iPhone native playback).
 log_format hls_json escape=json '{"time":"$time_iso8601","service":"nginx","kind":"hls",'
-    '"video_id":"$hls_video","file":"$hls_file","status":$status,"bytes_sent":$bytes_sent,'
-    '"request_time":$request_time,"remote_addr":"$remote_addr"}';
+    '"video_id":"$hls_video","file":"$hls_file","mode":"$hls_mode","link":"$hls_link_state",'
+    '"fetch_site":"$http_sec_fetch_site","fetch_dest":"$http_sec_fetch_dest","status":$status,'
+    '"bytes_sent":$bytes_sent,"request_time":$request_time,"remote_addr":"$remote_addr",'
+    '"ua":"$hls_refused_ua"}';
+# Malformed /hls/ requests: no path either, a real link with a typo still holds its token.
+log_format hls_malformed_json escape=json '{"time":"$time_iso8601","service":"nginx","kind":"hls",'
+    '"link":"malformed","status":$status,"bytes_sent":$bytes_sent,"request_time":$request_time,'
+    '"remote_addr":"$remote_addr"}';
 access_log /dev/stdout main_json;
 
 # Coarse per-IP request limit in front of the API (the API has finer per-key/per-IP limits).
@@ -44,6 +53,53 @@ map $http_x_forwarded_proto $client_scheme {
 map $hls_file $hls_cache_control {
     ~\.m3u8$  "private, max-age=10";
     default   "private, max-age=31536000, immutable";
+}
+
+# ---- HLS link modes and the origin lock (Phase 18, ADR 0018) ---------------------------------
+# A link's mode is part of the signed string: open links sign "<expires>:<video>:<secret>" (the
+# format before Phase 18), locked ("l") and app ("a") links "<expires>:<video>:<mode>:<secret>".
+map $hls_mode $hls_mode_sig {
+    ""       "";
+    default  ":$hls_mode";
+}
+
+# Fetch Metadata check for locked and app links: 1 = refuse with 403. Browsers send these headers
+# (Chrome 80+, Firefox 90+, Safari 16.4+), page scripts cannot change them. Tools can, so this
+# stops casual link sharing, not a determined downloader.
+#  - open links: no check;
+#  - our player on its own origin: same-origin with dest empty (hls.js), video/audio/track
+#    (native playback), or image for posters and preview frames (.jpg);
+#  - app links also serve clients that send no Fetch Metadata at all (native apps, tools).
+# Everything else is refused: a link opened in a tab (none/document), other sites (cross-site,
+# same-site), frames and partial headers.
+map $hls_file $hls_ext {
+    ~\.jpg$  jpg;
+    default  -;
+}
+map "$hls_mode:$http_sec_fetch_site:$http_sec_fetch_dest:$hls_ext" $hls_fm_refuse {
+    default                                                   1;
+    "~^:"                                                     0;
+    "~^[la]:same-origin:(?:empty|video|audio|track):[a-z-]+$" 0;
+    "~^[la]:same-origin:image:jpg$"                           0;
+    "~^a:::[a-z-]+$"                                          0;
+}
+
+# Responses to locked and app links differ by Fetch Metadata: tell caches, so the browser cache
+# does not answer a link opened in a tab with what the player loaded.
+map $hls_mode $hls_vary {
+    ""       "";
+    default  "Sec-Fetch-Site, Sec-Fetch-Dest";
+}
+
+# For the access log (see hls_json).
+map $secure_link $hls_link_state {
+    ""       bad;
+    "0"      expired;
+    default  ok;
+}
+map "$hls_fm_refuse:$secure_link" $hls_refused_ua {
+    "1:1"    $http_user_agent;
+    default  "";
 }
 
 server {

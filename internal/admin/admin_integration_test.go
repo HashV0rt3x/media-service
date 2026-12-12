@@ -24,11 +24,14 @@ import (
 
 	"media-service/internal/admin"
 	"media-service/internal/auth"
+	"media-service/internal/config"
 	"media-service/internal/db"
 	"media-service/internal/dbtest"
+	"media-service/internal/httpapi"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
 	"media-service/internal/tracks"
+	"media-service/internal/uploadactivity"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 )
@@ -58,6 +61,9 @@ type env struct {
 	store  *storage.LocalFS
 	routes chi.Routes
 	jobs   *jobRecorder
+	// uploads is the upload activity registry shared by the admin panel and the tus handler
+	// (newAPIEnv only).
+	uploads *uploadactivity.Registry
 }
 
 type jobRecorder struct {
@@ -71,7 +77,8 @@ func (j *jobRecorder) EnqueueTranscode(_ context.Context, _ pgx.Tx, id string) e
 	j.jobs = append(j.jobs, "transcode:"+id)
 	return nil
 }
-func (j *jobRecorder) EnqueuePurge(context.Context, pgx.Tx, string) error { return nil }
+func (j *jobRecorder) EnqueuePurge(context.Context, pgx.Tx, string) error          { return nil }
+func (j *jobRecorder) EnqueueSprites(context.Context, pgx.Tx, string, int32) error { return nil }
 func (j *jobRecorder) EnqueueWebhook(_ context.Context, _ pgx.Tx, id string, _ int) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -82,6 +89,19 @@ func (j *jobRecorder) EnqueueWebhook(_ context.Context, _ pgx.Tx, id string, _ i
 var _ queue.Queue = (*jobRecorder)(nil)
 
 func newEnv(t *testing.T, mutate func(*admin.Config)) *env {
+	t.Helper()
+	return buildEnv(t, mutate, false)
+}
+
+// newAPIEnv also serves the public API (/v1/uploads) next to /admin, wired as in cmd/api: the
+// tus handler checks admin-issued upload tokens with the admin server and shares the upload
+// activity registry with it.
+func newAPIEnv(t *testing.T, mutate func(*admin.Config)) *env {
+	t.Helper()
+	return buildEnv(t, mutate, true)
+}
+
+func buildEnv(t *testing.T, mutate func(*admin.Config), withAPI bool) *env {
 	t.Helper()
 	pool := dbtest.New(t)
 	store, _ := storage.NewLocalFS(t.TempDir())
@@ -94,15 +114,34 @@ func newEnv(t *testing.T, mutate func(*admin.Config)) *env {
 		mutate(&cfg)
 	}
 	admin.ClientIP = func(ctx context.Context) string { return ctxIP(ctx) }
+	reg := uploadactivity.New(ck.now)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	trk := tracks.New(pool, store, nil, nil)
 	s, err := admin.New(admin.Deps{
 		Config: cfg, Pool: pool, Videos: vs, Store: store, Sealer: sealer,
 		Signer: auth.NewSigner(strings.Repeat("t", 32)), Links: auth.NewSecureLinker(strings.Repeat("s", 32)),
-		Queue: jobs, Tracks: tracks.New(pool, store, nil, nil), WebhookMaxAttempts: 5, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: ck.now,
+		Queue: jobs, Tracks: trk, WebhookMaxAttempts: 5, Log: log, Now: ck.now,
+		Uploads: reg,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := s.Handler()
+	top := h
+	if withAPI {
+		api, err := httpapi.NewRouter(httpapi.Deps{
+			Config: &config.Config{PublicBaseURL: &url.URL{Scheme: "http", Host: "localhost"}, MaxUploadBytes: 1 << 30,
+				UploadTokenTTL: time.Hour, PlaybackTTL: time.Hour, PlaybackMaxTTL: 2 * time.Hour, TokenSecret: strings.Repeat("t", 32)},
+			Log: log, DB: pool, Videos: vs, APIKeys: auth.NewAPIKeyAuthenticator(db.New(pool)),
+			Signer: auth.NewSigner(strings.Repeat("t", 32)), Links: auth.NewSecureLinker(strings.Repeat("s", 32)),
+			Uploads: store, Pool: pool, Tracks: trk,
+			Admin: h, AdminGrants: s, UploadActivity: reg,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		top = api
+	}
 	root := chi.NewRouter()
 	root.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -113,8 +152,12 @@ func newEnv(t *testing.T, mutate func(*admin.Config)) *env {
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ipKey{}, ip)))
 		})
 	})
-	root.Mount("/admin", h)
-	e := &env{t: t, srv: httptest.NewServer(root), pool: pool, q: db.New(pool), clock: ck, sealer: sealer, videos: vs, store: store, routes: h.(chi.Routes), jobs: jobs}
+	if withAPI {
+		root.Mount("/", top)
+	} else {
+		root.Mount("/admin", h)
+	}
+	e := &env{t: t, srv: httptest.NewServer(root), pool: pool, q: db.New(pool), clock: ck, sealer: sealer, videos: vs, store: store, routes: h.(chi.Routes), jobs: jobs, uploads: reg}
 	t.Cleanup(e.srv.Close)
 	return e
 }
@@ -721,6 +764,36 @@ func TestPagesEndToEnd(t *testing.T) {
 	if tn, _ := e.q.GetTenant(ctx, tid); !tn.CompatStrictDone || tn.CompatStableHlsLink {
 		t.Fatalf("compat settings: strict=%v stable=%v", tn.CompatStrictDone, tn.CompatStableHlsLink)
 	}
+	// The form shows the stored switches (saving it sends all three).
+	if _, page = b.get("/admin/tenants/" + tid); !strings.Contains(page, `name="strict_done" value="1" checked`) ||
+		strings.Contains(page, `name="stable_hls_link" value="1" checked`) || strings.Contains(page, `name="tokenless_embed" value="1" checked`) {
+		t.Fatal("tenant page does not show the stored compat switches")
+	}
+	// HLS origin lock (Phase 18): off by default; on, then off again, each change audited with
+	// the value before and after; the compat switches are left alone.
+	if tn, _ := e.q.GetTenant(ctx, tid); tn.HlsOriginLock {
+		t.Fatal("HLS origin lock is on by default")
+	}
+	b.post("/admin/tenants/"+tid+"/hls-lock", url.Values{"hls_origin_lock": {"1"}})
+	if tn, _ := e.q.GetTenant(ctx, tid); !tn.HlsOriginLock || !tn.CompatStrictDone {
+		t.Fatalf("lock on: lock=%v strict=%v", tn.HlsOriginLock, tn.CompatStrictDone)
+	}
+	if _, page = b.get("/admin/tenants/" + tid); !strings.Contains(page, `name="hls_origin_lock" value="1" checked`) {
+		t.Fatal("tenant page does not show the lock as on")
+	}
+	b.post("/admin/tenants/"+tid+"/hls-lock", nil)
+	if tn, _ := e.q.GetTenant(ctx, tid); tn.HlsOriginLock {
+		t.Fatal("lock not turned off")
+	}
+	var lockAudit string
+	if err := e.pool.QueryRow(ctx, `SELECT string_agg((details->>'from') || '>' || (details->>'to'), ',' ORDER BY id)
+		FROM admin_audit_log WHERE action = 'tenant.hls_origin_lock' AND target_id = $1 AND tenant_id = $2`, tid, tid).Scan(&lockAudit); err != nil ||
+		lockAudit != "false>true,true>false" {
+		t.Fatalf("lock audit %q (%v), want false>true,true>false", lockAudit, err)
+	}
+	if r, _ := b.post("/admin/tenants/00000000-0000-4000-8000-000000000000/hls-lock", url.Values{"hls_origin_lock": {"1"}}); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown tenant: %d", r.StatusCode)
+	}
 
 	// Videos: a failed video with its source can be retried; list filters; detail; delete.
 	v, _ := e.videos.Create(ctx, tid, "Lesson one", nil)
@@ -749,8 +822,8 @@ func TestPagesEndToEnd(t *testing.T) {
 		t.Fatalf("retry: %s %s", got.Status, r.Header.Get("Location"))
 	}
 	r, _ = b.do(http.MethodPost, "/admin/videos/"+v.ID+"/delete", url.Values{"_csrf": {formCSRF(page)}}, map[string]string{"HX-Request": "true"})
-	if r.Header.Get("HX-Redirect") == "" {
-		t.Fatal("htmx delete should answer with HX-Redirect")
+	if loc := r.Header.Get("HX-Location"); !strings.Contains(loc, `"path":"/admin/videos`) || r.Header.Get("HX-Redirect") != "" {
+		t.Fatalf("htmx delete should answer with HX-Location (no full reload): %q", loc)
 	}
 	if got, _ := e.videos.GetAny(ctx, v.ID); got.DeletedAt == nil {
 		t.Fatal("not deleted")

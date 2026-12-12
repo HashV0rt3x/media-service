@@ -14,7 +14,9 @@ import (
 	"media-service/internal/auth"
 	"media-service/internal/config"
 	"media-service/internal/db"
+	"media-service/internal/playlink"
 	"media-service/internal/tracks"
+	"media-service/internal/uploadactivity"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 )
@@ -37,9 +39,24 @@ type Deps struct {
 	Tracks *tracks.Service
 	// Admin is the /admin UI handler (optional).
 	Admin http.Handler
+	// AdminGrants checks upload tokens issued by the admin panel (they carry the user's id);
+	// without it such tokens are refused. UploadActivity tracks their request bodies (session
+	// keepalive, immediate revocation). Both optional.
+	AdminGrants    AdminUploadGrants
+	UploadActivity *uploadactivity.Registry
 	// CompatHosts serves the Kinescope-compatible API on its own host names (Phase 14;
 	// optional): host[:port] → handler. Requests to these hosts never reach the routes below.
 	CompatHosts map[string]http.Handler
+	// PageLinks mints the embed page's short-lived HLS links and limits their refresh (Phase 18).
+	// Shared with the admin and the compat player host; nil: one from Config.
+	PageLinks *playlink.Minter
+}
+
+// NewPageLinks returns the Minter for cfg (HLS_LINK_TTL and the refresh limits).
+func NewPageLinks(cfg *config.Config, links *auth.SecureLinker) *playlink.Minter {
+	return playlink.New(playlink.Config{Links: links, TTL: cfg.HLSLinkTTL,
+		IPRPS: cfg.HLSRefreshRateRPS, IPBurst: cfg.HLSRefreshRateBurst,
+		VideoRPS: cfg.HLSRefreshVideoRateRPS, VideoBurst: cfg.HLSRefreshVideoRateBurst})
 }
 
 // hostSwitch sends requests for a compat host to its handler. Matching is case-insensitive on
@@ -73,6 +90,8 @@ type server struct {
 	apiKeys APIKeyAuthenticator
 	signer  *auth.Signer
 	links   *auth.SecureLinker
+	// pageLinks: the embed page's HLS links and their refresh (Phase 18).
+	pageLinks *playlink.Minter
 
 	authFail *limiter
 
@@ -81,6 +100,9 @@ type server struct {
 	sealer   *webhook.Sealer
 	webhooks *webhook.Publisher
 	tracks   *tracks.Service
+
+	adminGrants AdminUploadGrants
+	activity    *uploadactivity.Registry
 }
 
 func rateOr(v, def float64) float64 {
@@ -116,8 +138,12 @@ func NewRouter(d Deps) (http.Handler, error) {
 	}
 
 	s := &server{cfg: d.Config, log: d.Log, videos: d.Videos, apiKeys: d.APIKeys, signer: d.Signer, links: d.Links,
-		pool: d.Pool, sealer: d.Sealer, webhooks: d.Webhooks, tracks: d.Tracks,
+		pageLinks: d.PageLinks, pool: d.Pool, sealer: d.Sealer, webhooks: d.Webhooks, tracks: d.Tracks,
+		adminGrants: d.AdminGrants, activity: d.UploadActivity,
 		authFail: newLimiter(rateOr(d.Config.AuthFailRateRPS, 0.2), burstOr(d.Config.AuthFailRateBurst, 10))}
+	if s.pageLinks == nil {
+		s.pageLinks = NewPageLinks(d.Config, d.Links)
+	}
 	apiLimit := newLimiter(rateOr(d.Config.RateLimitRPS, 20), burstOr(d.Config.RateLimitBurst, 40))
 	playbackLimit := newLimiter(rateOr(d.Config.PlaybackRateRPS, 50), burstOr(d.Config.PlaybackRateBurst, 200))
 	publicLimit := newLimiter(rateOr(d.Config.PublicRateRPS, 20), burstOr(d.Config.PublicRateBurst, 100))
@@ -137,6 +163,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 	}
 	r.With(limitByIP(publicLimit)).Get("/embed/{id}", s.embed)
 	r.With(limitByIP(publicLimit)).Post("/v1/qoe", s.qoe)
+	r.With(limitByIP(publicLimit)).Post("/embed/{id}/refresh", s.embedRefresh)
+	r.With(limitByIP(publicLimit)).Post("/embed/{id}/event", s.embedEvent)
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(requireAPIKey(d.APIKeys, s.authFail))

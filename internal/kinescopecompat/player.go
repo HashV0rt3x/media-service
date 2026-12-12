@@ -17,6 +17,7 @@ import (
 	"media-service/internal/auth"
 	"media-service/internal/db"
 	"media-service/internal/logx"
+	"media-service/internal/playlink"
 	"media-service/internal/tenant"
 	playerassets "media-service/web/embed"
 )
@@ -37,14 +38,18 @@ import (
 
 type player struct {
 	*api
-	signer *auth.Signer
-	public func(http.Handler) http.Handler
+	signer    *auth.Signer
+	public    func(http.Handler) http.Handler
+	pageLinks *playlink.Minter
 }
 
 // NewPlayer returns the handler for COMPAT_PLAYER_HOST (and COMPAT_PLAYER_SCRIPT_HOST).
 func NewPlayer(d Deps) http.Handler {
 	a := newAPI(d)
-	p := &player{api: a, signer: d.Signer}
+	p := &player{api: a, signer: d.Signer, pageLinks: d.PageLinks}
+	if p.pageLinks == nil {
+		p.pageLinks = playlink.New(playlink.Config{Links: d.Links, Now: d.Now})
+	}
 	limit := d.PublicLimit
 	p.public = func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,6 +75,8 @@ func NewPlayer(d Deps) http.Handler {
 		r.Get("/{video_id}/poster.jpg", p.poster)
 		r.Get("/{video_id}/poster.webp", p.poster)
 		r.Get("/{video_id}/poster/{size_file}", p.poster)
+		r.Post("/embed/{video_id}/refresh", p.refresh)
+		r.Post("/embed/{video_id}/event", p.event)
 	})
 	return r
 }
@@ -162,7 +169,8 @@ type access struct {
 	domains    []string
 	viewer     string    // from a signed token
 	token      string    // the signed token, if any
-	expires    time.Time // of the media links
+	expires    time.Time // the page's end: no media link outlives it
+	issued     time.Time // token-less: when the page was served
 	frameAnc   string
 	tokenless  bool
 	reason     string // when refused
@@ -221,7 +229,8 @@ func (p *player) pageAccess(r *http.Request) access {
 		a.statusCode, a.reason = http.StatusForbidden, "This video can only be played with a signed link."
 		return a
 	}
-	a.tokenless, a.expires = true, p.now().Add(p.linkTTL)
+	a.tokenless, a.issued = true, p.now()
+	a.expires = p.pageEnd(a.issued)
 	switch {
 	case privacy == "anywhere":
 		a.frameAnc = "frame-ancestors *"
@@ -246,6 +255,10 @@ const pageCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-sr
 type compatPage struct {
 	Title, Subtitle, AssetVersion, HLSURL, PosterURL, Watermark, VideoID, Token, QoEURL, Compat string
 	Transparent                                                                                 bool
+	// Link refresh (Phase 18): the player renews its short-lived link before ExpiresIn seconds
+	// with its embed token or, token-less, with Page.
+	RefreshURL, EventURL, Page string
+	ExpiresIn                  int
 }
 
 func (p *player) errorPage(w http.ResponseWriter, status int, msg string) {
@@ -340,9 +353,23 @@ func (p *player) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	prefix := p.links.Prefix(a.v.ID, a.expires)
+	// The page runs our player: its short-lived links follow the tenant's origin lock (ADR 0018),
+	// unlike the API's links and the redirects below, which other players use. The player renews
+	// them with its token or, token-less, with the page token.
+	link := p.pageLinks.Mint(a.v.ID, a.t.HlsOriginLock, a.expires)
+	prefix := link.Prefix
 	page := compatPage{Title: titleOr(a.v.Title), Subtitle: a.v.Subtitle, AssetVersion: playerassets.Version,
-		HLSURL: prefix + "/master.m3u8", VideoID: a.v.ID}
+		HLSURL: prefix + "/master.m3u8", VideoID: a.v.ID, ExpiresIn: link.ExpiresIn,
+		RefreshURL: "/embed/" + a.v.ID + "/refresh", EventURL: "/embed/" + a.v.ID + "/event"}
+	if a.tokenless {
+		pageTok, err := p.signPage(a.v, a.issued)
+		if err != nil {
+			logx.From(r.Context()).Error("compat player: sign page token", "err", err)
+			p.errorPage(w, http.StatusInternalServerError, "Something went wrong.")
+			return
+		}
+		page.Page = pageTok
+	}
 	if b, _ := boolParam(q, "transparent"); b {
 		page.Transparent = true
 	}

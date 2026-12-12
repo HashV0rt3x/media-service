@@ -10,7 +10,7 @@ import (
 func validEnv() map[string]string {
 	return map[string]string{
 		"DATABASE_URL":           "postgres://u:p@localhost/db",
-		"SECURE_LINK_SECRET":     strings.Repeat("s", 32),
+		"SECURE_LINK_SECRET":     strings.Repeat("5e", 32),
 		"TOKEN_SECRET":           strings.Repeat("t", 32),
 		"WEBHOOK_ENCRYPTION_KEY": strings.Repeat("ab", 32),
 	}
@@ -41,12 +41,42 @@ func TestLoad(t *testing.T) {
 		},
 		{name: "missing db", role: RoleCLI, mutate: func(m map[string]string) { delete(m, "DATABASE_URL") }, wantErr: "DATABASE_URL"},
 		{name: "short secret", role: RoleAPI, mutate: func(m map[string]string) { m["TOKEN_SECRET"] = "short" }, wantErr: "TOKEN_SECRET"},
+		// SECURE_LINK_SECRET: 32 random bytes, 64 hex characters or 43 base64 (ADR 0018).
+		{name: "link secret 64 hex", role: RoleAPI, mutate: func(m map[string]string) { m["SECURE_LINK_SECRET"] = strings.Repeat("aF", 32) }},
+		{name: "link secret 63 hex", role: RoleAPI, mutate: func(m map[string]string) { m["SECURE_LINK_SECRET"] = strings.Repeat("a", 63) },
+			wantErr: "SECURE_LINK_SECRET is required and must hold at least 32 random bytes: 64 characters"},
+		{name: "link secret 48 hex (24 bytes)", role: RoleWorker, mutate: func(m map[string]string) { m["SECURE_LINK_SECRET"] = strings.Repeat("ab", 24) },
+			wantErr: "SECURE_LINK_SECRET"},
+		{name: "link secret base64", role: RoleAPI, mutate: func(m map[string]string) {
+			m["SECURE_LINK_SECRET"] = strings.Repeat("Ab+/", 10) + "Ab="
+		}},
+		{name: "link secret 43 other", role: RoleAPI, mutate: func(m map[string]string) { m["SECURE_LINK_SECRET"] = "g" + strings.Repeat("0", 42) }},
+		{name: "link secret 42 other", role: RoleAPI, mutate: func(m map[string]string) { m["SECURE_LINK_SECRET"] = "g" + strings.Repeat("0", 41) },
+			wantErr: "43 characters in this encoding, got 42"},
+		{name: "link secret with quote", role: RoleAPI, mutate: func(m map[string]string) { m["SECURE_LINK_SECRET"] = strings.Repeat("a", 64) + `"` },
+			wantErr: "must not contain"},
+		{name: "link secret with dollar", role: RoleAPI, mutate: func(m map[string]string) { m["SECURE_LINK_SECRET"] = "$" + strings.Repeat("a", 64) },
+			wantErr: "must not contain"},
+		{name: "link secret with inner space", role: RoleAPI, mutate: func(m map[string]string) {
+			m["SECURE_LINK_SECRET"] = strings.Repeat("a", 32) + " " + strings.Repeat("b", 32)
+		}, wantErr: "must not contain"},
+		{name: "cli does not need the link secret", role: RoleCLI, mutate: func(m map[string]string) { m["SECURE_LINK_SECRET"] = "short" }},
 		{name: "cli does not need secrets", role: RoleCLI, mutate: func(m map[string]string) { delete(m, "TOKEN_SECRET"); delete(m, "WEBHOOK_ENCRYPTION_KEY") }},
 		{name: "bad key", role: RoleWorker, mutate: func(m map[string]string) { m["WEBHOOK_ENCRYPTION_KEY"] = "nope" }, wantErr: "WEBHOOK_ENCRYPTION_KEY"},
 		{name: "base64 key", role: RoleWorker, mutate: func(m map[string]string) {
 			m["WEBHOOK_ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 		}},
 		{name: "bad duration", role: RoleAPI, mutate: func(m map[string]string) { m["PLAYBACK_TOKEN_TTL"] = "soon" }, wantErr: "PLAYBACK_TOKEN_TTL"},
+		{name: "hls link ttl default", role: RoleAPI, check: func(t *testing.T, c *Config) {
+			if c.HLSLinkTTL != 10*time.Minute || c.HLSRefreshRateRPS != 5 || c.HLSRefreshVideoRateBurst != 600 {
+				t.Fatalf("hls link defaults: %v %v %v", c.HLSLinkTTL, c.HLSRefreshRateRPS, c.HLSRefreshVideoRateBurst)
+			}
+		}},
+		{name: "hls link ttl 40s", role: RoleAPI, mutate: func(m map[string]string) { m["HLS_LINK_TTL"] = "40s" }},
+		{name: "hls link ttl too short", role: RoleAPI, mutate: func(m map[string]string) { m["HLS_LINK_TTL"] = "10s" }, wantErr: "HLS_LINK_TTL"},
+		{name: "hls link ttl too long", role: RoleAPI, mutate: func(m map[string]string) { m["HLS_LINK_TTL"] = "2h" }, wantErr: "HLS_LINK_TTL"},
+		{name: "hls refresh limit", role: RoleAPI, mutate: func(m map[string]string) { m["HLS_REFRESH_VIDEO_RATE_LIMIT_RPS"] = "0" },
+			wantErr: "HLS_REFRESH_VIDEO_RATE_LIMIT"},
 		{name: "ttl above max", role: RoleAPI, mutate: func(m map[string]string) { m["PLAYBACK_TOKEN_TTL"] = "48h" }, wantErr: "PLAYBACK_TOKEN_TTL"},
 		{name: "bad base url", role: RoleAPI, mutate: func(m map[string]string) { m["PUBLIC_BASE_URL"] = "ftp://x" }, wantErr: "PUBLIC_BASE_URL"},
 		{name: "rescue not above max timeout", role: RoleWorker, mutate: func(m map[string]string) {

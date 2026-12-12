@@ -8,19 +8,8 @@
 </div>
 <div id="upload-app"
   data-tenant="{{.TenantID}}"
-  data-msg-not-video="{{t "upload.not_video"}}" data-msg-error="{{t "upload.error"}}"
-  data-msg-st-queued="{{t "upload.st_queued"}}" data-msg-st-creating="{{t "upload.st_creating"}}" data-msg-st-uploading="{{t "upload.st_uploading"}}"
-  data-msg-st-paused="{{t "upload.st_paused"}}" data-msg-st-done="{{t "upload.st_done"}}" data-msg-st-failed="{{t "upload.st_failed"}}"
-  data-msg-st-skipped="{{t "upload.st_skipped"}}" data-msg-st-waiting="{{t "upload.st_waiting"}}" data-msg-st-duplicate="{{t "upload.st_duplicate"}}"
-  data-msg-summary="{{t "upload.summary"}}" data-msg-waiting-note="{{t "upload.waiting_note"}}" data-msg-dup-text="{{t "upload.dup_text"}}"
-  data-msg-dup-skipped="{{t "upload.dup_skipped"}}" data-msg-already="{{t "upload.already"}}" data-msg-open="{{t "upload.open_video"}}"
-  data-msg-retry="{{t "upload.retry"}}" data-msg-root="{{t "folders.root_option"}}"
-  data-msg-st-matched="{{t "upload.st_matched"}}" data-msg-no-match="{{t "upload.no_match"}}" data-msg-no-lang="{{t "upload.no_lang"}}"
-  data-msg-unknown-lang="{{t "upload.unknown_lang"}}" data-msg-sidecar-sub="{{t "upload.sidecar_sub"}}" data-msg-sidecar-audio="{{t "upload.sidecar_audio"}}"
-  data-msg-attached="{{t "upload.attached"}}" data-msg-parent-gone="{{t "upload.parent_gone"}}"
-  data-msg-progress="{{t "upload.progress"}}" data-msg-eta="{{t "upload.eta"}}"
-  data-msg-cancel="{{t "upload.cancel"}}" data-msg-cancel-all="{{t "upload.cancel_all_confirm"}}" data-msg-other-tab="{{t "upload.other_tab"}}"
-  data-lang-alias="{{.LangAlias}}" data-lang-names="{{.LangNames}}">
+  data-msg-summary="{{t "upload.summary"}}" data-msg-waiting-note="{{t "upload.waiting_note"}}" data-msg-progress="{{t "upload.progress"}}"
+  data-lang-names="{{.LangNames}}">
 <section class="card">
   <div class="card-head">
     <h2>{{t "upload.destination"}}</h2>
@@ -74,21 +63,6 @@
   <div class="flash" id="waiting-note" hidden>{{icon "triangle-alert"}}<span></span></div>
   <ul id="queue-list" class="uploads"></ul>
 </section>
-<dialog id="dup-dialog" aria-labelledby="dup-title">
-  <form method="dialog" class="form">
-    <h2 id="dup-title">{{t "upload.dup_title"}}</h2>
-    <p id="dup-text"></p>
-    <label class="check"><input type="checkbox" id="dup-all"> {{t "upload.dup_all"}}</label>
-    <div class="actions">
-      <button class="btn" value="skip">{{t "upload.dup_skip"}}</button>
-      <button class="btn btn-danger" value="replace">{{t "upload.dup_replace"}}</button>
-      <button class="btn btn-primary" value="keep">{{t "upload.dup_keep"}}</button>
-    </div>
-  </form>
-</dialog>
 </div>
-<script src="/admin/static/tus.min.js?v={{$.Version}}" defer></script>
-<script src="/admin/static/tus-safe.js?v={{$.Version}}" defer></script>
-<script src="/admin/static/upload.js?v={{$.Version}}" defer></script>
 {{end}}
 {{end}}
