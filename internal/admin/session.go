@@ -126,8 +126,10 @@ func (s *Server) loadSession(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if now.Sub(row.LastSeenAt) > touchEvery {
-			_ = s.q.TouchAdminSession(r.Context(), id)
+		// The upload keepalive decides itself whether to extend the session (only while upload
+		// bytes are moving); polling it must not count as activity.
+		if now.Sub(row.LastSeenAt) > touchEvery && !isKeepalive(r) {
+			_ = s.q.TouchAdminSession(r.Context(), db.TouchAdminSessionParams{ID: id, At: now})
 		}
 		sess := &Session{ID: id, Admin: a, CSRFToken: row.CsrfToken, MFAPending: row.MfaPending}
 		ctx := context.WithValue(r.Context(), sessionKey{}, sess)
@@ -137,6 +139,13 @@ func (s *Server) loadSession(next http.Handler) http.Handler {
 }
 
 type expiredKey struct{}
+
+// keepalivePath is the session keepalive of the upload manager (see sessionKeepalive).
+const keepalivePath = "/admin/session/keepalive"
+
+func isKeepalive(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == keepalivePath
+}
 
 // requireAdmin lets only fully authenticated (password + TOTP if enabled) admins through.
 func (s *Server) requireAdmin(next http.Handler) http.Handler {

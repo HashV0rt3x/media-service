@@ -296,12 +296,28 @@ func (s *Server) userAction(w http.ResponseWriter, r *http.Request, action strin
 	case err != nil:
 		s.internal(w, r, err)
 	default:
+		if details[uploadsRevokedKey] == true {
+			s.stopUploads(r.Context(), a.ID)
+		}
 		s.auditT(r, a.TenantID, actor, "", action, "admin", a.ID, details, true)
 		redirect(w, r, back, "ok.saved")
 	}
 }
 
 var errInvalidChange = errors.New("invalid change")
+
+// uploadsRevokedKey in a userAction's details (recorded in the audit log) means the change
+// revoked the user's upload tokens; userAction then stops their uploads in flight.
+const uploadsRevokedKey = "uploads_revoked"
+
+// revokeIn revokes a's upload tokens inside a userAction transaction and records it in details.
+func (s *Server) revokeIn(ctx context.Context, q *db.Queries, a db.Admin, details map[string]any) (map[string]any, error) {
+	if err := s.revokeUploadTokens(ctx, q, a.ID); err != nil {
+		return nil, err
+	}
+	details[uploadsRevokedKey] = true
+	return details, nil
+}
 
 // changeRole changes a tenant user's role within the tenant. The last-admin guard only bites when
 // the target is the tenant's last active tenant_admin (lastActive is false for other roles).
@@ -316,7 +332,14 @@ func (s *Server) changeRole(w http.ResponseWriter, r *http.Request) {
 		if role == a.Role {
 			return map[string]any{"role": role}, nil
 		}
-		return map[string]any{"from": a.Role, "to": role}, q.SetAdminRole(ctx, db.SetAdminRoleParams{ID: a.ID, Role: role})
+		if err := q.SetAdminRole(ctx, db.SetAdminRoleParams{ID: a.ID, Role: role}); err != nil {
+			return nil, err
+		}
+		details := map[string]any{"from": a.Role, "to": role}
+		if !rolePerms[role][permUpload] { // downgraded to a role that cannot upload
+			return s.revokeIn(ctx, q, a, details)
+		}
+		return details, nil
 	})
 }
 
@@ -328,7 +351,10 @@ func (s *Server) disableUser(w http.ResponseWriter, r *http.Request) {
 		if err := q.RevokeInvites(ctx, a.ID); err != nil {
 			return nil, err
 		}
-		return map[string]any{"email": a.Email}, q.DeleteAdminSessionsForAdmin(ctx, a.ID)
+		if err := q.DeleteAdminSessionsForAdmin(ctx, a.ID); err != nil {
+			return nil, err
+		}
+		return s.revokeIn(ctx, q, a, map[string]any{"email": a.Email})
 	})
 }
 
@@ -343,8 +369,12 @@ func (s *Server) resetUser2FA(w http.ResponseWriter, r *http.Request) {
 		if err := q.ResetAdminTOTP(ctx, a.ID); err != nil {
 			return nil, err
 		}
-		// Signed-in sessions end; at the next sign-in the user must enrol again (require_2fa).
-		return map[string]any{"email": a.Email}, q.DeleteAdminSessionsForAdmin(ctx, a.ID)
+		// Signed-in sessions end (and with them the user's uploads); at the next sign-in the
+		// user must enrol again (require_2fa).
+		if err := q.DeleteAdminSessionsForAdmin(ctx, a.ID); err != nil {
+			return nil, err
+		}
+		return s.revokeIn(ctx, q, a, map[string]any{"email": a.Email})
 	})
 }
 

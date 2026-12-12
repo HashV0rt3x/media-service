@@ -547,7 +547,7 @@ func (q *Queries) CopyWebhookDelivery(ctx context.Context, arg CopyWebhookDelive
 const createAdmin = `-- name: CreateAdmin :one
 INSERT INTO admins (email, name, password_hash, role, tenant_id, require_2fa, invited_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by
+RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by, ui_prefs, upload_tokens_valid_after
 `
 
 type CreateAdminParams struct {
@@ -590,6 +590,8 @@ func (q *Queries) CreateAdmin(ctx context.Context, arg CreateAdminParams) (Admin
 		&i.TenantID,
 		&i.Require2fa,
 		&i.InvitedBy,
+		&i.UiPrefs,
+		&i.UploadTokensValidAfter,
 	)
 	return i, err
 }
@@ -698,7 +700,7 @@ func (q *Queries) DeleteExpiredAdminSessions(ctx context.Context, idleBefore tim
 }
 
 const getAdmin = `-- name: GetAdmin :one
-SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by FROM admins WHERE id = $1
+SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by, ui_prefs, upload_tokens_valid_after FROM admins WHERE id = $1
 `
 
 func (q *Queries) GetAdmin(ctx context.Context, id string) (Admin, error) {
@@ -723,12 +725,14 @@ func (q *Queries) GetAdmin(ctx context.Context, id string) (Admin, error) {
 		&i.TenantID,
 		&i.Require2fa,
 		&i.InvitedBy,
+		&i.UiPrefs,
+		&i.UploadTokensValidAfter,
 	)
 	return i, err
 }
 
 const getAdminByEmail = `-- name: GetAdminByEmail :one
-SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by FROM admins WHERE email = $1
+SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by, ui_prefs, upload_tokens_valid_after FROM admins WHERE email = $1
 `
 
 func (q *Queries) GetAdminByEmail(ctx context.Context, email string) (Admin, error) {
@@ -753,6 +757,8 @@ func (q *Queries) GetAdminByEmail(ctx context.Context, email string) (Admin, err
 		&i.TenantID,
 		&i.Require2fa,
 		&i.InvitedBy,
+		&i.UiPrefs,
+		&i.UploadTokensValidAfter,
 	)
 	return i, err
 }
@@ -774,6 +780,56 @@ func (q *Queries) GetAdminSession(ctx context.Context, id string) (AdminSession,
 		&i.CreatedAt,
 		&i.LastSeenAt,
 		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const getAdminUIPrefs = `-- name: GetAdminUIPrefs :one
+SELECT ui_prefs FROM admins WHERE id = $1
+`
+
+func (q *Queries) GetAdminUIPrefs(ctx context.Context, id string) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, getAdminUIPrefs, id)
+	var ui_prefs json.RawMessage
+	err := row.Scan(&ui_prefs)
+	return ui_prefs, err
+}
+
+const getAdminUploadGrant = `-- name: GetAdminUploadGrant :one
+SELECT a.role, a.tenant_id, a.disabled_at, a.upload_tokens_valid_after,
+       (a.password_hash IS NOT NULL)::boolean AS activated,
+       EXISTS (SELECT 1 FROM admin_sessions s
+                WHERE s.admin_id = a.id AND NOT s.mfa_pending
+                  AND s.expires_at > $1 AND s.last_seen_at > $2)::boolean AS has_live_session
+FROM admins a WHERE a.id = $3
+`
+
+type GetAdminUploadGrantParams struct {
+	Now        time.Time
+	IdleBefore time.Time
+	ID         string
+}
+
+type GetAdminUploadGrantRow struct {
+	Role                   string
+	TenantID               *string
+	DisabledAt             *time.Time
+	UploadTokensValidAfter *time.Time
+	Activated              bool
+	HasLiveSession         bool
+}
+
+// What an upload token issued to an admin-panel user is checked against on every tus request.
+func (q *Queries) GetAdminUploadGrant(ctx context.Context, arg GetAdminUploadGrantParams) (GetAdminUploadGrantRow, error) {
+	row := q.db.QueryRow(ctx, getAdminUploadGrant, arg.Now, arg.IdleBefore, arg.ID)
+	var i GetAdminUploadGrantRow
+	err := row.Scan(
+		&i.Role,
+		&i.TenantID,
+		&i.DisabledAt,
+		&i.UploadTokensValidAfter,
+		&i.Activated,
+		&i.HasLiveSession,
 	)
 	return i, err
 }
@@ -811,7 +867,7 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 }
 
 const listAdmins = `-- name: ListAdmins :many
-SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by FROM admins
+SELECT id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by, ui_prefs, upload_tokens_valid_after FROM admins
 WHERE $1::uuid IS NULL OR tenant_id = $1
 ORDER BY email
 `
@@ -845,6 +901,8 @@ func (q *Queries) ListAdmins(ctx context.Context, tenantID *string) ([]Admin, er
 			&i.TenantID,
 			&i.Require2fa,
 			&i.InvitedBy,
+			&i.UiPrefs,
+			&i.UploadTokensValidAfter,
 		); err != nil {
 			return nil, err
 		}
@@ -945,7 +1003,7 @@ func (q *Queries) ListAuditActions(ctx context.Context, tenantID *string) ([]str
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT a.id, a.email, a.name, a.password_hash, a.totp_secret_enc, a.totp_enabled, a.totp_last_step, a.failed_logins, a.locked_until, a.last_login_at, a.disabled_at, a.created_at, a.updated_at, a.theme, a.role, a.tenant_id, a.require_2fa, a.invited_by, t.name AS tenant_name, inv.expires_at AS invite_expires_at
+SELECT a.id, a.email, a.name, a.password_hash, a.totp_secret_enc, a.totp_enabled, a.totp_last_step, a.failed_logins, a.locked_until, a.last_login_at, a.disabled_at, a.created_at, a.updated_at, a.theme, a.role, a.tenant_id, a.require_2fa, a.invited_by, a.ui_prefs, a.upload_tokens_valid_after, t.name AS tenant_name, inv.expires_at AS invite_expires_at
 FROM admins a
 LEFT JOIN tenants t ON t.id = a.tenant_id
 LEFT JOIN admin_invites inv ON inv.admin_id = a.id AND inv.used_at IS NULL
@@ -954,26 +1012,28 @@ ORDER BY a.tenant_id IS NOT NULL, t.name, a.email
 `
 
 type ListUsersRow struct {
-	ID              string
-	Email           string
-	Name            string
-	PasswordHash    *string
-	TotpSecretEnc   []byte
-	TotpEnabled     bool
-	TotpLastStep    int64
-	FailedLogins    int32
-	LockedUntil     *time.Time
-	LastLoginAt     *time.Time
-	DisabledAt      *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	Theme           string
-	Role            string
-	TenantID        *string
-	Require2fa      bool
-	InvitedBy       *string
-	TenantName      *string
-	InviteExpiresAt *time.Time
+	ID                     string
+	Email                  string
+	Name                   string
+	PasswordHash           *string
+	TotpSecretEnc          []byte
+	TotpEnabled            bool
+	TotpLastStep           int64
+	FailedLogins           int32
+	LockedUntil            *time.Time
+	LastLoginAt            *time.Time
+	DisabledAt             *time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+	Theme                  string
+	Role                   string
+	TenantID               *string
+	Require2fa             bool
+	InvitedBy              *string
+	UiPrefs                json.RawMessage
+	UploadTokensValidAfter *time.Time
+	TenantName             *string
+	InviteExpiresAt        *time.Time
 }
 
 func (q *Queries) ListUsers(ctx context.Context, tenantID *string) ([]ListUsersRow, error) {
@@ -1004,6 +1064,8 @@ func (q *Queries) ListUsers(ctx context.Context, tenantID *string) ([]ListUsersR
 			&i.TenantID,
 			&i.Require2fa,
 			&i.InvitedBy,
+			&i.UiPrefs,
+			&i.UploadTokensValidAfter,
 			&i.TenantName,
 			&i.InviteExpiresAt,
 		); err != nil {
@@ -1057,7 +1119,7 @@ SET failed_logins = failed_logins + 1,
                         THEN now() + make_interval(secs => $2::float8) ELSE locked_until END,
     updated_at = now()
 WHERE id = $3
-RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by
+RETURNING id, email, name, password_hash, totp_secret_enc, totp_enabled, totp_last_step, failed_logins, locked_until, last_login_at, disabled_at, created_at, updated_at, theme, role, tenant_id, require_2fa, invited_by, ui_prefs, upload_tokens_valid_after
 `
 
 type RecordAdminLoginFailureParams struct {
@@ -1089,6 +1151,8 @@ func (q *Queries) RecordAdminLoginFailure(ctx context.Context, arg RecordAdminLo
 		&i.TenantID,
 		&i.Require2fa,
 		&i.InvitedBy,
+		&i.UiPrefs,
+		&i.UploadTokensValidAfter,
 	)
 	return i, err
 }
@@ -1121,6 +1185,21 @@ func (q *Queries) ResetAdminTOTPByEmail(ctx context.Context, email string) (int6
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeAdminUploadTokens = `-- name: RevokeAdminUploadTokens :exec
+UPDATE admins SET upload_tokens_valid_after = $1 WHERE id = $2
+`
+
+type RevokeAdminUploadTokensParams struct {
+	At *time.Time
+	ID string
+}
+
+// Every upload token issued to the admin at or before @at stops working.
+func (q *Queries) RevokeAdminUploadTokens(ctx context.Context, arg RevokeAdminUploadTokensParams) error {
+	_, err := q.db.Exec(ctx, revokeAdminUploadTokens, arg.At, arg.ID)
+	return err
 }
 
 const revokeInvites = `-- name: RevokeInvites :exec
@@ -1205,12 +1284,31 @@ func (q *Queries) SetAdminTheme(ctx context.Context, arg SetAdminThemeParams) er
 	return err
 }
 
-const touchAdminSession = `-- name: TouchAdminSession :exec
-UPDATE admin_sessions SET last_seen_at = now() WHERE id = $1
+const setAdminUIPrefs = `-- name: SetAdminUIPrefs :exec
+UPDATE admins SET ui_prefs = $1 WHERE id = $2
 `
 
-func (q *Queries) TouchAdminSession(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, touchAdminSession, id)
+type SetAdminUIPrefsParams struct {
+	UiPrefs json.RawMessage
+	ID      string
+}
+
+func (q *Queries) SetAdminUIPrefs(ctx context.Context, arg SetAdminUIPrefsParams) error {
+	_, err := q.db.Exec(ctx, setAdminUIPrefs, arg.UiPrefs, arg.ID)
+	return err
+}
+
+const touchAdminSession = `-- name: TouchAdminSession :exec
+UPDATE admin_sessions SET last_seen_at = $1 WHERE id = $2
+`
+
+type TouchAdminSessionParams struct {
+	At time.Time
+	ID string
+}
+
+func (q *Queries) TouchAdminSession(ctx context.Context, arg TouchAdminSessionParams) error {
+	_, err := q.db.Exec(ctx, touchAdminSession, arg.At, arg.ID)
 	return err
 }
 

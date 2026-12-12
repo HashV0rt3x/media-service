@@ -952,7 +952,7 @@ func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, code, map[string]string{"error": err.Error()})
 		return
 	}
-	tok, claims, err := s.Signer.Sign(auth.KindUpload, auth.Claims{VideoID: v.ID, TenantID: tid}, 24*time.Hour)
+	tok, claims, err := s.signUpload(r, auth.Claims{VideoID: v.ID, TenantID: tid})
 	if err != nil {
 		s.internal(w, r, err)
 		return

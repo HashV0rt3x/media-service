@@ -6,8 +6,8 @@
 ## Status
 
 - **Current phase:** 16 — Persistent upload manager + Finder-style browser (branch
-  `feat/upload-manager-finder`, rebased on `main` at 13d6734). Plan proposed 2026-12-09, awaiting
-  approval. Phase 17 (multiple views + visual refresh) added to the roadmap 2026-12-12; it builds
+  `feat/upload-manager-finder`, rebased on `main` at 13d6734). Plan approved 2026-12-12 with
+  conditions (see "Phase 16" at the end); in progress. Phase 17 (multiple views + visual refresh) added to the roadmap 2026-12-12; it builds
   on Phase 16 (Finder list, hx-boost, upload widget, ui_prefs, 200-item paging) and starts after
   Phase 16 is done. Phase 15 done 2026-12-02 (see "Phase 15" near the end).
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
@@ -33,7 +33,7 @@
 | 13 | Multi-language audio and subtitles | done (2026-12-01) |
 | 14 | Kinescope-compatible API (VOD core) + importer | done (2026-12-02) |
 | 15 | Customer documentation page | done (2026-12-02) |
-| 16 | Persistent upload manager + Finder-style browser | planned (awaiting approval) |
+| 16 | Persistent upload manager + Finder-style browser | in progress |
 | 17 | Multiple views + visual refresh | planned (after 16) |
 
 ## Environment (Phase 0)
@@ -1695,3 +1695,18 @@ the full decision record.
 Not done here: the TLS proxy on the VPS in front of production still has 300 s proxy timeouts
 and the default `client_body_timeout`; `deploy/nginx/edge-proxy.conf.example` is the block to
 apply there (owner's server).
+
+## Phase 16 — Persistent upload manager + Finder-style browser (branch `feat/upload-manager-finder`)
+
+Plan approved 2026-12-12 with these owner conditions:
+- `ui_prefs` (jsonb): allowlisted schema only — `view` (`list`|`grid`|`columns`|`gallery`),
+  `expanded_folders` (folder UUIDs, max 500), sort column/direction, density, grid size —
+  validated on the server, max 16 KB, unknown keys rejected; raw `ui_prefs` is never rendered
+  into HTML.
+- Upload tokens: all of a user's active upload tokens are revoked immediately on logout,
+  account disable, role downgrade to viewer, or tenant removal; in-flight tus requests then fail
+  with a clear message in the widget. Tests.
+- Session keepalive during uploads: the idle timeout is extended only while bytes actually
+  progress (paused/stalled uploads do not keep the session alive); the 12 h absolute limit never
+  changes. Tests.
+- 200-item paging.

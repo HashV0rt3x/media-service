@@ -26,6 +26,7 @@ import (
 	"media-service/internal/ratelimit"
 	"media-service/internal/storage"
 	"media-service/internal/tracks"
+	"media-service/internal/uploadactivity"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 	adminassets "media-service/web/admin"
@@ -60,6 +61,9 @@ type Deps struct {
 	WebhookMaxAttempts int
 	Log                *slog.Logger
 	Now                func() time.Time
+	// Uploads tracks in-flight upload bodies of admin-issued upload tokens (shared with the
+	// tus handler): progress feeds the session keepalive, Revoke stops them. May be nil.
+	Uploads *uploadactivity.Registry
 }
 
 // Server serves /admin.
@@ -146,6 +150,7 @@ func (s *Server) Handler() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAdmin, s.checkCSRF)
 		r.Post("/logout", s.logout)
+		r.Post("/session/keepalive", s.sessionKeepalive)
 		r.Get("/account", s.accountPage)
 		r.Post("/account/password", s.changePassword)
 		r.Post("/account/2fa/start", s.start2FA)
@@ -167,6 +172,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/upload/create", s.uploadCreate)
 				r.Post("/upload/folders", s.ensureFolders)
 				r.Post("/upload/cancel", s.uploadCancel)
+				r.Post("/upload/token", s.uploadToken)
 			})
 			r.With(s.require(permEditContent)).Group(func(r chi.Router) {
 				r.Post("/videos/{id}/retry", s.retryVideo)

@@ -28,7 +28,20 @@ type Claims struct {
 	ViewerID string `json:"vw,omitempty"`
 	// TrackID scopes an upload token to one extra audio track of the video (Phase 13).
 	TrackID string `json:"trk,omitempty"`
-	Expires int64  `json:"exp"`
+	// AdminID and IssuedAt (unix ms) are set on upload tokens issued by the admin panel
+	// (Phase 16): such a token is checked against its user on every request and stops working
+	// when the user logs out, is disabled or loses the upload permission.
+	AdminID  string `json:"adm,omitempty"`
+	IssuedAt int64  `json:"iat,omitempty"`
+	Expires  int64  `json:"exp"`
+}
+
+// IssuedTime returns IssuedAt as time.Time (zero when unset).
+func (c Claims) IssuedTime() time.Time {
+	if c.IssuedAt == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(c.IssuedAt)
 }
 
 // ExpiresAt returns the expiry as time.Time.

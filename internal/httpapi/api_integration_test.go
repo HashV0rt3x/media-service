@@ -357,3 +357,20 @@ func TestUploadLocationFollowsRequestOrigin(t *testing.T) {
 		t.Fatalf("Location = %q (%d), want %q", r.Header.Get("Location"), r.StatusCode, want)
 	}
 }
+
+// An upload token issued by the admin panel (it names a user) is refused when no checker for
+// such tokens is configured: fail closed, with a code the upload widget can explain.
+func TestAdminUploadTokenWithoutChecker(t *testing.T) {
+	e := newEnv(t)
+	tn, _ := e.tenantWithKey(t, 1<<30)
+	vid := "00000000-0000-4000-8000-000000000001"
+	tok, _, err := auth.NewSigner(strings.Repeat("t", 32)).Sign(auth.KindUpload,
+		auth.Claims{VideoID: vid, TenantID: tn.ID, AdminID: "00000000-0000-4000-8000-000000000002", IssuedAt: time.Now().UnixMilli()}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body := e.call(t, http.MethodPatch, "/v1/uploads/"+vid, tok, nil)
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), "upload_token_revoked") {
+		t.Fatalf("PATCH = %d %s, want 401 upload_token_revoked", resp.StatusCode, body)
+	}
+}

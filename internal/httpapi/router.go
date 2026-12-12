@@ -15,6 +15,7 @@ import (
 	"media-service/internal/config"
 	"media-service/internal/db"
 	"media-service/internal/tracks"
+	"media-service/internal/uploadactivity"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 )
@@ -37,6 +38,11 @@ type Deps struct {
 	Tracks *tracks.Service
 	// Admin is the /admin UI handler (optional).
 	Admin http.Handler
+	// AdminGrants checks upload tokens issued by the admin panel (they carry the user's id);
+	// without it such tokens are refused. UploadActivity tracks their request bodies (session
+	// keepalive, immediate revocation). Both optional.
+	AdminGrants    AdminUploadGrants
+	UploadActivity *uploadactivity.Registry
 	// CompatHosts serves the Kinescope-compatible API on its own host names (Phase 14;
 	// optional): host[:port] → handler. Requests to these hosts never reach the routes below.
 	CompatHosts map[string]http.Handler
@@ -81,6 +87,9 @@ type server struct {
 	sealer   *webhook.Sealer
 	webhooks *webhook.Publisher
 	tracks   *tracks.Service
+
+	adminGrants AdminUploadGrants
+	activity    *uploadactivity.Registry
 }
 
 func rateOr(v, def float64) float64 {
@@ -117,6 +126,7 @@ func NewRouter(d Deps) (http.Handler, error) {
 
 	s := &server{cfg: d.Config, log: d.Log, videos: d.Videos, apiKeys: d.APIKeys, signer: d.Signer, links: d.Links,
 		pool: d.Pool, sealer: d.Sealer, webhooks: d.Webhooks, tracks: d.Tracks,
+		adminGrants: d.AdminGrants, activity: d.UploadActivity,
 		authFail: newLimiter(rateOr(d.Config.AuthFailRateRPS, 0.2), burstOr(d.Config.AuthFailRateBurst, 10))}
 	apiLimit := newLimiter(rateOr(d.Config.RateLimitRPS, 20), burstOr(d.Config.RateLimitBurst, 40))
 	playbackLimit := newLimiter(rateOr(d.Config.PlaybackRateRPS, 50), burstOr(d.Config.PlaybackRateBurst, 200))

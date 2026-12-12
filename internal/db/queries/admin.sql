@@ -92,7 +92,7 @@ RETURNING *;
 SELECT * FROM admin_sessions WHERE id = @id;
 
 -- name: TouchAdminSession :exec
-UPDATE admin_sessions SET last_seen_at = now() WHERE id = @id;
+UPDATE admin_sessions SET last_seen_at = @at WHERE id = @id;
 
 -- name: CompleteAdminSessionMFA :exec
 UPDATE admin_sessions SET mfa_pending = false, last_seen_at = now() WHERE id = @id;
@@ -210,3 +210,22 @@ UPDATE tenants SET name = @name, updated_at = now() WHERE id = @id;
 
 -- name: SetAdminTheme :exec
 UPDATE admins SET theme = @theme, updated_at = now() WHERE id = @id;
+
+-- name: RevokeAdminUploadTokens :exec
+-- Every upload token issued to the admin at or before @at stops working.
+UPDATE admins SET upload_tokens_valid_after = @at WHERE id = @id;
+
+-- name: GetAdminUploadGrant :one
+-- What an upload token issued to an admin-panel user is checked against on every tus request.
+SELECT a.role, a.tenant_id, a.disabled_at, a.upload_tokens_valid_after,
+       (a.password_hash IS NOT NULL)::boolean AS activated,
+       EXISTS (SELECT 1 FROM admin_sessions s
+                WHERE s.admin_id = a.id AND NOT s.mfa_pending
+                  AND s.expires_at > @now AND s.last_seen_at > @idle_before)::boolean AS has_live_session
+FROM admins a WHERE a.id = @id;
+
+-- name: GetAdminUIPrefs :one
+SELECT ui_prefs FROM admins WHERE id = @id;
+
+-- name: SetAdminUIPrefs :exec
+UPDATE admins SET ui_prefs = @ui_prefs WHERE id = @id;

@@ -24,11 +24,14 @@ import (
 
 	"media-service/internal/admin"
 	"media-service/internal/auth"
+	"media-service/internal/config"
 	"media-service/internal/db"
 	"media-service/internal/dbtest"
+	"media-service/internal/httpapi"
 	"media-service/internal/queue"
 	"media-service/internal/storage"
 	"media-service/internal/tracks"
+	"media-service/internal/uploadactivity"
 	"media-service/internal/video"
 	"media-service/internal/webhook"
 )
@@ -58,6 +61,9 @@ type env struct {
 	store  *storage.LocalFS
 	routes chi.Routes
 	jobs   *jobRecorder
+	// uploads is the upload activity registry shared by the admin panel and the tus handler
+	// (newAPIEnv only).
+	uploads *uploadactivity.Registry
 }
 
 type jobRecorder struct {
@@ -83,6 +89,19 @@ var _ queue.Queue = (*jobRecorder)(nil)
 
 func newEnv(t *testing.T, mutate func(*admin.Config)) *env {
 	t.Helper()
+	return buildEnv(t, mutate, false)
+}
+
+// newAPIEnv also serves the public API (/v1/uploads) next to /admin, wired as in cmd/api: the
+// tus handler checks admin-issued upload tokens with the admin server and shares the upload
+// activity registry with it.
+func newAPIEnv(t *testing.T, mutate func(*admin.Config)) *env {
+	t.Helper()
+	return buildEnv(t, mutate, true)
+}
+
+func buildEnv(t *testing.T, mutate func(*admin.Config), withAPI bool) *env {
+	t.Helper()
 	pool := dbtest.New(t)
 	store, _ := storage.NewLocalFS(t.TempDir())
 	sealer, _ := webhook.NewSealer(bytes.Repeat([]byte{9}, 32))
@@ -94,15 +113,34 @@ func newEnv(t *testing.T, mutate func(*admin.Config)) *env {
 		mutate(&cfg)
 	}
 	admin.ClientIP = func(ctx context.Context) string { return ctxIP(ctx) }
+	reg := uploadactivity.New(ck.now)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	trk := tracks.New(pool, store, nil, nil)
 	s, err := admin.New(admin.Deps{
 		Config: cfg, Pool: pool, Videos: vs, Store: store, Sealer: sealer,
 		Signer: auth.NewSigner(strings.Repeat("t", 32)), Links: auth.NewSecureLinker(strings.Repeat("s", 32)),
-		Queue: jobs, Tracks: tracks.New(pool, store, nil, nil), WebhookMaxAttempts: 5, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: ck.now,
+		Queue: jobs, Tracks: trk, WebhookMaxAttempts: 5, Log: log, Now: ck.now,
+		Uploads: reg,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := s.Handler()
+	top := h
+	if withAPI {
+		api, err := httpapi.NewRouter(httpapi.Deps{
+			Config: &config.Config{PublicBaseURL: &url.URL{Scheme: "http", Host: "localhost"}, MaxUploadBytes: 1 << 30,
+				UploadTokenTTL: time.Hour, PlaybackTTL: time.Hour, PlaybackMaxTTL: 2 * time.Hour, TokenSecret: strings.Repeat("t", 32)},
+			Log: log, DB: pool, Videos: vs, APIKeys: auth.NewAPIKeyAuthenticator(db.New(pool)),
+			Signer: auth.NewSigner(strings.Repeat("t", 32)), Links: auth.NewSecureLinker(strings.Repeat("s", 32)),
+			Uploads: store, Pool: pool, Tracks: trk,
+			Admin: h, AdminGrants: s, UploadActivity: reg,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		top = api
+	}
 	root := chi.NewRouter()
 	root.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -113,8 +151,12 @@ func newEnv(t *testing.T, mutate func(*admin.Config)) *env {
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ipKey{}, ip)))
 		})
 	})
-	root.Mount("/admin", h)
-	e := &env{t: t, srv: httptest.NewServer(root), pool: pool, q: db.New(pool), clock: ck, sealer: sealer, videos: vs, store: store, routes: h.(chi.Routes), jobs: jobs}
+	if withAPI {
+		root.Mount("/", top)
+	} else {
+		root.Mount("/admin", h)
+	}
+	e := &env{t: t, srv: httptest.NewServer(root), pool: pool, q: db.New(pool), clock: ck, sealer: sealer, videos: vs, store: store, routes: h.(chi.Routes), jobs: jobs, uploads: reg}
 	t.Cleanup(e.srv.Close)
 	return e
 }
