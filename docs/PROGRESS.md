@@ -1758,6 +1758,10 @@ Plan approved 2026-12-12 with these owner conditions:
 - Upload progress was stored only on state changes, so after a reload a file could show an old
   percentage (Firefox, where one file often uploads alone): progress is now stored at most once
   a second.
+- Found while building Phase 17: leaving a page with a player through a boosted link froze the
+  tab. The embed player's watermark guard (a MutationObserver that re-attaches the watermark)
+  kept re-attaching it inside the player once the player was no longer in the page — an endless
+  loop. The guard and the player's timers now stop when the player leaves the page.
 - Enter in the rename dialog cancelled it (Cancel is the default button); the role matrix's
   rename case hit a video deleted earlier in the matrix; the grid's folder icon was stretched.
 

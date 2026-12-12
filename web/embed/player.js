@@ -94,7 +94,10 @@
       if (qoe.errors.length < 20) qoe.errors.push({ type: data.type || "otherError", details: data.details || "", fatal: !!data.fatal });
     });
   }
-  setInterval(function () {
+  // gone: the player was removed from the page (the admin panel swaps it out without a page load)
+  var gone = function () { return !root.isConnected; };
+  var tick = setInterval(function () {
+    if (gone()) { clearInterval(tick); return; }
     var now = performance.now();
     var playing = !video.paused && !video.ended && qoe.stallAt === null && video.readyState >= 3;
     if (playing && qoe.tickAt !== null) qoe.watch += Math.min((now - qoe.tickAt) / 1000, 2);
@@ -117,7 +120,10 @@
     }
   };
   window.MSPlayer.flushQoE = function () { sendQoE(false); };
-  setInterval(function () { sendQoE(false); }, 30000);
+  var qoeTimer = setInterval(function () {
+    sendQoE(false);
+    if (gone()) clearInterval(qoeTimer);
+  }, 30000);
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "hidden") {
       sendQoE(true);
@@ -136,8 +142,12 @@
       wm.style.top = (4 + Math.random() * 82).toFixed(1) + "%";
       wm.style.left = (3 + Math.random() * 70).toFixed(1) + "%";
     };
+    var guard = null;
     var ensure = function () {
-      if (!wm.isConnected) root.appendChild(wm);
+      // A player taken off the page stops guarding: re-attaching inside a detached root would
+      // trigger the observer again forever and freeze the page.
+      if (gone()) { if (guard) guard.disconnect(); return; }
+      if (wm.parentNode !== root) root.appendChild(wm);
       if (wm.textContent !== cfg.viewer) wm.textContent = cfg.viewer;
       wm.removeAttribute("hidden");
       wm.style.display = "";
@@ -147,8 +157,10 @@
     root.appendChild(wm);
     place();
     // Re-attach if someone removes or hides it via devtools (a deterrent, not DRM).
-    new MutationObserver(ensure).observe(root, { childList: true, subtree: true, attributes: true, characterData: true });
+    guard = new MutationObserver(ensure);
+    guard.observe(root, { childList: true, subtree: true, attributes: true, characterData: true });
     var move = function () {
+      if (gone()) return;
       ensure();
       place();
       setTimeout(move, 6000 + Math.random() * 6000);
