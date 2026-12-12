@@ -6,8 +6,8 @@
 ## Status
 
 - **Current phase:** 18 — HLS link hardening (branch `feat/hls-link-hardening`, from
-  `feat/views-refresh`): plan proposed 2026-12-12, waiting for the owner's approval. Phase 17
-  (multiple views + visual refresh) done 2026-12-12; its seek-bar frames moved to a future phase.
+  `feat/views-refresh`): plan approved 2026-12-12 with the owner's additions; in progress (see
+  "Phase 18" at the end). Phase 17 done 2026-12-12 (seek-bar frames moved to a future phase),
   Phase 16 done 2026-12-12, Phase 15 done 2026-12-02.
 - **Local stack:** `make init-env && make up-full` (root `docker-compose.yml`; the older
   `deploy/docker-compose*.yml` / `deploy/compose.*.yml` files mentioned in phase evidence below
@@ -34,7 +34,7 @@
 | 15 | Customer documentation page | done (2026-12-02) |
 | 16 | Persistent upload manager + Finder-style browser | done |
 | 17 | Multiple views + visual refresh | done (2026-12-12; seek-bar frames moved to a future phase) |
-| 18 | HLS link hardening (origin lock, short-lived links) | plan proposed (2026-12-12), waiting for approval |
+| 18 | HLS link hardening (origin lock, short-lived links) | in progress (plan approved 2026-12-12) |
 
 ## Environment (Phase 0)
 
@@ -1840,3 +1840,35 @@ blur is dropped if it is not smooth, with the numbers in the ADR.
 | Screenshots updated | `docs/admin-screenshots/v3/` |
 | ADR | `docs/adr/0017-views-sprites-and-visual-refresh.md` |
 | Seek-bar frames in the player | **moved to a future phase** by the owner (2026-12-12): the embed uses the browser's native controls, and a custom control bar would change the public embed for every tenant; `thumbs.vtt` is produced for it (ROADMAP, "Kelajakdagi bosqichlar") |
+
+## Phase 18 — HLS link hardening (branch `feat/hls-link-hardening`)
+
+Plan approved 2026-12-12. Owner decisions on the plan:
+- The pilot (MyRobo) plays through the Kinescope-compatible player page, so the origin lock and the
+  short links cover that page too (it uses the same `player.js`, and `/hls/` on its own host).
+  Links in compat API responses (stable and signed `hls_link`, posters) stay unlocked.
+- Posters and preview frames: `Sec-Fetch-Dest: image` is allowed for same-origin `.jpg` files.
+- The API's `hls_url` keeps its `ttl_seconds` lifetime (players we do not control cannot refresh);
+  10-minute links with refresh are for pages that run our player (embed, compat player, admin).
+- Admin links follow the tenant's lock; admin previews refresh too; the admin "HLS test link"
+  becomes an app link while the lock is on.
+- Native Safari (iOS 17.0 and older; iOS 17.1+ plays through hls.js): option A — 10-minute links,
+  the player reloads the source at the current position before expiry. Option B (a link for the
+  whole video) rejected: the server cannot tell a native player from a script.
+
+Additions (owner, 2026-12-12):
+1. App links ("a") are issued only through an API key (`POST /v1/videos/{id}/playback-token`,
+   `kind: "app"`). The embed, compat and admin refresh endpoints never return one, not even for
+   the native Safari fallback (tested). Only exception: the admin "HLS test link" (VPN + session),
+   audited.
+2. Every refresh endpoint is rate-limited per IP and per video (above all the compat token-less
+   page); the signed page token is bound to one video and short-lived.
+3. ADR 0018 notes that MD5 comes from nginx `secure_link_md5` and is accepted, and requires a
+   secret of at least 32 random bytes; the deploy doc gets the secret rotation procedure.
+4. With the lock on, when playback still gets 403 after one refresh retry, the player shows a clear
+   message and sends one client log event (no tokens), so iPhone failures reach the logs before
+   customers report them.
+
+Unchanged: no change on the MyRobo VPS; one combined nginx diff (Phase 17 sprites + this phase)
+with apply and rollback commands at the end; deploy nginx then API, roll back API then nginx; the
+lock is off by default.
