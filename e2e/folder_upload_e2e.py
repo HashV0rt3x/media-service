@@ -29,6 +29,14 @@ CHUNK = 8 * 1024 * 1024
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
 
 results = {"browser": BROWSER, "checks": {}}
+TENANT = os.environ.get("E2E_TENANT", "Demo")
+WORKER = os.environ.get("E2E_WORKER", "1") == "1"
+
+
+def top_videos(page):
+    """Titles of the videos directly in the folder shown (the Finder list, Phase 16)."""
+    page.wait_for_selector("#finder")
+    return page.eval_on_selector_all('#finder .fr-video[aria-level="1"]', "els => els.map(e => e.dataset.name)")
 
 
 def check(name, ok, detail=""):
@@ -107,7 +115,7 @@ def main():
         page.click("button[type=submit]")
         page.wait_for_url(f"{BASE}/admin/**")
         page.goto(f"{BASE}/admin/videos")
-        tid = page.locator("select[name=tenant] option", has_text="Demo").first.get_attribute("value")
+        tid = page.locator("select[name=tenant] option", has_text=TENANT).first.get_attribute("value")
 
         # destination folder, created through the UI
         dest = f"e2e-{BROWSER}-{int(time.time())}"
@@ -115,9 +123,8 @@ def main():
         page.locator("details.pop").first.locator("summary").click()
         page.fill("form[action='/admin/folders'] input[name=name]", dest)
         page.click("form[action='/admin/folders'] button[type=submit]")
-        page.wait_for_load_state()
-        href = page.locator(".folder-grid a", has_text=dest).get_attribute("href")
-        dest_id = href.split("folder=")[1]
+        page.wait_for_selector(f'#finder .fr-folder[data-name="{dest}"]')
+        dest_id = page.get_attribute(f'#finder .fr-folder[data-name="{dest}"]', "data-id")
         check("destination folder created in the UI", bool(dest_id))
 
         # "Upload here" from the folder view opens the upload page with this folder as destination
@@ -173,15 +180,14 @@ def main():
 
         def walk(fid, rel):
             page.goto(f"{BASE}/admin/videos?tenant={tid}&folder={fid}")
-            got[rel] = sorted(page.locator("#results table .row-link span").all_inner_texts())
+            got[rel] = sorted(top_videos(page))
             folder_ids[rel] = fid
-            subs = [(a.locator(".folder-name").inner_text(), a.get_attribute("href").split("folder=")[1])
-                    for a in page.locator(".folder-grid a").all()]
+            subs = page.eval_on_selector_all('#finder .fr-folder[aria-level="1"]', "els => els.map(e => [e.dataset.name, e.dataset.id])")
             for name, sid in subs:
                 walk(sid, f"{rel}/{name}" if rel else name)
 
         page.goto(f"{BASE}/admin/videos?tenant={tid}&folder={dest_id}")
-        kurs = page.locator(".folder-grid a", has_text="Kurs").get_attribute("href").split("folder=")[1]
+        kurs = page.get_attribute('#finder .fr-folder[data-name="Kurs"]', "data-id")
         walk(kurs, "")
         check("folder structure and titles preserved", got == exp,
               "" if got == exp else json.dumps({"got": got, "want": exp}, ensure_ascii=False)[:600])
@@ -196,7 +202,7 @@ def main():
         page.click("#dup-dialog button[value=keep]")
         wait_state(page, lambda s: s.get("done", 0) >= n_videos + 1, what="duplicate upload")
         page.goto(f"{BASE}/admin/videos?tenant={tid}&folder={folder_ids['01-Kirish']}")
-        titles = page.locator("#results table .row-link span").all_inner_texts()
+        titles = top_videos(page)
         check("duplicate: keep both → “(2)”", "1-dars Tanishuv (2)" in titles and "1-dars Tanishuv" in titles, str(titles))
         # and skip leaves the folder unchanged
         page.goto(f"{BASE}/admin/upload?tenant={tid}&folder={folder_ids['01-Kirish']}")
@@ -205,18 +211,21 @@ def main():
         page.click("#dup-dialog button[value=skip]")
         page.wait_for_timeout(1000)
         page.goto(f"{BASE}/admin/videos?tenant={tid}&folder={folder_ids['01-Kirish']}")
-        titles = page.locator("#results table .row-link span").all_inner_texts()
+        titles = top_videos(page)
         check("duplicate: skip → nothing added", titles.count("2-dars Xavfsizlik") == 1 and len(titles) == 4, str(titles))
 
         # the uploaded files are real videos: the first lesson folder finishes transcoding
-        end = time.time() + 300
+        # (only where a worker runs: e2e/run_admin_stack.sh has none and sets E2E_WORKER=0)
+        end = time.time() + (300 if WORKER else 0)
+        states = []
         while time.time() < end:
             page.goto(f"{BASE}/admin/videos?tenant={tid}&folder={folder_ids['01-Kirish']}")
-            states = page.locator("#results table .badge[class*=badge-]").all_inner_texts()
+            states = page.locator('#finder .fr-video[aria-level="1"] .fc-status .badge[class*=badge-]').all_inner_texts()
             if states and all(s in ("tayyor", "ready") for s in states):
                 break
             page.wait_for_timeout(3000)
-        check("uploaded videos transcode to ready", states and all(s in ("tayyor", "ready") for s in states), str(states))
+        if WORKER:
+            check("uploaded videos transcode to ready", states and all(s in ("tayyor", "ready") for s in states), str(states))
         if SHOTS:
             page.goto(f"{BASE}/admin/videos?tenant={tid}&folder={kurs}")
             shot(page, f"folder-view-{BROWSER}")
