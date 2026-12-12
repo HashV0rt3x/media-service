@@ -155,8 +155,8 @@ var routePerm = map[string]string{
 	"POST /admin/videos/{id}/retry": "edit", "POST /admin/videos/{id}/delete": "edit",
 	"GET /admin/apikeys": "keys", "POST /admin/apikeys": "keys", "POST /admin/apikeys/{id}/revoke": "keys",
 	"POST /admin/apikeys/compat": "keys", "POST /admin/apikeys/compat/{id}/revoke": "keys",
-	"POST /admin/tenants/{id}/compat": "tenants",
-	"GET /admin/webhooks":             "webhooks", "GET /admin/webhooks/{id}": "webhooks", "POST /admin/webhooks/deliveries/{id}/resend": "webhooks",
+	"POST /admin/tenants/{id}/compat": "tenants", "POST /admin/tenants/{id}/hls-lock": "tenants",
+	"GET /admin/webhooks": "webhooks", "GET /admin/webhooks/{id}": "webhooks", "POST /admin/webhooks/deliveries/{id}/resend": "webhooks",
 	"GET /admin/users": "users", "POST /admin/users": "users", "GET /admin/users/{id}": "users",
 	"POST /admin/users/{id}/role": "users", "POST /admin/users/{id}/disable": "users", "POST /admin/users/{id}/enable": "users",
 	"POST /admin/users/{id}/reset-2fa": "users", "POST /admin/users/{id}/invite": "users",
@@ -321,6 +321,7 @@ func TestIDORCrossTenant(t *testing.T) {
 		"POST /admin/apikeys/" + f.keyB.ID + "/revoke":           "keys",
 		"POST /admin/apikeys/compat/" + f.compatB.ID + "/revoke": "keys",
 		"POST /admin/tenants/" + f.tB.ID + "/compat":             "tenants",
+		"POST /admin/tenants/" + f.tB.ID + "/hls-lock":           "tenants",
 		"GET /admin/webhooks/" + f.hookB.ID:                      "webhooks", "POST /admin/webhooks/deliveries/" + f.delivB.ID + "/resend": "webhooks",
 		"GET /admin/users/" + f.userB.ID: "users", "POST /admin/users/" + f.userB.ID + "/role": "users",
 		"POST /admin/users/" + f.userB.ID + "/disable": "users", "POST /admin/users/" + f.userB.ID + "/enable": "users",
@@ -359,7 +360,7 @@ func TestIDORCrossTenant(t *testing.T) {
 				r, _ = b.get(path)
 			} else {
 				r, _ = b.post(path, url.Values{"role": {"tenant_admin"}, "name": {"hijack"}, "label": {"hijack"}, "language": {"en"}, "domains": {"evil.example"},
-					"max_upload_gb": {"1"}, "max_duration_min": {"1"}, "quota_gb": {"1"}})
+					"max_upload_gb": {"1"}, "max_duration_min": {"1"}, "quota_gb": {"1"}, "hls_origin_lock": {"1"}})
 			}
 			want := http.StatusNotFound
 			if !rolePermsWant[role][p] {
@@ -382,6 +383,9 @@ func TestIDORCrossTenant(t *testing.T) {
 	}
 	if tb, _ := f.e.q.GetTenant(ctx, f.tB.ID); tb.CompatStrictDone || tb.CompatStableHlsLink {
 		t.Error("B's compat settings changed")
+	}
+	if tb, _ := f.e.q.GetTenant(ctx, f.tB.ID); tb.HlsOriginLock {
+		t.Error("B's HLS origin lock changed")
 	}
 	if u, _ := f.e.q.GetAdmin(ctx, f.userB.ID); u.Role != admin.RoleTenantViewer || u.DisabledAt != nil {
 		t.Errorf("B's user changed: %+v", u)

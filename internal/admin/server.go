@@ -230,6 +230,7 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/tenants/{id}", s.tenantPage)
 				r.Post("/tenants/{id}", s.updateTenant)
 				r.Post("/tenants/{id}/compat", s.setTenantCompat)
+				r.Post("/tenants/{id}/hls-lock", s.setTenantHLSLock)
 				r.Post("/tenants/{id}/logo", s.setLogo)
 				r.Post("/tenants/{id}/logo/clear", s.clearLogo)
 				r.Get("/tenants/{id}/logo.png", s.tenantLogo)

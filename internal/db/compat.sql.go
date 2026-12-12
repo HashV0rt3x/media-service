@@ -1378,7 +1378,7 @@ func (q *Queries) SetReplacementStatus(ctx context.Context, arg SetReplacementSt
 const setTenantCompat = `-- name: SetTenantCompat :one
 UPDATE tenants SET compat_strict_done = $1, compat_stable_hls_link = $2,
     compat_tokenless_embed = $3, updated_at = now()
-WHERE id = $4 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link, compat_tokenless_embed
+WHERE id = $4 RETURNING id, name, allowed_domains, max_upload_bytes, max_duration_seconds, storage_quota_bytes, created_at, updated_at, burnin_logo_key, burnin_position, burnin_opacity, burnin_scale, compat_strict_done, compat_stable_hls_link, compat_tokenless_embed, hls_origin_lock
 `
 
 type SetTenantCompatParams struct {
@@ -1412,6 +1412,7 @@ func (q *Queries) SetTenantCompat(ctx context.Context, arg SetTenantCompatParams
 		&i.CompatStrictDone,
 		&i.CompatStableHlsLink,
 		&i.CompatTokenlessEmbed,
+		&i.HlsOriginLock,
 	)
 	return i, err
 }

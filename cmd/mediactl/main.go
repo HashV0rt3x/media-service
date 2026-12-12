@@ -21,6 +21,7 @@ commands:
   compat-token create --tenant ID [--name N] [--scopes read,write,delete]   prints the token once
   compat-token list [--tenant ID] | revoke --id TOKENID   (Kinescope-compatible API tokens)
   tenant set-compat --id ID [--strict-done] [--stable-hls-link] [--tokenless-embed]
+  tenant set-hls-lock --id ID --on|--off   HLS origin lock: links work only in our player (ADR 0018)
   import kinescope --tenant ID [--apply] [--project ID,…] [--rps 5] [--report f.json]
                                    copy a Kinescope workspace (KINESCOPE_API_TOKEN env); dry run by default
   admin create --email E [--name N]      create an admin (password from stdin)

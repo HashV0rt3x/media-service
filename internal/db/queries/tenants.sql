@@ -32,3 +32,10 @@ UPDATE tenants
 SET burnin_logo_key = sqlc.narg(burnin_logo_key), burnin_position = @burnin_position,
     burnin_opacity = @burnin_opacity, burnin_scale = @burnin_scale, updated_at = now()
 WHERE id = @id RETURNING *;
+
+-- name: SetTenantHLSOriginLock :one
+-- Phase 18: returns the value before the change, for the audit entry.
+WITH old AS (SELECT o.id, o.hls_origin_lock FROM tenants o WHERE o.id = @id FOR UPDATE)
+UPDATE tenants t SET hls_origin_lock = @hls_origin_lock, updated_at = now()
+FROM old WHERE t.id = old.id
+RETURNING old.hls_origin_lock AS previous;

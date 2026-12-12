@@ -402,7 +402,7 @@ func (q *Queries) AdminStorageTotals(ctx context.Context, tenantID *string) (Adm
 }
 
 const adminTenantStats = `-- name: AdminTenantStats :many
-SELECT t.id, t.name, t.allowed_domains, t.max_upload_bytes, t.max_duration_seconds, t.storage_quota_bytes, t.created_at, t.updated_at, t.burnin_logo_key, t.burnin_position, t.burnin_opacity, t.burnin_scale, t.compat_strict_done, t.compat_stable_hls_link, t.compat_tokenless_embed,
+SELECT t.id, t.name, t.allowed_domains, t.max_upload_bytes, t.max_duration_seconds, t.storage_quota_bytes, t.created_at, t.updated_at, t.burnin_logo_key, t.burnin_position, t.burnin_opacity, t.burnin_scale, t.compat_strict_done, t.compat_stable_hls_link, t.compat_tokenless_embed, t.hls_origin_lock,
   (SELECT count(*) FROM videos v WHERE v.tenant_id = t.id AND v.deleted_at IS NULL)::bigint AS video_count,
   (SELECT COALESCE(sum(COALESCE(v.source_size_bytes, v.upload_size_bytes, 0)), 0) FROM videos v
      WHERE v.tenant_id = t.id AND v.deleted_at IS NULL AND v.status <> 'failed')::bigint AS used_bytes,
@@ -428,6 +428,7 @@ type AdminTenantStatsRow struct {
 	CompatStrictDone     bool
 	CompatStableHlsLink  bool
 	CompatTokenlessEmbed bool
+	HlsOriginLock        bool
 	VideoCount           int64
 	UsedBytes            int64
 	ActiveKeys           int64
@@ -458,6 +459,7 @@ func (q *Queries) AdminTenantStats(ctx context.Context, tenantID *string) ([]Adm
 			&i.CompatStrictDone,
 			&i.CompatStableHlsLink,
 			&i.CompatTokenlessEmbed,
+			&i.HlsOriginLock,
 			&i.VideoCount,
 			&i.UsedBytes,
 			&i.ActiveKeys,

@@ -236,6 +236,7 @@ type Tenant struct {
 	CompatStrictDone     bool
 	CompatStableHlsLink  bool
 	CompatTokenlessEmbed bool
+	HlsOriginLock        bool
 }
 
 type TrackGarbage struct {

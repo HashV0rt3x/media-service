@@ -488,6 +488,28 @@ func (s *Server) setTenantCompat(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/admin/tenants/"+id, "ok.saved")
 }
 
+// setTenantHLSLock turns a tenant's HLS origin lock on or off (Phase 18, ADR 0018). Platform
+// admins only (permManageTenants); audited with the value before and after.
+func (s *Server) setTenantHLSLock(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if !validID(id) {
+		s.notFound(w, r)
+		return
+	}
+	on := r.PostFormValue("hls_origin_lock") == "1"
+	prev, err := s.q.SetTenantHLSOriginLock(r.Context(), db.SetTenantHLSOriginLockParams{ID: id, HlsOriginLock: on})
+	if errors.Is(err, pgx.ErrNoRows) {
+		s.notFound(w, r)
+		return
+	}
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.auditT(r, &id, s.actor(r), "", "tenant.hls_origin_lock", "tenant", id, map[string]any{"from": prev, "to": on}, true)
+	redirect(w, r, "/admin/tenants/"+id, "ok.saved")
+}
+
 // ---- videos ---------------------------------------------------------------------------------
 
 type jobAttempt struct {

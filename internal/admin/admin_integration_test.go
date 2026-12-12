@@ -769,6 +769,31 @@ func TestPagesEndToEnd(t *testing.T) {
 		strings.Contains(page, `name="stable_hls_link" value="1" checked`) || strings.Contains(page, `name="tokenless_embed" value="1" checked`) {
 		t.Fatal("tenant page does not show the stored compat switches")
 	}
+	// HLS origin lock (Phase 18): off by default; on, then off again, each change audited with
+	// the value before and after; the compat switches are left alone.
+	if tn, _ := e.q.GetTenant(ctx, tid); tn.HlsOriginLock {
+		t.Fatal("HLS origin lock is on by default")
+	}
+	b.post("/admin/tenants/"+tid+"/hls-lock", url.Values{"hls_origin_lock": {"1"}})
+	if tn, _ := e.q.GetTenant(ctx, tid); !tn.HlsOriginLock || !tn.CompatStrictDone {
+		t.Fatalf("lock on: lock=%v strict=%v", tn.HlsOriginLock, tn.CompatStrictDone)
+	}
+	if _, page = b.get("/admin/tenants/" + tid); !strings.Contains(page, `name="hls_origin_lock" value="1" checked`) {
+		t.Fatal("tenant page does not show the lock as on")
+	}
+	b.post("/admin/tenants/"+tid+"/hls-lock", nil)
+	if tn, _ := e.q.GetTenant(ctx, tid); tn.HlsOriginLock {
+		t.Fatal("lock not turned off")
+	}
+	var lockAudit string
+	if err := e.pool.QueryRow(ctx, `SELECT string_agg((details->>'from') || '>' || (details->>'to'), ',' ORDER BY id)
+		FROM admin_audit_log WHERE action = 'tenant.hls_origin_lock' AND target_id = $1 AND tenant_id = $2`, tid, tid).Scan(&lockAudit); err != nil ||
+		lockAudit != "false>true,true>false" {
+		t.Fatalf("lock audit %q (%v), want false>true,true>false", lockAudit, err)
+	}
+	if r, _ := b.post("/admin/tenants/00000000-0000-4000-8000-000000000000/hls-lock", url.Values{"hls_origin_lock": {"1"}}); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown tenant: %d", r.StatusCode)
+	}
 
 	// Videos: a failed video with its source can be retried; list filters; detail; delete.
 	v, _ := e.videos.Create(ctx, tid, "Lesson one", nil)
