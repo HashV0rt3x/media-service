@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -199,27 +200,22 @@ func (s *Server) tenantPage(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
 		return
 	}
-	stats, err := s.q.AdminTenantStats(r.Context(), nil) // platform_admin only (route permission)
+	// The tenant row itself (every setting, e.g. the compat switches), the stats only for counts.
+	t, err := s.q.GetTenant(r.Context(), id) // platform_admin only (route permission)
+	if errors.Is(err, pgx.ErrNoRows) {
+		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+		return
+	}
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	var v *tenantView
-	for _, t := range stats {
-		if t.ID == id {
-			v = &tenantView{
-				Tenant: db.Tenant{ID: t.ID, Name: t.Name, AllowedDomains: t.AllowedDomains, MaxUploadBytes: t.MaxUploadBytes,
-					MaxDurationSeconds: t.MaxDurationSeconds, StorageQuotaBytes: t.StorageQuotaBytes, CreatedAt: t.CreatedAt,
-					UpdatedAt: t.UpdatedAt, BurninLogoKey: t.BurninLogoKey, BurninPosition: t.BurninPosition,
-					BurninOpacity: t.BurninOpacity, BurninScale: t.BurninScale},
-				UsedBytes: t.UsedBytes, VideoCount: t.VideoCount, APIKeyCount: t.ActiveKeys,
-			}
-		}
-	}
-	if v == nil {
-		s.errorPage(w, r, http.StatusNotFound, "err.not_found")
+	stats, err := s.q.AdminTenantStats(r.Context(), &id)
+	if err != nil || len(stats) != 1 {
+		s.internal(w, r, fmt.Errorf("tenant stats: %d rows: %w", len(stats), err))
 		return
 	}
+	v := &tenantView{Tenant: t, UsedBytes: stats[0].UsedBytes, VideoCount: stats[0].VideoCount, APIKeyCount: stats[0].ActiveKeys}
 	v.Domains = strings.Join(v.Tenant.AllowedDomains, "\n")
 	v.MaxUploadGB = gb(v.Tenant.MaxUploadBytes)
 	v.QuotaGB = gb(v.Tenant.StorageQuotaBytes)

@@ -764,6 +764,11 @@ func TestPagesEndToEnd(t *testing.T) {
 	if tn, _ := e.q.GetTenant(ctx, tid); !tn.CompatStrictDone || tn.CompatStableHlsLink {
 		t.Fatalf("compat settings: strict=%v stable=%v", tn.CompatStrictDone, tn.CompatStableHlsLink)
 	}
+	// The form shows the stored switches (saving it sends all three).
+	if _, page = b.get("/admin/tenants/" + tid); !strings.Contains(page, `name="strict_done" value="1" checked`) ||
+		strings.Contains(page, `name="stable_hls_link" value="1" checked`) || strings.Contains(page, `name="tokenless_embed" value="1" checked`) {
+		t.Fatal("tenant page does not show the stored compat switches")
+	}
 
 	// Videos: a failed video with its source can be retried; list filters; detail; delete.
 	v, _ := e.videos.Create(ctx, tid, "Lesson one", nil)
