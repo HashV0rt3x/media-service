@@ -150,6 +150,31 @@ func (q *Queries) ListTenants(ctx context.Context) ([]Tenant, error) {
 	return items, nil
 }
 
+const lockedTenantIDs = `-- name: LockedTenantIDs :many
+SELECT id FROM tenants WHERE hls_origin_lock ORDER BY id
+`
+
+// Phase 18: tenants with the HLS origin lock on (usually none or a few).
+func (q *Queries) LockedTenantIDs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, lockedTenantIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setTenantBurnin = `-- name: SetTenantBurnin :one
 UPDATE tenants
 SET burnin_logo_key = $1, burnin_position = $2,
@@ -213,6 +238,17 @@ func (q *Queries) SetTenantHLSOriginLock(ctx context.Context, arg SetTenantHLSOr
 	var previous bool
 	err := row.Scan(&previous)
 	return previous, err
+}
+
+const tenantHLSOriginLock = `-- name: TenantHLSOriginLock :one
+SELECT hls_origin_lock FROM tenants WHERE id = $1
+`
+
+func (q *Queries) TenantHLSOriginLock(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, tenantHLSOriginLock, id)
+	var hls_origin_lock bool
+	err := row.Scan(&hls_origin_lock)
+	return hls_origin_lock, err
 }
 
 const tenantStorageUsed = `-- name: TenantStorageUsed :one

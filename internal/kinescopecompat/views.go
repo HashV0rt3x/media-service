@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"media-service/internal/auth"
 	"media-service/internal/db"
 	"media-service/internal/kinescopecompat/kstatus"
 	"media-service/internal/video"
@@ -180,10 +181,12 @@ type videoJSON struct {
 	DeletedAt                  *string        `json:"deleted_at"`
 }
 
-// mediaURL is a signed, short-lived nginx URL to a file of a video.
+// mediaURL is a signed, short-lived nginx URL to a file of a video. Always an open link, also
+// for tenants with the HLS origin lock: compatibility API customers play these in players of
+// their own (and the stable hls_link and poster redirects lead here), ADR 0018.
 func (a *api) mediaURL(videoID, file string) string {
 	exp := a.now().Add(a.linkTTL).Truncate(time.Minute).Add(time.Minute) // stable for a minute: cacheable
-	return a.mediaBase + a.links.Prefix(videoID, exp) + "/" + file
+	return a.mediaBase + a.links.PrefixFor(videoID, exp, auth.LinkOpen) + "/" + file
 }
 
 func playable(v db.Video) bool { return v.Status == string(video.StatusReady) && v.DeletedAt == nil }

@@ -11,6 +11,7 @@ var messagesPhase18 = map[string]map[string]string{ // #nosec G101 -- UI labels,
 		"hlslock.on": "HLS havolalarini faqat o'z pleyerimizga bog'lash (origin lock)",
 		"hlslock.hint": "Moslik API (Kinescope) javoblaridagi havolalar, jumladan doimiy hls_link, bu sozlamaga bog'liq emas. " +
 			"Faqat platforma administratori o'zgartiradi; har bir o'zgarish auditga yoziladi.",
+		"links.label_hls_app": "HLS ilova havolasi (master.m3u8): VLC yoki ilovada ochiladi, brauzer tabida 403 (origin lock yoqilgan)",
 		"hlslock.iphone": "Diqqat: iPhone'dagi Safari'ning o'z pleyeri (iOS 17.0 va eskilari, ba'zi ilova ichidagi brauzerlar) " +
 			"kerakli sarlavhalarni yubormasligi mumkin. Haqiqiy iPhone'da tekshirilmaguncha ishlab chiqarishda yoqmang.",
 	},
@@ -23,6 +24,7 @@ var messagesPhase18 = map[string]map[string]string{ // #nosec G101 -- UI labels,
 		"hlslock.on": "Lock HLS links to our player (origin lock)",
 		"hlslock.hint": "Links in compatibility API (Kinescope) responses, including the stable hls_link, are not affected. " +
 			"Platform administrators only; every change is audited.",
+		"links.label_hls_app": "HLS app link (master.m3u8): opens in VLC or an app; a browser tab gets 403 (origin lock is on)",
 		"hlslock.iphone": "Caution: Safari's own player on iPhone (iOS 17.0 and older, some in-app browsers) may not send the " +
 			"headers this needs. Do not turn it on in production until it has been checked on a real iPhone.",
 	},

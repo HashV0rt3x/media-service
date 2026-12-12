@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ var (
 
 type linkResp struct {
 	Kind        string    `json:"kind"`
+	Mode        string    `json:"mode"`
 	URL         string    `json:"url"`
 	ExpiresAt   time.Time `json:"expires_at"`
 	ExpiresText string    `json:"expires_text"`
@@ -134,8 +136,8 @@ func TestTestLinks(t *testing.T) {
 				t.Fatalf("ttl %d: %d %s", ttl, st, l.Error)
 			}
 			exp := time.Unix(now.Add(time.Duration(ttl)*time.Second).Unix(), 0)
-			if want := base + testLinker.Prefix(f.videoA.ID, exp) + "/master.m3u8"; l.URL != want || !l.ExpiresAt.Equal(exp) {
-				t.Errorf("ttl %d: %s (exp %s), want %s", ttl, l.URL, l.ExpiresAt, want)
+			if want := base + testLinker.Prefix(f.videoA.ID, exp) + "/master.m3u8"; l.URL != want || !l.ExpiresAt.Equal(exp) || l.Mode != "open" {
+				t.Errorf("ttl %d: %s (exp %s, mode %q), want %s", ttl, l.URL, l.ExpiresAt, l.Mode, want)
 			}
 		}
 	})
@@ -222,7 +224,14 @@ func TestTestLinks(t *testing.T) {
 			if !a.Success || a.TargetType != "video" || a.TenantID == nil || *a.TenantID != wantTenant || a.AdminID == nil || a.Ip == "" {
 				t.Errorf("audit row %+v", a)
 			}
-			if (d["kind"] != "embed" && d["kind"] != "hls") || d["ttl_seconds"] == nil || d["expires_at"] == nil || len(d) != 3 {
+			wantLen := 3
+			if d["kind"] == "hls" {
+				wantLen = 4 // + link_mode
+				if d["link_mode"] != "open" {
+					t.Errorf("hls test link mode %v", d["link_mode"])
+				}
+			}
+			if (d["kind"] != "embed" && d["kind"] != "hls") || d["ttl_seconds"] == nil || d["expires_at"] == nil || len(d) != wantLen {
 				t.Errorf("audit details %s", a.Details)
 			}
 			if strings.Contains(string(a.Details), "met.") || strings.Contains(string(a.Details), "/hls/") {
@@ -301,5 +310,39 @@ func TestTestLinkPublicBase(t *testing.T) {
 		if st, l := genLink(b, v.ID, url.Values{"kind": {kind}, "ttl": {"300"}}); st != http.StatusCreated || !strings.HasPrefix(l.URL, prefix) {
 			t.Errorf("%s: %d %s", kind, st, l.URL)
 		}
+	}
+}
+
+// TestTestLinkOriginLock (Phase 18): while the tenant's HLS origin lock is on, the "HLS test link"
+// is an app link (for VLC or an app; the only app link issued outside the API, ADR 0018), shown
+// and audited as such; the video page's preview gets a locked link, never an app link.
+func TestTestLinkOriginLock(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	markReady(t, f.e, f.videoA.ID)
+	if _, err := f.e.q.SetTenantHLSOriginLock(ctx, db.SetTenantHLSOriginLockParams{ID: f.tA.ID, HlsOriginLock: true}); err != nil {
+		t.Fatal(err)
+	}
+	b := f.browsers["editor-a"]
+	now := f.e.clock.now()
+	st, l := genLink(b, f.videoA.ID, url.Values{"kind": {"hls"}, "ttl": {"300"}})
+	exp := time.Unix(now.Add(300*time.Second).Unix(), 0)
+	if want := f.e.srv.URL + testLinker.PrefixFor(f.videoA.ID, exp, auth.LinkApp) + "/master.m3u8"; st != http.StatusCreated || l.URL != want || l.Mode != "app" {
+		t.Fatalf("%d %s (mode %q), want %s", st, l.URL, l.Mode, want)
+	}
+	var details string
+	if err := f.e.pool.QueryRow(ctx, `SELECT details::text FROM admin_audit_log WHERE action = 'video.test_link' AND target_id = $1
+		ORDER BY id DESC LIMIT 1`, f.videoA.ID).Scan(&details); err != nil || !strings.Contains(details, `"link_mode": "app"`) {
+		t.Fatalf("audit %s %v", details, err)
+	}
+	// Without JavaScript: the page labels it as an app link.
+	form := url.Values{"kind": {"hls"}, "ttl": {"300"}, "_csrf": {formCSRF(mustPage(b, "/admin/account"))}}
+	if _, page := b.do(http.MethodPost, "/admin/videos/"+f.videoA.ID+"/test-link", form, nil); !strings.Contains(page, "VLC") {
+		t.Error("app link not labelled")
+	}
+	// The embed test link and the preview follow the page rule: locked, never app.
+	page := mustPage(b, "/admin/videos/"+f.videoA.ID)
+	if !strings.Contains(page, `data-src="/hls/`) || !strings.Contains(page, "/l/"+f.videoA.ID+"/master.m3u8") || strings.Contains(page, "/a/"+f.videoA.ID) {
+		t.Errorf("preview link is not locked: %s", regexp.MustCompile(`data-src="[^"]*"`).FindString(page))
 	}
 }

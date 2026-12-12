@@ -488,6 +488,17 @@ func (s *Server) setTenantCompat(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/admin/tenants/"+id, "ok.saved")
 }
 
+// pageLinkMode is the link mode of admin previews of tenantID's videos: the tenant's origin lock
+// decides (ADR 0018). If the setting cannot be read, locked: same-origin admin pages play those too.
+func (s *Server) pageLinkMode(ctx context.Context, tenantID string) auth.LinkMode {
+	lock, err := s.q.TenantHLSOriginLock(ctx, tenantID)
+	if err != nil {
+		logx.From(ctx).Error("admin: read the HLS origin lock", "tenant_id", tenantID, "err", err)
+		return auth.LinkLocked
+	}
+	return auth.PageLinkMode(lock)
+}
+
 // setTenantHLSLock turns a tenant's HLS origin lock on or off (Phase 18, ADR 0018). Platform
 // admins only (permManageTenants); audited with the value before and after.
 func (s *Server) setTenantHLSLock(w http.ResponseWriter, r *http.Request) {
@@ -632,7 +643,7 @@ func (s *Server) renderVideo(w http.ResponseWriter, r *http.Request, vid db.Vide
 	v.CanRetry = vid.DeletedAt == nil && ((st == video.StatusFailed && v.SourceOK) || st == video.StatusUploaded || st == video.StatusProcessing)
 	if st == video.StatusReady && vid.DeletedAt == nil {
 		// Short-lived, same-origin preview link; viewer id = the admin.
-		prefix := s.Links.Prefix(id, s.Now().Add(15*time.Minute))
+		prefix := s.Links.PrefixFor(id, s.Now().Add(15*time.Minute), s.pageLinkMode(ctx, vid.TenantID))
 		v.HLSPath = prefix + "/master.m3u8"
 		if vid.HasPoster {
 			v.PosterPath = prefix + "/poster.jpg"

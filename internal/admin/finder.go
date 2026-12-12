@@ -13,8 +13,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"media-service/internal/auth"
 	"media-service/internal/db"
 	"media-service/internal/folder"
+	"media-service/internal/logx"
 	"media-service/internal/video"
 )
 
@@ -160,6 +162,9 @@ type finderLister struct {
 	f     videoFilter
 	exp   time.Time // poster link expiry (bucketed: the same URL for an hour, cacheable)
 	rows  []finderRow
+	// locked: tenants with the HLS origin lock on, whose poster and frame links are locked
+	// (ADR 0018); nil = could not be read, every link locked (same-origin pages load those too).
+	locked map[string]bool
 }
 
 func (s *Server) newLister(r *http.Request, f videoFilter) *finderLister {
@@ -168,14 +173,28 @@ func (s *Server) newLister(r *http.Request, f videoFilter) *finderLister {
 	if sess != nil {
 		a = &sess.Admin
 	}
-	return &finderLister{s: s, ctx: r.Context(), prefs: prefsOf(a), f: f, exp: s.Now().Truncate(time.Hour).Add(2 * time.Hour)}
+	l := &finderLister{s: s, ctx: r.Context(), prefs: prefsOf(a), f: f, exp: s.Now().Truncate(time.Hour).Add(2 * time.Hour)}
+	if ids, err := s.q.LockedTenantIDs(r.Context()); err != nil {
+		logx.From(r.Context()).Error("finder: read the HLS origin locks", "err", err)
+	} else {
+		l.locked = make(map[string]bool, len(ids))
+		for _, id := range ids {
+			l.locked[id] = true
+		}
+	}
+	return l
+}
+
+// prefix is the link prefix of a video of tenantID for this listing.
+func (l *finderLister) prefix(videoID, tenantID string) string {
+	return l.s.Links.PrefixFor(videoID, l.exp, auth.PageLinkMode(l.locked == nil || l.locked[tenantID]))
 }
 
 func (l *finderLister) poster(v *db.FinderVideosRow) string {
 	if !v.HasPoster || v.DeletedAt != nil || v.Status != string(video.StatusReady) {
 		return ""
 	}
-	return l.s.Links.Prefix(v.ID, l.exp) + "/poster.jpg"
+	return l.prefix(v.ID, v.TenantID) + "/poster.jpg"
 }
 
 func (l *finderLister) videoParams(tenantID string, folderID *string, inFolder bool, offset int) db.FinderVideosParams {
@@ -217,7 +236,7 @@ func (l *finderLister) videos(tenantID string, folderID *string, inFolder bool, 
 		v := &vs[i]
 		row := finderRow{Kind: "video", Level: level, Parent: parent, Video: v, Poster: l.poster(v)}
 		if v.SpriteCount > 0 && v.DeletedAt == nil && v.Status == string(video.StatusReady) {
-			row.Sprite = l.s.Links.Prefix(v.ID, l.exp) + "/sprites/" + strconv.Itoa(int(v.Version)) + "/sprite.jpg"
+			row.Sprite = l.prefix(v.ID, v.TenantID) + "/sprites/" + strconv.Itoa(int(v.Version)) + "/sprite.jpg"
 			row.SpriteN = int(v.SpriteCount)
 		}
 		l.rows = append(l.rows, row)
@@ -285,7 +304,7 @@ func (l *finderLister) mosaics(tenantID string) error {
 	}
 	for _, m := range ms {
 		if i, ok := at[m.FolderID]; ok {
-			l.rows[i].Mosaic = append(l.rows[i].Mosaic, l.s.Links.Prefix(m.VideoID, l.exp)+"/poster.jpg")
+			l.rows[i].Mosaic = append(l.rows[i].Mosaic, l.prefix(m.VideoID, tenantID)+"/poster.jpg")
 		}
 	}
 	return nil
@@ -672,7 +691,7 @@ func (s *Server) quickLook(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]any{"Video": v}
 	if v.Status == string(video.StatusReady) && v.DeletedAt == nil {
-		prefix := s.Links.Prefix(v.ID, s.Now().Add(15*time.Minute))
+		prefix := s.Links.PrefixFor(v.ID, s.Now().Add(15*time.Minute), s.pageLinkMode(r.Context(), v.TenantID))
 		data["HLSPath"] = prefix + "/master.m3u8"
 		if v.HasPoster {
 			data["PosterPath"] = prefix + "/poster.jpg"

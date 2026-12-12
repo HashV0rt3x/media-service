@@ -168,3 +168,56 @@ func TestPlaybackTokenAndEmbed(t *testing.T) {
 		t.Fatalf("deleted video embed: %d", resp.StatusCode)
 	}
 }
+
+// TestPlaybackLinkModes (Phase 18, ADR 0018): hls_url follows the tenant's HLS origin lock and the
+// request's kind; the embed page's links follow the lock and are never app links.
+func TestPlaybackLinkModes(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tn, key := e.tenantWithKey(t, 1<<30)
+	id := e.readyVideo(t, tn.ID)
+	links := auth.NewSecureLinker(strings.Repeat("s", 32))
+	path := "/v1/videos/" + id + "/playback-token"
+
+	for _, bad := range []string{"APP", "native", "a", "locked"} {
+		if r, body := e.call(t, http.MethodPost, path, key, map[string]any{"kind": bad}); r.StatusCode != http.StatusBadRequest {
+			t.Errorf("kind %q: %d %s", bad, r.StatusCode, body)
+		}
+	}
+	for _, lock := range []bool{false, true} {
+		if _, err := e.q.SetTenantHLSOriginLock(ctx, db.SetTenantHLSOriginLockParams{ID: tn.ID, HlsOriginLock: lock}); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{"", "web", "app"} {
+			body := map[string]any{"viewer_id": "s1"}
+			if kind != "" {
+				body["kind"] = kind
+			}
+			r, raw := e.call(t, http.MethodPost, path, key, body)
+			var tok struct {
+				Kind      string    `json:"kind"`
+				EmbedURL  string    `json:"embed_url"`
+				HLSURL    string    `json:"hls_url"`
+				PosterURL string    `json:"poster_url"`
+				ExpiresAt time.Time `json:"expires_at"`
+			}
+			if r.StatusCode != http.StatusCreated || json.Unmarshal(raw, &tok) != nil {
+				t.Fatalf("lock %v kind %q: %d %s", lock, kind, r.StatusCode, raw)
+			}
+			wantKind, mode := "web", auth.PageLinkMode(lock)
+			if kind == "app" {
+				wantKind, mode = "app", auth.AppLinkMode(lock)
+			}
+			prefix := e.srv.URL + links.PrefixFor(id, tok.ExpiresAt, mode)
+			if tok.Kind != wantKind || tok.HLSURL != prefix+"/master.m3u8" || tok.PosterURL != prefix+"/poster.jpg" {
+				t.Errorf("lock %v kind %q: kind %q hls %s poster %s, want prefix %s", lock, kind, tok.Kind, tok.HLSURL, tok.PosterURL, prefix)
+			}
+			// The embed page of the same token runs our player: page links, never app links.
+			_, page := get(t, tok.EmbedURL)
+			want := `data-src="` + links.PrefixFor(id, tok.ExpiresAt, auth.PageLinkMode(lock)) + `/master.m3u8"`
+			if !strings.Contains(page, want) || strings.Contains(page, "/a/"+id) {
+				t.Errorf("lock %v kind %q: embed page lacks %s", lock, kind, want)
+			}
+		}
+	}
+}

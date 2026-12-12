@@ -549,4 +549,19 @@ func TestFinderColumnsAndSprites(t *testing.T) {
 	if strings.Contains(page, `data-density`) && strings.Contains(page, `class="icon-btn" data-density`) {
 		t.Error("the grid has no density toggle (card size instead)")
 	}
+
+	// Phase 18: with the tenant's HLS origin lock on, poster and frame links are locked (the
+	// same-origin page still loads them), never app links; the quick look's player too.
+	if _, err := f.e.q.SetTenantHLSOriginLock(ctx, db.SetTenantHLSOriginLockParams{ID: f.tA.ID, HlsOriginLock: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, page = f.editor.get("/admin/videos?tenant=" + f.tA.ID + "&folder=" + course.ID)
+	locked := `/hls/[A-Za-z0-9_-]{22}/\d+/l/` + withFrames.ID
+	if !regexp.MustCompile(`data-sprite="`+locked+`/sprites/0/sprite\.jpg"`).MatchString(page) ||
+		!regexp.MustCompile(`src="`+locked+`/poster\.jpg"`).MatchString(page) || strings.Contains(page, "/a/"+withFrames.ID) {
+		t.Error("locked tenant: poster or frame link is not locked")
+	}
+	if _, b := f.viewer.do(http.MethodGet, "/admin/videos/"+withFrames.ID+"/quicklook", nil, map[string]string{"HX-Request": "true"}); !regexp.MustCompile(`data-src="` + locked + `/master\.m3u8"`).MatchString(b) {
+		t.Error("locked tenant: quick look player link is not locked")
+	}
 }

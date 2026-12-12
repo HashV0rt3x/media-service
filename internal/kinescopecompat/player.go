@@ -340,7 +340,9 @@ func (p *player) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	prefix := p.links.Prefix(a.v.ID, a.expires)
+	// The page runs our player: its links follow the tenant's origin lock (ADR 0018), unlike the
+	// API's links and the redirects below, which other players use.
+	prefix := p.links.PrefixFor(a.v.ID, a.expires, auth.PageLinkMode(a.t.HlsOriginLock))
 	page := compatPage{Title: titleOr(a.v.Title), Subtitle: a.v.Subtitle, AssetVersion: playerassets.Version,
 		HLSURL: prefix + "/master.m3u8", VideoID: a.v.ID}
 	if b, _ := boolParam(q, "transparent"); b {

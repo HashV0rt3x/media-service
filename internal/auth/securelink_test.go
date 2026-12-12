@@ -74,3 +74,28 @@ func TestSecureLinkModes(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkModePolicy(t *testing.T) {
+	tests := []struct {
+		lock       bool
+		page, app  LinkMode
+		pageString string
+	}{
+		{false, LinkOpen, LinkOpen, "open"},
+		{true, LinkLocked, LinkApp, "locked"},
+	}
+	for _, tt := range tests {
+		if got := PageLinkMode(tt.lock); got != tt.page || got.String() != tt.pageString {
+			t.Fatalf("lock %v: page mode %q (%s), want %q", tt.lock, got, got, tt.page)
+		}
+		if got := AppLinkMode(tt.lock); got != tt.app {
+			t.Fatalf("lock %v: app mode %q, want %q", tt.lock, got, tt.app)
+		}
+		if PageLinkMode(tt.lock) == LinkApp {
+			t.Fatal("pages must never get app links")
+		}
+	}
+	if LinkApp.String() != "app" {
+		t.Fatal(LinkApp.String())
+	}
+}

@@ -118,6 +118,16 @@ paths:
               properties:
                 viewer_id: {type: string, maxLength: 64, description: "Shown in the moving watermark (letters, digits, space, ._@:+#-)"}
                 ttl_seconds: {type: integer, minimum: 60, description: "Default 4 h, at most 24 h"}
+                kind:
+                  type: string
+                  enum: [web, app]
+                  default: web
+                  description: >-
+                    Which clients `hls_url` is for. Matters only while the tenant's HLS link protection
+                    (origin lock) is on: then a `web` link plays only inside our player pages (use
+                    `embed_url` in web pages) and an `app` link also plays in clients that send no
+                    browser Fetch Metadata (mobile apps, smart TVs, VLC), but not when opened in a
+                    browser tab or used by another web site.
       responses:
         "201":
           description: Playback URLs
@@ -126,9 +136,10 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [video_id, embed_url, hls_url, expires_at]
+                required: [video_id, kind, embed_url, hls_url, expires_at]
                 properties:
                   video_id: {type: string, format: uuid}
+                  kind: {type: string, enum: [web, app], description: "The kind of `hls_url` (the request's, default web)"}
                   embed_url: {type: string}
                   hls_url: {type: string}
                   poster_url: {type: string}

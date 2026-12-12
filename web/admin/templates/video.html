@@ -177,7 +177,7 @@
   <p class="hint">{{t "links.help"}}</p>
   <form hx-boost="false" method="post" action="/admin/videos/{{.Video.ID}}/test-link" class="tl-form" id="tl-form"
     data-msg-working="{{t "links.working"}}" data-msg-copied="{{t "links.copied"}}" data-msg-copy-failed="{{t "links.copy_failed"}}"
-    data-msg-error="{{t "upload.error"}}" data-label-embed="{{t "links.label_embed"}}" data-label-hls="{{t "links.label_hls"}}">
+    data-msg-error="{{t "upload.error"}}" data-label-embed="{{t "links.label_embed"}}" data-label-hls="{{t "links.label_hls"}}" data-label-hls-app="{{t "links.label_hls_app"}}">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
     <label class="tl-ttl">{{t "links.ttl"}}<select name="ttl" id="tl-ttl">{{range .LinkTTLs}}<option value="{{.Seconds}}"{{if eq .Seconds $link.TTLSeconds}} selected{{end}}>{{t .Label}}</option>{{end}}</select></label>
     <div class="tl-actions">
@@ -187,7 +187,7 @@
   </form>
   <p class="tl-status small" id="tl-status" role="status">{{if $link.URL}}{{t "links.generated"}}{{end}}</p>
   <div class="tl-result" id="tl-result"{{if not $link.URL}} hidden{{end}}>
-    <label for="tl-url" id="tl-label">{{if eq $link.Kind "hls"}}{{t "links.label_hls"}}{{else}}{{t "links.label_embed"}}{{end}}</label>
+    <label for="tl-url" id="tl-label">{{if eq $link.Kind "hls"}}{{if eq $link.Mode "app"}}{{t "links.label_hls_app"}}{{else}}{{t "links.label_hls"}}{{end}}{{else}}{{t "links.label_embed"}}{{end}}</label>
     <div class="tl-row">
       <input id="tl-url" class="mono" type="text" readonly autocomplete="off" spellcheck="false" value="{{$link.URL}}">
       <button class="btn" type="button" data-copy="#tl-url">{{icon "copy"}}<span>{{t "links.copy"}}</span></button>

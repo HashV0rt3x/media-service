@@ -70,7 +70,8 @@
     copied.catch(function () {}); // handled below
     req.then(function (d) {
       tl("tl-url").value = d.url;
-      tl("tl-label").textContent = kind === "hls" ? tlForm.dataset.labelHls : tlForm.dataset.labelEmbed;
+      tl("tl-label").textContent = kind !== "hls" ? tlForm.dataset.labelEmbed
+        : d.mode === "app" ? tlForm.dataset.labelHlsApp : tlForm.dataset.labelHls;
       tl("tl-exp").textContent = d.expires_text;
       tl("tl-exp").setAttribute("datetime", d.expires_at);
       tl("tl-result").hidden = false;

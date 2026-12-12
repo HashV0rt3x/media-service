@@ -26,6 +26,36 @@ const (
 // Valid reports whether m is one of the link modes nginx accepts.
 func (m LinkMode) Valid() bool { return m == LinkOpen || m == LinkLocked || m == LinkApp }
 
+// String names the mode for logs and audit entries: open, locked or app.
+func (m LinkMode) String() string {
+	switch m {
+	case LinkLocked:
+		return "locked"
+	case LinkApp:
+		return "app"
+	}
+	return "open"
+}
+
+// PageLinkMode is the mode of the links that pages running our player get (embed page, compat
+// player page, admin previews): locked when the tenant's origin lock is on, open otherwise.
+// Never LinkApp: app links are issued only to API keys (ADR 0018).
+func PageLinkMode(originLock bool) LinkMode {
+	if originLock {
+		return LinkLocked
+	}
+	return LinkOpen
+}
+
+// AppLinkMode is the mode of an app link (playback-token kind "app"): LinkApp when the tenant's
+// origin lock is on, open otherwise (open links already work in every client).
+func AppLinkMode(originLock bool) LinkMode {
+	if originLock {
+		return LinkApp
+	}
+	return LinkOpen
+}
+
 // SecureLinker builds playback URLs validated by nginx's secure_link module.
 //
 // URL layout: /hls/<token>/<expires>/<videoID>/<file> (open) or
