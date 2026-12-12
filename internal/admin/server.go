@@ -166,7 +166,9 @@ func (s *Server) Handler() http.Handler {
 			r.With(s.require(permViewContent)).Group(func(r chi.Router) {
 				r.Get("/", s.overview)
 				r.Get("/videos", s.videosPage)
+				r.Get("/videos/rows", s.finderRows)
 				r.Get("/videos/{id}", s.videoPage)
+				r.Get("/videos/{id}/quicklook", s.quickLook)
 			})
 			r.With(s.require(permUpload)).Group(func(r chi.Router) {
 				r.Get("/upload", s.uploadPage)
@@ -180,6 +182,9 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/videos/{id}/retry", s.retryVideo)
 				r.Post("/videos/{id}/delete", s.deleteVideo)
 				r.Post("/folders", s.createFolder)
+				r.Post("/items/move", s.moveItems)
+				r.Post("/items/delete", s.deleteItems)
+				r.Post("/videos/{id}/rename", s.renameVideo)
 				r.Post("/folders/{id}/rename", s.renameFolder)
 				r.Post("/folders/{id}/move", s.moveFolder)
 				r.Get("/folders/{id}/delete", s.deleteFolderPage)

@@ -166,7 +166,8 @@ var routePerm = map[string]string{
 	"POST /admin/tenants/{id}/logo/clear": "tenants", "GET /admin/tenants/{id}/logo.png": "tenants",
 	"POST /admin/upload/folders": "upload", "POST /admin/upload/cancel": "upload",
 	"POST /admin/upload/token": "upload", "GET /admin/upload/langs": "upload",
-	"POST /admin/session/keepalive": "self", "POST /admin/account/prefs": "self",
+	"GET /admin/videos/rows": "view", "GET /admin/videos/{id}/quicklook": "view",
+	"POST /admin/items/move": "edit", "POST /admin/items/delete": "edit", "POST /admin/videos/{id}/rename": "edit", "POST /admin/session/keepalive": "self", "POST /admin/account/prefs": "self",
 	"POST /admin/folders": "edit", "POST /admin/folders/{id}/rename": "edit", "POST /admin/folders/{id}/move": "edit",
 	"GET /admin/folders/{id}/delete": "edit", "POST /admin/folders/{id}/delete": "edit",
 	"POST /admin/videos/{id}/test-link": "links",
@@ -191,6 +192,14 @@ func (f *fixture) objectPath(pattern string) (string, bool) {
 	}
 	var id string
 	switch {
+	case pattern == "/admin/videos/{id}/rename":
+		// a fresh video: the route order may have deleted videoA already (deleted videos are 404)
+		size := int64(1000)
+		v, err := f.e.videos.Create(context.Background(), f.tA.ID, "rename-me", &size)
+		if err != nil {
+			f.e.t.Fatal(err)
+		}
+		id = v.ID
 	case strings.HasPrefix(pattern, "/admin/videos/"):
 		id = f.videoA.ID
 	case strings.HasPrefix(pattern, "/admin/apikeys/compat/"):
@@ -323,6 +332,10 @@ func TestIDORCrossTenant(t *testing.T) {
 		"POST /admin/folders/" + f.folderB.ID + "/rename": "edit", "POST /admin/folders/" + f.folderB.ID + "/move": "edit",
 		"GET /admin/folders/" + f.folderB.ID + "/delete": "edit", "POST /admin/folders/" + f.folderB.ID + "/delete": "edit",
 		"POST /admin/videos/" + f.videoB.ID + "/test-link": "links",
+		// the Finder: another tenant's folder rows, quick look and rename
+		"GET /admin/videos/rows?folder=" + f.folderB.ID + "&level=2": "view",
+		"GET /admin/videos/" + f.videoB.ID + "/quicklook":            "view",
+		"POST /admin/videos/" + f.videoB.ID + "/rename":              "edit",
 		// another tenant's video, and the own video with another tenant's track
 		"POST /admin/videos/" + f.videoB.ID + "/subtitles":                        "edit",
 		"POST /admin/videos/" + f.videoB.ID + "/subtitles/" + f.subB + "/update":  "edit",

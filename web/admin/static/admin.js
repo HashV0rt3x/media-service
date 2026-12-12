@@ -129,6 +129,7 @@
     try { P.video.pause(); P.video.removeAttribute("src"); P.video.load(); } catch (e) { /* ignore */ }
     window.MSPlayer = undefined;
   }
+  window.adminStopPlayer = stopPlayer; // the Finder's quick look closes its player with this
 
   // ---- boosted navigation ----------------------------------------------------------------------
   var swappingPage = false;

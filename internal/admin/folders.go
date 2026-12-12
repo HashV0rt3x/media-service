@@ -108,6 +108,10 @@ func (s *Server) renameFolder(w http.ResponseWriter, r *http.Request) {
 	back := folderURL(f.TenantID, &f.ID)
 	nf, err := s.folders.Rename(r.Context(), f, r.PostFormValue("name"))
 	if msg := folderMsg(err); msg != "" {
+		if wantsJSON(r) { // the Finder renames in place
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": tr(langFrom(r.Context()), msg)})
+			return
+		}
 		redirect(w, r, back, msg)
 		return
 	}
@@ -116,6 +120,10 @@ func (s *Server) renameFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditT(r, &f.TenantID, s.actor(r), "", "folder.rename", "folder", f.ID, map[string]any{"from": f.Name, "to": nf.Name}, true)
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, map[string]string{"name": nf.Name})
+		return
+	}
 	redirect(w, r, back, "ok.saved")
 }
 
