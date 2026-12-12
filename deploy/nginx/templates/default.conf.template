@@ -28,6 +28,10 @@ log_format hls_json escape=json '{"time":"$time_iso8601","service":"nginx","kind
     '"fetch_site":"$http_sec_fetch_site","fetch_dest":"$http_sec_fetch_dest","status":$status,'
     '"bytes_sent":$bytes_sent,"request_time":$request_time,"remote_addr":"$remote_addr",'
     '"ua":"$hls_refused_ua"}';
+# Malformed /hls/ requests: no path either, a real link with a typo still holds its token.
+log_format hls_malformed_json escape=json '{"time":"$time_iso8601","service":"nginx","kind":"hls",'
+    '"link":"malformed","status":$status,"bytes_sent":$bytes_sent,"request_time":$request_time,'
+    '"remote_addr":"$remote_addr"}';
 access_log /dev/stdout main_json;
 
 # Coarse per-IP request limit in front of the API (the API has finer per-key/per-IP limits).

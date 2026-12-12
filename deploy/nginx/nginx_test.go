@@ -184,17 +184,33 @@ func TestNginxHLS(t *testing.T) {
 		}
 	})
 
-	t.Run("access log", func(t *testing.T) {
-		// One refused request with a known user agent, then read the container's log.
+	t.Run("logs", func(t *testing.T) {
+		// One refused request with a known user agent, and a page URL with a token in its query
+		// string (the API is not running here: 502), then read the container's logs.
 		curl(t, url(auth.LinkLocked, "master.m3u8"), "-A", "AppleCoreMedia/1.0 (test)").expect(t, 403, auth.LinkLocked)
-		out, err := exec.Command(n.engine, "logs", n.id).CombinedOutput()
-		if err != nil {
+		if r := curl(t, n.base+"/embed/"+videoID+"?token=query-token-must-not-be-logged"); r.status != http.StatusBadGateway {
+			t.Fatalf("embed without an API: %d\n%s", r.status, r.cmd)
+		}
+		var stdout, stderr bytes.Buffer
+		cmd := exec.Command(n.engine, "logs", n.id)
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
 			t.Fatalf("logs: %v", err)
 		}
-		var hls, refused, served int
-		for line := range strings.SplitSeq(string(out), "\n") {
+		// Error log (stderr): no link, so no token; refusals and missing files are not errors.
+		// (An unreachable API is: nginx prints that request line, query string included.)
+		for line := range strings.SplitSeq(stderr.String(), "\n") {
+			if strings.Contains(line, n.secret) || strings.Contains(line, "/hls/") {
+				t.Fatalf("secret or link in the error log: %s", line)
+			}
+		}
+		var hls, refused, served, malformed int
+		for line := range strings.SplitSeq(stdout.String(), "\n") {
 			if strings.Contains(line, n.secret) {
 				t.Fatal("the secret is in the log")
+			}
+			if strings.Contains(line, "/hls/") || strings.Contains(line, "query-token") { // any format
+				t.Fatalf("a token is in the access log: %s", line)
 			}
 			var e struct {
 				Kind, Mode, Link, UA string
@@ -207,10 +223,9 @@ func TestNginxHLS(t *testing.T) {
 				continue
 			}
 			hls++
-			if strings.Contains(line, "/hls/") {
-				t.Fatalf("a link (with its token) is in the log: %s", line)
-			}
 			switch {
+			case e.Link == "malformed" && e.Status == 404:
+				malformed++
 			case e.Status == 403 && e.Link == "ok" && e.Mode == "l" && e.FetchSite == "" && e.UA == "AppleCoreMedia/1.0 (test)":
 				refused++
 			case e.Status == 200 && e.UA != "":
@@ -219,8 +234,8 @@ func TestNginxHLS(t *testing.T) {
 				served++
 			}
 		}
-		if hls < 500 || refused != 1 || served == 0 {
-			t.Fatalf("hls lines %d, refused with user agent %d (want 1), served %d", hls, refused, served)
+		if hls < 500 || refused != 1 || served == 0 || malformed == 0 {
+			t.Fatalf("hls lines %d, refused with user agent %d (want 1), served %d, malformed %d", hls, refused, served, malformed)
 		}
 	})
 }
