@@ -157,6 +157,7 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/account/2fa/confirm", s.confirm2FA)
 		r.Post("/account/2fa/disable", s.disable2FA)
 		r.Post("/account/theme", s.setTheme)
+		r.Post("/account/prefs", s.savePrefs)
 
 		// Everything below: 2FA enrolled when required, then one permission per group. Object
 		// handlers additionally check the object's tenant against the session (404 outside it).
@@ -299,16 +300,18 @@ type pageData struct {
 	SidebarCollapsed bool
 	NavItems         []navItem
 	Can              map[string]bool // permissions of the current user (hiding only)
+	Prefs            UIPrefs         // validated per-user UI preferences (never the raw JSON)
 }
 
 func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
 	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version, Theme: "system",
-		Chunk: int64(s.Config.UploadChunkMB) << 20}
+		Chunk: int64(s.Config.UploadChunkMB) << 20, Prefs: defaultPrefs()}
 	if sess, ok := sessionFrom(r.Context()); ok {
 		pd.CSRF = sess.CSRFToken
 		if !sess.MFAPending { // a password-only session must not see navigation or account data
 			pd.Admin = &sess.Admin
 			pd.Theme = themeOf(pd.Admin)
+			pd.Prefs = prefsOf(pd.Admin)
 			for _, n := range navItems {
 				if can(pd.Admin, n.Perm) {
 					pd.NavItems = append(pd.NavItems, n)

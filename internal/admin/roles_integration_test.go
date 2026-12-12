@@ -165,7 +165,7 @@ var routePerm = map[string]string{
 	"POST /admin/tenants/{id}": "tenants", "POST /admin/tenants/{id}/logo": "tenants",
 	"POST /admin/tenants/{id}/logo/clear": "tenants", "GET /admin/tenants/{id}/logo.png": "tenants",
 	"POST /admin/upload/folders": "upload", "POST /admin/upload/cancel": "upload",
-	"POST /admin/upload/token": "upload", "POST /admin/session/keepalive": "self",
+	"POST /admin/upload/token": "upload", "POST /admin/session/keepalive": "self", "POST /admin/account/prefs": "self",
 	"POST /admin/folders": "edit", "POST /admin/folders/{id}/rename": "edit", "POST /admin/folders/{id}/move": "edit",
 	"GET /admin/folders/{id}/delete": "edit", "POST /admin/folders/{id}/delete": "edit",
 	"POST /admin/videos/{id}/test-link": "links",
