@@ -218,7 +218,7 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 		e.errs = append(e.errs, fmt.Errorf("LOG_FORMAT: want json or text, got %q", c.LogFormat))
 	}
 	if role == RoleAPI || role == RoleWorker {
-		requireSecret(e, "SECURE_LINK_SECRET", c.SecureLinkSecret)
+		requireLinkSecret(e, c.SecureLinkSecret)
 		requireSecret(e, "TOKEN_SECRET", c.TokenSecret)
 		if c.WebhookKey == nil {
 			e.errs = append(e.errs, errors.New("WEBHOOK_ENCRYPTION_KEY is required"))
@@ -267,6 +267,29 @@ const MinSecretLen = 32
 func requireSecret(e *envReader, name, v string) {
 	if len(v) < MinSecretLen {
 		e.errs = append(e.errs, fmt.Errorf("%s is required and must be at least %d characters", name, MinSecretLen))
+	}
+}
+
+// SECURE_LINK_SECRET keys MD5 in nginx's secure_link_md5 (ADR 0018), so it must hold at least 32
+// random bytes: 64 characters of hex (openssl rand -hex 32), 43 of another encoding such as
+// base64. It is pasted into a quoted nginx string, where " $ \ change the meaning, and nginx
+// keeps white space this loader trims. deploy/nginx/05-secret-from-file.envsh has the same rule.
+const (
+	minLinkSecretHex   = 64
+	minLinkSecretOther = 43
+)
+
+func requireLinkSecret(e *envReader, v string) {
+	need := minLinkSecretOther
+	if strings.Trim(v, "0123456789abcdefABCDEF") == "" {
+		need = minLinkSecretHex
+	}
+	switch {
+	case len(v) < need:
+		e.errs = append(e.errs, fmt.Errorf("SECURE_LINK_SECRET is required and must hold at least 32 random bytes: "+
+			"%d characters in this encoding, got %d (generate with: openssl rand -hex 32)", need, len(v)))
+	case strings.ContainsAny(v, "\"$\\ \t\r\n\v\f"):
+		e.errs = append(e.errs, errors.New(`SECURE_LINK_SECRET must not contain quotes, $, \ or white space`))
 	}
 }
 

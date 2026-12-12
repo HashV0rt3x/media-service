@@ -225,6 +225,37 @@ func TestNginxHLS(t *testing.T) {
 	})
 }
 
+// TestNginxSecretCheck: the image refuses to start with a weak or unsafe SECURE_LINK_SECRET.
+func TestNginxSecretCheck(t *testing.T) {
+	image, engine := imageEngine(t)
+	cases := []struct {
+		name, secret, wantErr string
+	}{
+		{"48 hex characters (24 bytes)", strings.Repeat("ab", 24), "too short"},
+		{"42 base64 characters", strings.Repeat("Ab+/", 10) + "Ab", "too short"},
+		{"quote", strings.Repeat("a", 64) + `"`, "must not contain"},
+		{"dollar", "$" + strings.Repeat("a", 64), "must not contain"},
+		{"64 hex characters", strings.Repeat("ab", 32), ""},
+		{"44 base64 characters", strings.Repeat("Ab+/", 10) + "Abc=", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, engine, "run", "--rm", "-e", "SECURE_LINK_SECRET="+c.secret, image, "nginx", "-t").CombinedOutput()
+			if c.wantErr == "" {
+				if err != nil {
+					t.Fatalf("nginx -t: %v\n%s", err, out)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(string(out), c.wantErr) {
+				t.Fatalf("want a failure with %q, got %v\n%s", c.wantErr, err, out)
+			}
+		})
+	}
+}
+
 type nginx struct {
 	engine, id, base, secret string
 }
