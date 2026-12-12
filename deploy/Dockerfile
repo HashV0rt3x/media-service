@@ -2,7 +2,7 @@
 # Multi-arch (amd64 + arm64) build. Go cross-compiles on the build platform; only the
 # small runtime stages run on the target architecture.
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24 AS build
 ARG TARGETOS=linux
 ARG TARGETARCH
 WORKDIR /src
