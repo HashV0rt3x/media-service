@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Oqim — Kirish</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@600&amp;display=swap">
+<style>
+body{margin:0}
+[data-lift]{transition:transform .18s ease,box-shadow .18s ease}[data-lift]:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(30,58,138,.16)}@media (prefers-reduced-motion:reduce){[data-lift]{transition:none}[data-lift]:hover{transform:none}}
+a{color:#2563eb;text-decoration:none}a:hover{color:#1d4ed8}
+</style>
+</helmet>
+<div style="min-height: 900px; display: flex; flex-wrap: wrap; font-family: Inter, system-ui, sans-serif; color: #0f172a; background-color: #eef2fb; background-image: radial-gradient(720px 480px at 88% -8%, rgba(124,58,237,0.20), transparent 70%), radial-gradient(760px 560px at 12% 108%, rgba(37,99,235,0.20), transparent 70%), radial-gradient(520px 380px at 55% 42%, rgba(20,184,166,0.10), transparent 70%)">
+  <section style="flex: 1 1 420px; box-sizing: border-box; background-color: #0b1224; background-image: radial-gradient(520px 380px at 15% 10%, rgba(37,99,235,0.45), transparent 70%), radial-gradient(520px 420px at 90% 95%, rgba(124,58,237,0.38), transparent 70%); color: #e2e8f0; padding: 56px; display: flex; flex-direction: column; gap: 28px; justify-content: space-between">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <dc-import name="Logo" size="48" hint-size="48px,53px"></dc-import>
+      <span style="font-family: 'Space Grotesk', Inter, sans-serif; font-size: 32px; font-weight: 600; letter-spacing: -0.03em; color: #ffffff">oqim</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 16px; max-width: 460px">
+      <p style="margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 36px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; color: #ffffff">Video kurslaringiz uchun tez va xavfsiz oqim</p>
+      <p style="margin: 0; font-size: 16px; line-height: 1.6; color: #cbd5e1">Maʼlumotlar Oʻzbekistonda saqlanadi. Imzolangan havolalar, domen cheklovi va koʻruvchi watermark'i bilan.</p>
+    </div>
+    <span style="font-size: 13px; color: #94a3b8">© Oqim · Toshkent</span>
+  </section>
+
+  <section style="flex: 1 1 420px; box-sizing: border-box; padding: 56px 32px; display: flex; align-items: center; justify-content: center">
+    <form style="width: 100%; max-width: 380px; background: rgba(255,255,255,0.62); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid rgba(255,255,255,0.8); box-shadow: 0 8px 24px rgba(30,58,138,0.07); border-radius: 20px; padding: 32px; display: flex; flex-direction: column; gap: 16px">
+      <sc-if value="{{showPassword}}" hint-placeholder-val="{{ true }}">
+        <div style="display: flex; flex-direction: column; gap: 16px">
+          <h1 style="margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 26px; font-weight: 600; letter-spacing: -0.02em">Kirish</h1>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500">Email
+            <input type="email" value="admin@oqim.uz" style="height: 44px; border: 1px solid #dbe2ea; border-radius: 10px; padding: 0 12px; font: 15px Inter, sans-serif">
+          </label>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500">Parol
+            <input type="password" value="••••••••••" style="height: 44px; border: 1px solid #dbe2ea; border-radius: 10px; padding: 0 12px; font: 15px Inter, sans-serif">
+          </label>
+          <button type="button" onClick="{{next}}" style="height: 46px; border: 0; border-radius: 10px; background: linear-gradient(180deg, #4f80ff, #2563eb); box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 6px 16px rgba(37,99,235,0.32); color: #ffffff; font: 600 15px Inter, sans-serif; cursor: pointer">Davom etish</button>
+          <span style="font-size: 13px; color: #475569">5 marta xato kiritilsa, kirish 15 daqiqaga bloklanadi.</span>
+        </div>
+      </sc-if>
+      <sc-if value="{{showCode}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; gap: 16px">
+          <h1 style="margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 26px; font-weight: 600; letter-spacing: -0.02em">Tasdiqlash kodi</h1>
+          <span style="font-size: 14px; color: #475569; line-height: 1.5">Autentifikator ilovasidagi 6 xonali kodni kiriting.</span>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500">Kod
+            <input type="text" inputmode="numeric" value="482 913" style="height: 52px; border: 1px solid #93b4f7; border-radius: 10px; padding: 0 12px; font: 600 24px Inter, sans-serif; letter-spacing: 0.3em; text-align: center">
+          </label>
+          <a href="Overview.dc.html" style="height: 46px; border-radius: 10px; background: linear-gradient(180deg, #4f80ff, #2563eb); box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 6px 16px rgba(37,99,235,0.32); color: #ffffff; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center">Kirish</a>
+          <button type="button" onClick="{{back}}" style="height: 40px; border: 0; background: transparent; color: #2563eb; font: 500 14px Inter, sans-serif; cursor: pointer">Orqaga</button>
+        </div>
+      </sc-if>
+    </form>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { step: 'password' };
+  }
+  renderVals() {
+    return {
+      showPassword: this.state.step === 'password',
+      showCode: this.state.step === 'code',
+      next: () => this.setState({ step: 'code' }),
+      back: () => this.setState({ step: 'password' })
+    };
+  }
+}
+</script>
+</body>
+</html>

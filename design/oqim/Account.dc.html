@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Oqim — Akkaunt</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@600&amp;display=swap">
+<style>
+body{margin:0}
+[data-lift]{transition:transform .18s ease,box-shadow .18s ease}[data-lift]:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(30,58,138,.16)}@media (prefers-reduced-motion:reduce){[data-lift]{transition:none}[data-lift]:hover{transform:none}}
+a{color:#2563eb;text-decoration:none}a:hover{color:#1d4ed8}
+</style>
+</helmet>
+<div style="min-height: 920px; display: flex; flex-wrap: wrap; background-color: #eef2fb; background-image: radial-gradient(720px 480px at 88% -8%, rgba(124,58,237,0.20), transparent 70%), radial-gradient(760px 560px at 12% 108%, rgba(37,99,235,0.20), transparent 70%), radial-gradient(520px 380px at 55% 42%, rgba(20,184,166,0.10), transparent 70%); font-family: Inter, system-ui, sans-serif; color: #0f172a">
+  <div style="flex: 0 0 auto; max-width: 100%; display: flex">
+    <dc-import name="Sidebar" active="account" hint-size="232px,920px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px">
+    <h1 style="margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 28px; font-weight: 600; letter-spacing: -0.02em">Akkaunt</h1>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start">
+      <section style="background: rgba(255,255,255,0.62); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid rgba(255,255,255,0.8); box-shadow: 0 8px 24px rgba(30,58,138,0.07); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; align-items: center; gap: 14px">
+          <span style="width: 52px; height: 52px; border-radius: 26px; background: linear-gradient(180deg, #4f80ff, #2563eb); box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 6px 16px rgba(37,99,235,0.32); color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 600">JA</span>
+          <div style="display: flex; flex-direction: column; gap: 2px">
+            <span style="font-weight: 600; font-size: 16px">Jaloliddin</span>
+            <span style="font-size: 13px; color: #475569">admin@oqim.uz · Platforma admini</span>
+          </div>
+        </div>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #475569">Ism
+          <input type="text" value="Jaloliddin" style="height: 40px; border: 1px solid #dbe2ea; border-radius: 8px; padding: 0 10px; font: 14px Inter, sans-serif; color: #0f172a">
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #475569">Interfeys tili
+          <select style="height: 40px; border: 1px solid #dbe2ea; border-radius: 8px; padding: 0 8px; font: 14px Inter, sans-serif; background: #ffffff; color: #0f172a"><option>Oʻzbekcha</option><option>English</option></select>
+        </label>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <span style="font-size: 13px; color: #475569">Mavzu</span>
+          <div role="group" aria-label="Mavzu" style="display: flex; padding: 3px; background: #e8edf3; border-radius: 10px; gap: 2px">
+            <sc-for list="{{themes}}" as="th" hint-placeholder-count="3">
+              <button type="button" onClick="{{th.pick}}" aria-pressed="{{th.on}}" style="{{th.style}}">{{th.label}}</button>
+            </sc-for>
+          </div>
+        </div>
+        <button type="button" style="align-self: flex-start; height: 40px; padding: 0 16px; border: 0; border-radius: 10px; background: linear-gradient(180deg, #4f80ff, #2563eb); box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 6px 16px rgba(37,99,235,0.32); color: #ffffff; font: 600 14px Inter, sans-serif">Saqlash</button>
+      </section>
+
+      <div style="display: flex; flex-direction: column; gap: 16px">
+        <section style="background: rgba(255,255,255,0.62); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid rgba(255,255,255,0.8); box-shadow: 0 8px 24px rgba(30,58,138,0.07); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; align-items: center; gap: 10px">
+            <h2 style="margin: 0; font-size: 16px; font-weight: 600">Ikki bosqichli tasdiqlash (2FA)</h2>
+            <span style="margin-left: auto; padding: 3px 8px; border-radius: 999px; background: #dcfce7; color: #166534; font-size: 12px; font-weight: 600">Yoqilgan</span>
+          </div>
+          <span style="font-size: 14px; color: #475569; line-height: 1.5">Har kirishda autentifikator ilovasidagi 6 xonali kod soʻraladi. Production'da adminlar uchun majburiy.</span>
+          <button type="button" style="align-self: flex-start; height: 38px; padding: 0 14px; border: 1px solid #dbe2ea; border-radius: 8px; background: #ffffff; font: 500 14px Inter, sans-serif">Qurilmani almashtirish</button>
+        </section>
+        <section style="background: rgba(255,255,255,0.62); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid rgba(255,255,255,0.8); box-shadow: 0 8px 24px rgba(30,58,138,0.07); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+          <h2 style="margin: 0; font-size: 16px; font-weight: 600">Parolni oʻzgartirish</h2>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #475569">Joriy parol
+            <input type="password" value="••••••••••" style="height: 40px; border: 1px solid #dbe2ea; border-radius: 8px; padding: 0 10px; font: 14px Inter, sans-serif">
+          </label>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #475569">Yangi parol
+            <input type="password" style="height: 40px; border: 1px solid #dbe2ea; border-radius: 8px; padding: 0 10px; font: 14px Inter, sans-serif">
+          </label>
+          <button type="button" style="align-self: flex-start; height: 38px; padding: 0 14px; border: 1px solid #dbe2ea; border-radius: 8px; background: #ffffff; font: 500 14px Inter, sans-serif">Parolni yangilash</button>
+        </section>
+        <section style="background: rgba(255,255,255,0.62); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid rgba(255,255,255,0.8); box-shadow: 0 8px 24px rgba(30,58,138,0.07); border-radius: 16px; padding: 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+          <div style="display: flex; flex-direction: column; gap: 4px; flex: 1 1 200px">
+            <span style="font-weight: 600">Faol sessiya</span>
+            <span style="font-size: 13px; color: #475569">Firefox · Fedora · 30 daqiqa faolsizlikdan keyin tugaydi</span>
+          </div>
+          <a href="Login.dc.html" style="height: 38px; padding: 0 14px; border: 1px solid #fecaca; border-radius: 8px; color: #b91c1c; font-size: 14px; font-weight: 500; display: flex; align-items: center">Chiqish</a>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { theme: 'system' };
+  }
+  renderVals() {
+    const base = 'flex: 1 1 0; height: 36px; border: 0; border-radius: 8px; font: 500 13px Inter, sans-serif; cursor: pointer;';
+    const themes = [
+      { id: 'system', label: 'Tizim' },
+      { id: 'light', label: 'Yorugʻ' },
+      { id: 'dark', label: 'Qorongʻi' }
+    ].map((t) => {
+      const on = this.state.theme === t.id;
+      return { ...t, on: on ? 'true' : 'false', style: base + (on ? ' background: #ffffff; color: #0f172a; box-shadow: 0 1px 2px rgba(15,23,42,0.12);' : ' background: transparent; color: #475569;'), pick: () => this.setState({ theme: t.id }) };
+    });
+    return { themes };
+  }
+}
+</script>
+</body>
+</html>

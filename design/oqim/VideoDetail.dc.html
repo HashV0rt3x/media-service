@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Oqim — Video sahifasi</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@600&amp;display=swap">
+<style>
+body{margin:0}
+[data-lift]{transition:transform .18s ease,box-shadow .18s ease}[data-lift]:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(30,58,138,.16)}@media (prefers-reduced-motion:reduce){[data-lift]{transition:none}[data-lift]:hover{transform:none}}
+a{color:#2563eb;text-decoration:none}a:hover{color:#1d4ed8}
+</style>
+</helmet>
+<div style="min-height: 920px; display: flex; flex-wrap: wrap; background-color: #eef2fb; background-image: radial-gradient(720px 480px at 88% -8%, rgba(124,58,237,0.20), transparent 70%), radial-gradient(760px 560px at 12% 108%, rgba(37,99,235,0.20), transparent 70%), radial-gradient(520px 380px at 55% 42%, rgba(20,184,166,0.10), transparent 70%); font-family: Inter, system-ui, sans-serif; color: #0f172a">
+  <div style="flex: 0 0 auto; max-width: 100%; display: flex">
+    <dc-import name="Sidebar" active="tracks" hint-size="232px,920px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px">
+      <div style="margin-right: auto; display: flex; flex-direction: column; gap: 4px; min-width: 0">
+        <span style="font-size: 13px; color: #475569"><a href="Admin.dc.html">Videolar</a> / Robototexnika kursi</span>
+        <h1 style="margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 28px; font-weight: 600; letter-spacing: -0.02em">3-dars. Sensorlar bilan ishlash</h1>
+      </div>
+      <button type="button" style="height: 40px; padding: 0 14px; border: 1px solid #dbe2ea; border-radius: 10px; background: #ffffff; font: 500 14px Inter, sans-serif; color: #0f172a">Embed havolasini nusxalash</button>
+      <button type="button" style="height: 40px; padding: 0 14px; border: 1px solid #fecaca; border-radius: 10px; background: #ffffff; font: 500 14px Inter, sans-serif; color: #b91c1c">Oʻchirish</button>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <div style="flex: 3 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+        <div style="position: relative; aspect-ratio: 16 / 9; border-radius: 16px; background: #0b1220; overflow: hidden">
+          <div style="position: absolute; left: 12%; top: 20%; width: 34%; height: 42%; border-radius: 20px; background: #0f766e; opacity: 0.55"></div>
+          <div style="position: absolute; left: 42%; top: 36%; width: 30%; height: 38%; border-radius: 20px; background: #1e3a8a; opacity: 0.6"></div>
+          <span style="position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 32px; background: rgba(255,255,255,0.92); display: flex; align-items: center; justify-content: center">
+            <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="#0f172a"></path></svg>
+          </span>
+          <span style="position: absolute; right: 12px; bottom: 12px; padding: 3px 8px; border-radius: 6px; background: rgba(15,23,42,0.85); color: #ffffff; font-size: 12px; font-weight: 600">12:40</span>
+        </div>
+
+        <div role="tablist" aria-label="Video boʻlimlari" style="display: flex; gap: 4px; border-bottom: 1px solid #dbe2ea; flex-wrap: wrap">
+          <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+            <button type="button" role="tab" aria-selected="{{t.sel}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button>
+          </sc-for>
+        </div>
+
+        <section style="background: rgba(255,255,255,0.62); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid rgba(255,255,255,0.8); box-shadow: 0 8px 24px rgba(30,58,138,0.07); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+            <h2 style="margin: 0; font-size: 16px; font-weight: 600">Audio tillar</h2>
+            <button type="button" style="height: 36px; padding: 0 12px; border: 1px solid #dbe2ea; border-radius: 8px; background: #ffffff; font: 500 13px Inter, sans-serif">+ Audio qoʻshish</button>
+          </div>
+          <sc-for list="{{audio}}" as="a" hint-placeholder-count="2">
+            <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid #eef2f7; font-size: 14px">
+              <span style="width: 34px; padding: 2px 0; text-align: center; border-radius: 6px; background: #eef2f7; font-size: 12px; font-weight: 600">{{a.code}}</span>
+              <span style="font-weight: 500">{{a.name}}</span>
+              <span style="color: #475569">{{a.meta}}</span>
+              <sc-if value="{{a.def}}" hint-placeholder-val="{{ true }}"><span style="padding: 2px 8px; border-radius: 999px; background: #dbeafe; color: #1e40af; font-size: 12px; font-weight: 600">Asosiy</span></sc-if>
+              <button type="button" aria-label="Amallar" style="margin-left: auto; width: 36px; height: 36px; border: 0; background: transparent; font-size: 18px; color: #475569">…</button>
+            </div>
+          </sc-for>
+        </section>
+
+        <section style="background: rgba(255,255,255,0.62); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid rgba(255,255,255,0.8); box-shadow: 0 8px 24px rgba(30,58,138,0.07); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+            <h2 style="margin: 0; font-size: 16px; font-weight: 600">Subtitrlar</h2>
+            <button type="button" style="height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: linear-gradient(180deg, #4f80ff, #2563eb); box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 6px 16px rgba(37,99,235,0.32); color: #ffffff; font: 600 13px Inter, sans-serif">+ SRT / VTT yuklash</button>
+          </div>
+          <sc-for list="{{subs}}" as="s" hint-placeholder-count="2">
+            <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid #eef2f7; font-size: 14px; flex-wrap: wrap">
+              <span style="width: 34px; padding: 2px 0; text-align: center; border-radius: 6px; background: #eef2f7; font-size: 12px; font-weight: 600">{{s.code}}</span>
+              <span style="font-weight: 500">{{s.name}}</span>
+              <span style="color: #475569">{{s.meta}}</span>
+              <label style="margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #475569">Siljitish
+                <input type="text" value="{{s.offset}}" style="width: 72px; height: 32px; box-sizing: border-box; border: 1px solid #dbe2ea; border-radius: 8px; padding: 0 8px; font: 13px Inter, sans-serif">
+              </label>
+            </div>
+          </sc-for>
+        </section>
+      </div>
+
+      <aside style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+        <section style="background: rgba(255,255,255,0.62); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid rgba(255,255,255,0.8); box-shadow: 0 8px 24px rgba(30,58,138,0.07); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+          <h2 style="margin: 0; font-size: 16px; font-weight: 600">Maʼlumot</h2>
+          <sc-for list="{{meta}}" as="m" hint-placeholder-count="6">
+            <div style="display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 6px 0; border-top: 1px solid #eef2f7">
+              <span style="color: #475569">{{m.k}}</span><span style="font-weight: 500; text-align: right">{{m.v}}</span>
+            </div>
+          </sc-for>
+        </section>
+        <section style="background: rgba(255,255,255,0.62); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid rgba(255,255,255,0.8); box-shadow: 0 8px 24px rgba(30,58,138,0.07); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+          <h2 style="margin: 0; font-size: 16px; font-weight: 600">Test havolalari</h2>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #475569">Muddat
+            <select style="height: 38px; border: 1px solid #dbe2ea; border-radius: 8px; padding: 0 8px; font: 14px Inter, sans-serif; background: #ffffff"><option>5 daqiqa</option><option selected>1 soat</option><option>24 soat</option></select>
+          </label>
+          <code style="display: block; padding: 10px; border-radius: 8px; background: #0f172a; color: #e2e8f0; font-size: 12px; line-height: 1.5; word-break: break-all">https://player.oqim.uz/embed/2f5d…?token=••••</code>
+          <div style="display: flex; gap: 8px">
+            <button type="button" style="flex: 1 1 0; height: 38px; border: 1px solid #dbe2ea; border-radius: 8px; background: #ffffff; font: 500 13px Inter, sans-serif">Embed URL</button>
+            <button type="button" style="flex: 1 1 0; height: 38px; border: 1px solid #dbe2ea; border-radius: 8px; background: #ffffff; font: 500 13px Inter, sans-serif">HLS URL</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'tracks' };
+  }
+  renderVals() {
+    const base = 'height: 42px; padding: 0 14px; border: 0; background: transparent; font: 500 14px Inter, sans-serif; cursor: pointer; margin-bottom: -1px;';
+    const tabs = [
+      { id: 'info', label: 'Umumiy' },
+      { id: 'tracks', label: 'Til va subtitrlar' },
+      { id: 'embed', label: 'Embed' },
+      { id: 'stats', label: 'Statistika' }
+    ].map((t) => {
+      const on = this.state.tab === t.id;
+      return { ...t, sel: on ? 'true' : 'false', style: base + (on ? ' color: #2563eb; border-bottom: 2px solid #2563eb; font-weight: 600;' : ' color: #475569; border-bottom: 2px solid transparent;'), pick: () => this.setState({ tab: t.id }) };
+    });
+    return {
+      tabs,
+      audio: [
+        { code: 'UZ', name: 'Oʻzbekcha', meta: 'AAC · 128 kbit/s', def: true },
+        { code: 'RU', name: 'Русский', meta: 'AAC · 128 kbit/s · qoʻshimcha fayl', def: false }
+      ],
+      subs: [
+        { code: 'UZ', name: 'Oʻzbekcha', meta: 'SRT → WebVTT · 214 ta satr', offset: '0 ms' },
+        { code: 'RU', name: 'Русский', meta: 'SRT (Windows-1251) → WebVTT', offset: '+250 ms' }
+      ],
+      meta: [
+        { k: 'Holat', v: 'Tayyor' },
+        { k: 'Sifatlar', v: '360p · 720p · 1080p' },
+        { k: 'Davomiylik', v: '12:40' },
+        { k: 'Hajm', v: '186 MB' },
+        { k: 'Papka', v: 'Robototexnika kursi' },
+        { k: 'Yuklangan', v: '12-dek, 15:10' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

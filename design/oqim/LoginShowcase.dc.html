@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Oqim — Kirish (B: mahsulot koʻrinishi)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#2563eb;text-decoration:none}a:hover{color:#1d4ed8}
+</style>
+</helmet>
+<div style="min-height: 900px; display: flex; flex-wrap: wrap; font-family: Inter, system-ui, sans-serif; color: #0f172a; background: #ffffff">
+  <section style="position: relative; flex: 1.2 1 480px; min-height: 520px; overflow: hidden; background-color: #eef2fb; background-image: radial-gradient(560px 420px at 20% 15%, rgba(37,99,235,0.28), transparent 70%), radial-gradient(560px 460px at 85% 90%, rgba(124,58,237,0.24), transparent 70%)">
+    <div style="position: absolute; left: 48px; top: 44px; display: flex; align-items: center; gap: 12px">
+      <dc-import name="Logo" size="44" hint-size="44px,49px"></dc-import>
+      <span style="font-family: 'Space Grotesk', Inter, sans-serif; font-size: 28px; font-weight: 600; letter-spacing: -0.03em">oqim</span>
+    </div>
+
+    <div style="position: absolute; left: 12%; top: 22%; width: 62%; max-width: 520px; border-radius: 20px; overflow: hidden; background: rgba(255,255,255,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.85); box-shadow: 0 30px 60px rgba(30,58,138,0.18); transform: rotate(-3deg)">
+      <div style="position: relative; aspect-ratio: 16 / 9; background: #0b1220">
+        <div style="position: absolute; left: 14%; top: 22%; width: 40%; height: 44%; border-radius: 16px; background: #0f766e; opacity: 0.6"></div>
+        <div style="position: absolute; left: 44%; top: 36%; width: 36%; height: 40%; border-radius: 16px; background: #1e3a8a; opacity: 0.7"></div>
+        <span style="position: absolute; left: 0; right: 0; bottom: 34px; text-align: center"><span style="background: rgba(0,0,0,0.7); color: #ffffff; font-size: 14px; padding: 4px 10px; border-radius: 6px">Endi sensorni ulaymiz.</span></span>
+        <div style="position: absolute; left: 12px; right: 12px; bottom: 12px; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.25)"><div style="width: 38%; height: 5px; border-radius: 3px; background: #6b97ff"></div></div>
+      </div>
+      <div style="padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; font-size: 14px">
+        <span style="font-weight: 600">3-dars. Sensorlar</span>
+        <span style="padding: 2px 8px; border-radius: 6px; background: rgba(37,99,235,0.12); color: #1d4ed8; font-size: 12px; font-weight: 600">UZ · RU</span>
+      </div>
+    </div>
+
+    <div style="position: absolute; right: 8%; top: 56%; width: 260px; padding: 14px 16px; border-radius: 16px; background: rgba(255,255,255,0.6); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.85); box-shadow: 0 20px 40px rgba(30,58,138,0.16); display: flex; flex-direction: column; gap: 8px; transform: rotate(2deg)">
+      <span style="font-size: 13px; font-weight: 600">Yuklanmoqda · 72%</span>
+      <span style="font-size: 12px; color: #475569">08-dars Robot qoʻli.mp4</span>
+      <div style="height: 6px; border-radius: 3px; background: rgba(15,23,42,0.08)"><div style="width: 72%; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #4f80ff, #7c3aed)"></div></div>
+    </div>
+
+    <div style="position: absolute; left: 48px; bottom: 44px; right: 48px; display: flex; flex-direction: column; gap: 6px">
+      <span style="font-family: 'Space Grotesk', Inter, sans-serif; font-size: 26px; font-weight: 600; letter-spacing: -0.02em">Darslaringiz — tez, xavfsiz, oʻzbekcha</span>
+      <span style="font-size: 15px; color: #334155">Yuklang, ulashing va kim koʻrayotganini biling.</span>
+    </div>
+  </section>
+
+  <section style="flex: 1 1 420px; box-sizing: border-box; padding: 56px 40px; display: flex; align-items: center; justify-content: center">
+    <form style="width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 18px">
+      <sc-if value="{{showPassword}}" hint-placeholder-val="{{ true }}">
+        <div style="display: flex; flex-direction: column; gap: 18px">
+          <h1 style="margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 32px; font-weight: 600; letter-spacing: -0.02em">Kirish</h1>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500">Email
+            <input type="email" value="admin@oqim.uz" style="height: 48px; box-sizing: border-box; border: 1px solid #d5dce6; border-radius: 12px; padding: 0 14px; font: 15px Inter, sans-serif; background: #f8fafc">
+          </label>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500">Parol
+            <input type="password" value="••••••••••" style="height: 48px; box-sizing: border-box; border: 1px solid #d5dce6; border-radius: 12px; padding: 0 14px; font: 15px Inter, sans-serif; background: #f8fafc">
+          </label>
+          <button type="button" onClick="{{next}}" style="height: 50px; border: 0; border-radius: 12px; background: linear-gradient(180deg, #4f80ff, #2563eb); box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 10px 24px rgba(37,99,235,0.35); color: #ffffff; font: 600 15px Inter, sans-serif; cursor: pointer">Davom etish</button>
+          <span style="font-size: 13px; color: #475569">Keyingi qadamda 2FA kodi soʻraladi.</span>
+        </div>
+      </sc-if>
+      <sc-if value="{{showCode}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; gap: 18px">
+          <h1 style="margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 32px; font-weight: 600; letter-spacing: -0.02em">Tasdiqlash kodi</h1>
+          <span style="font-size: 14px; color: #475569">Autentifikator ilovasidagi 6 xonali kod</span>
+          <input type="text" inputmode="numeric" value="482 913" aria-label="Tasdiqlash kodi" style="height: 56px; box-sizing: border-box; border: 1px solid #93b4f7; border-radius: 12px; padding: 0 14px; font: 600 26px Inter, sans-serif; letter-spacing: 0.3em; text-align: center; background: #f8fafc">
+          <a href="Overview.dc.html" style="height: 50px; border-radius: 12px; background: linear-gradient(180deg, #4f80ff, #2563eb); box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 10px 24px rgba(37,99,235,0.35); color: #ffffff; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center">Kirish</a>
+          <button type="button" onClick="{{back}}" style="height: 40px; border: 0; background: transparent; color: #2563eb; font: 500 14px Inter, sans-serif; cursor: pointer">← Orqaga</button>
+        </div>
+      </sc-if>
+    </form>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { step: 'password' };
+  }
+  renderVals() {
+    const code = this.state.step === 'code';
+    return {
+      showPassword: !code,
+      showCode: code,
+      next: () => this.setState({ step: 'code' }),
+      back: () => this.setState({ step: 'password' })
+    };
+  }
+}
+</script>
+</body>
+</html>

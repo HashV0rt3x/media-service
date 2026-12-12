@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Oqim admin — Videolar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@600&amp;display=swap">
+<style>
+body{margin:0}
+[data-lift]{transition:transform .18s ease,box-shadow .18s ease}[data-lift]:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(30,58,138,.16)}@media (prefers-reduced-motion:reduce){[data-lift]{transition:none}[data-lift]:hover{transform:none}}
+a{color:#2563eb;text-decoration:none}a:hover{color:#1d4ed8}
+</style>
+</helmet>
+<div style="position: relative; min-height: 920px; display: flex; flex-wrap: wrap; background-color: #eef2fb; background-image: radial-gradient(720px 480px at 88% -8%, rgba(124,58,237,0.20), transparent 70%), radial-gradient(760px 560px at 12% 108%, rgba(37,99,235,0.20), transparent 70%), radial-gradient(520px 380px at 55% 42%, rgba(20,184,166,0.10), transparent 70%); font-family: Inter, system-ui, sans-serif; color: #0f172a">
+
+  <div style="flex: 0 0 auto; max-width: 100%; display: flex">
+    <dc-import name="Sidebar" active="videos" hint-size="232px,920px"></dc-import>
+  </div>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 32px 220px; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+      <div style="display: flex; flex-direction: column; gap: 4px; margin-right: auto">
+        <span style="font-size: 13px; color: #475569"><a href="#">Videolar</a> / MyRobo</span>
+        <h1 style="margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 28px; font-weight: 600; letter-spacing: -0.02em">Robototexnika kursi</h1>
+      </div>
+      <label style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; background: rgba(255,255,255,0.7); border: 1px solid rgba(255,255,255,0.85); border-radius: 10px; min-width: 220px">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+        <input type="search" placeholder="Qidirish…" aria-label="Videolarni qidirish" style="border: 0; outline: 0; font: 14px Inter, sans-serif; width: 100%; background: transparent">
+      </label>
+      <div role="group" aria-label="Koʻrinish" style="display: flex; padding: 3px; background: #e8edf3; border-radius: 10px; gap: 2px">
+        <sc-for list="{{views}}" as="v" hint-placeholder-count="4">
+          <button type="button" onClick="{{v.pick}}" aria-pressed="{{v.on}}" style="{{v.style}}">{{v.label}}</button>
+        </sc-for>
+      </div>
+      <button type="button" style="height: 40px; padding: 0 16px; border: 0; border-radius: 10px; background: linear-gradient(180deg, #4f80ff, #2563eb); box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 6px 16px rgba(37,99,235,0.32); color: #ffffff; font: 600 14px Inter, sans-serif; display: flex; align-items: center; gap: 8px">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"></path></svg>
+        Yuklash
+      </button>
+    </div>
+
+    <div style="display: flex; gap: 8px; flex-wrap: wrap">
+      <span style="padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,0.6); border: 1px solid rgba(255,255,255,0.85); font-size: 13px">Barchasi · 24</span>
+      <span style="padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,0.6); border: 1px solid rgba(255,255,255,0.85); font-size: 13px">Tayyor · 21</span>
+      <span style="padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,0.6); border: 1px solid rgba(255,255,255,0.85); font-size: 13px">Qayta ishlanmoqda · 2</span>
+      <span style="padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,0.6); border: 1px solid rgba(255,255,255,0.85); font-size: 13px">Xato · 1</span>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px">
+      <a href="#" data-lift style="display: flex; flex-direction: column; background: rgba(255,255,255,0.62); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid rgba(255,255,255,0.8); box-shadow: 0 8px 24px rgba(30,58,138,0.07); border-radius: 16px; overflow: hidden; color: #0f172a">
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; aspect-ratio: 16 / 9; background: #dbe2ea; padding: 3px">
+          <div style="background: #1e3a8a; border-radius: 10px 4px 4px 4px"></div>
+          <div style="background: #0f766e; border-radius: 4px 10px 4px 4px"></div>
+          <div style="background: #5b21b6; border-radius: 4px 4px 4px 10px"></div>
+          <div style="background: #334155; border-radius: 4px 4px 10px 4px"></div>
+        </div>
+        <div style="padding: 12px 14px; display: flex; align-items: center; gap: 10px">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#2563eb" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+          <span style="font-weight: 600; font-size: 15px">01-Kirish</span>
+          <span style="margin-left: auto; font-size: 13px; color: #475569">6 video</span>
+        </div>
+      </a>
+
+      <sc-for list="{{videos}}" as="vid" hint-placeholder-count="7">
+        <a href="#" data-lift style="display: flex; flex-direction: column; background: rgba(255,255,255,0.62); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid rgba(255,255,255,0.8); box-shadow: 0 8px 24px rgba(30,58,138,0.07); border-radius: 16px; overflow: hidden; color: #0f172a">
+          <div style="position: relative; aspect-ratio: 16 / 9; background: {{vid.tint}}">
+            <span style="position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 22px; background: rgba(255,255,255,0.9); display: flex; align-items: center; justify-content: center">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="#0f172a"></path></svg>
+            </span>
+            <span style="position: absolute; right: 8px; bottom: 8px; padding: 2px 7px; border-radius: 6px; background: rgba(15,23,42,0.85); color: #ffffff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums">{{vid.duration}}</span>
+          </div>
+          <div style="padding: 12px 14px; display: flex; flex-direction: column; gap: 8px">
+            <span style="font-weight: 600; font-size: 15px; line-height: 1.3">{{vid.title}}</span>
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
+              <span style="{{vid.statusStyle}}">{{vid.status}}</span>
+              <sc-for list="{{vid.langs}}" as="l" hint-placeholder-count="2">
+                <span style="padding: 2px 7px; border-radius: 6px; background: #eef2f7; color: #334155; font-size: 12px; font-weight: 600">{{l}}</span>
+              </sc-for>
+            </div>
+          </div>
+        </a>
+      </sc-for>
+    </div>
+  </main>
+
+  <section aria-label="Yuklashlar" style="position: absolute; right: 24px; bottom: 24px; width: 340px; max-width: calc(100% - 48px); background: rgba(255,255,255,0.68); backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%); border: 1px solid #dbe2ea; border-radius: 16px; box-shadow: 0 12px 32px rgba(15,23,42,0.16); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <svg viewBox="0 0 36 36" width="32" height="32" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="#dbe2ea" stroke-width="4"></circle><circle cx="18" cy="18" r="15" fill="none" stroke="#2563eb" stroke-width="4" stroke-linecap="round" stroke-dasharray="40 95" transform="rotate(-90 18 18)"></circle></svg>
+      <div style="display: flex; flex-direction: column">
+        <span style="font-weight: 600; font-size: 14px">3 / 21 yuklandi · 42%</span>
+        <span style="font-size: 12px; color: #475569">18 MB/s · taxminan 6 daqiqa qoldi</span>
+      </div>
+      <button type="button" aria-label="Yig'ish" style="margin-left: auto; width: 36px; height: 36px; border: 1px solid #dbe2ea; background: #ffffff; border-radius: 8px">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+    </div>
+    <sc-for list="{{uploads}}" as="u" hint-placeholder-count="3">
+      <div style="display: flex; flex-direction: column; gap: 5px">
+        <div style="display: flex; justify-content: space-between; font-size: 13px; gap: 8px">
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{u.name}}</span>
+          <span style="color: #475569; font-variant-numeric: tabular-nums">{{u.pct}}</span>
+        </div>
+        <div style="height: 5px; border-radius: 3px; background: #e8edf3"><div style="{{u.bar}}"></div></div>
+      </div>
+    </sc-for>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { view: 'grid' };
+  }
+  renderVals() {
+    const base = 'height: 34px; padding: 0 12px; border: 0; border-radius: 8px; font: 500 13px Inter, sans-serif; cursor: pointer;';
+    const views = [
+      { id: 'list', label: 'Roʻyxat' },
+      { id: 'grid', label: 'Panjara' },
+      { id: 'columns', label: 'Ustunlar' },
+      { id: 'gallery', label: 'Galereya' }
+    ].map((v) => {
+      const on = this.state.view === v.id;
+      return {
+        ...v,
+        on: on ? 'true' : 'false',
+        style: base + (on ? ' background: #ffffff; color: #0f172a; box-shadow: 0 1px 2px rgba(15,23,42,0.12);' : ' background: transparent; color: #475569;'),
+        pick: () => this.setState({ view: v.id })
+      };
+    });
+    const st = {
+      ready: 'padding: 2px 8px; border-radius: 999px; background: #dcfce7; color: #166534; font-size: 12px; font-weight: 600',
+      proc: 'padding: 2px 8px; border-radius: 999px; background: #dbeafe; color: #1e40af; font-size: 12px; font-weight: 600',
+      err: 'padding: 2px 8px; border-radius: 999px; background: #fee2e2; color: #991b1b; font-size: 12px; font-weight: 600'
+    };
+    const videos = [
+      { title: '2-dars. Arduino bilan tanishuv', duration: '14:05', tint: '#1e3a8a', status: 'Tayyor', statusStyle: st.ready, langs: ['UZ', 'RU'] },
+      { title: '3-dars. Sensorlar bilan ishlash', duration: '12:40', tint: '#0f766e', status: 'Tayyor', statusStyle: st.ready, langs: ['UZ', 'RU'] },
+      { title: '4-dars. Servo motor', duration: '09:52', tint: '#5b21b6', status: 'Tayyor', statusStyle: st.ready, langs: ['UZ'] },
+      { title: '5-dars. Ultratovush datchigi', duration: '16:18', tint: '#334155', status: 'Qayta ishlanmoqda · 64%', statusStyle: st.proc, langs: ['UZ'] },
+      { title: '6-dars. LED matritsa', duration: '11:07', tint: '#9a3412', status: 'Tayyor', statusStyle: st.ready, langs: ['UZ', 'RU'] },
+      { title: '7-dars. Bluetooth moduli', duration: '13:31', tint: '#155e75', status: 'Qayta ishlanmoqda · 12%', statusStyle: st.proc, langs: [] },
+      { title: 'Yakuniy loyiha — eski yozuv', duration: '—', tint: '#475569', status: 'Xato: fayl buzilgan', statusStyle: st.err, langs: [] }
+    ];
+    const bar = (p) => 'height: 5px; border-radius: 3px; background: #2563eb; width: ' + p + '%';
+    const uploads = [
+      { name: '08-dars Robot qo‘li.mp4', pct: '72%', bar: bar(72) },
+      { name: '09-dars Wi-Fi moduli.mp4', pct: '31%', bar: bar(31) },
+      { name: '10-dars Yakuniy.mp4', pct: 'Navbatda', bar: bar(0) }
+    ];
+    return { views, videos, uploads };
+  }
+}
+</script>
+</body>
+</html>

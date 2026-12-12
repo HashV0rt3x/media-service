@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Oqim 3D belgisi</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<svg viewBox="0 0 72 80" width="{{size}}" height="{{h}}" role="img" aria-label="Oqim" style="display: block; overflow: visible">
+  <defs>
+    <linearGradient id="oqFace" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#6b97ff"></stop>
+      <stop offset="0.5" stop-color="#2f6bf0"></stop>
+      <stop offset="1" stop-color="#1d44c2"></stop>
+    </linearGradient>
+    <linearGradient id="oqSide" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e3a8a"></stop>
+      <stop offset="1" stop-color="#14215e"></stop>
+    </linearGradient>
+    <linearGradient id="oqShine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.6"></stop>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"></stop>
+    </linearGradient>
+    <linearGradient id="oqPlay" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"></stop>
+      <stop offset="1" stop-color="#d6e2ff"></stop>
+    </linearGradient>
+    <filter id="oqDrop" x="-40%" y="-30%" width="180%" height="190%">
+      <feDropShadow dx="0" dy="7" stdDeviation="5" flood-color="#1e3a8a" flood-opacity="0.38"></feDropShadow>
+    </filter>
+  </defs>
+  <g filter="url(#oqDrop)">
+    <rect x="4" y="10" width="64" height="64" rx="17" fill="url(#oqSide)"></rect>
+    <rect x="4" y="4" width="64" height="64" rx="17" fill="url(#oqFace)"></rect>
+  </g>
+  <rect x="7" y="6.5" width="58" height="29" rx="14" fill="url(#oqShine)"></rect>
+  <path d="M36 25.5 L56 38 L36 50.5 Z" fill="#14215e" opacity="0.35" stroke="#14215e" stroke-width="3" stroke-linejoin="round"></path>
+  <path d="M35 23.5 L55 36 L35 48.5 Z" fill="url(#oqPlay)" stroke="url(#oqPlay)" stroke-width="3" stroke-linejoin="round"></path>
+  <path d="M16 28c3-2.5 6-2.5 9 0" stroke="#ffffff" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.6"></path>
+  <path d="M15 36h13" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.9"></path>
+  <path d="M16 44c3 2.5 6 2.5 9 0" stroke="#ffffff" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.6"></path>
+</svg>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"size":{"editor":"int","default":160,"min":16,"max":512},"$preview":{"width":200,"height":220}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const size = this.props.size ?? 160;
+    return { size, h: Math.round(size * 80 / 72) };
+  }
+}
+</script>
+</body>
+</html>

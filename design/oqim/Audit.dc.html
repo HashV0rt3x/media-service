@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Oqim — Audit jurnali</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@600&amp;display=swap">
+<style>
+body{margin:0}
+[data-lift]{transition:transform .18s ease,box-shadow .18s ease}[data-lift]:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(30,58,138,.16)}@media (prefers-reduced-motion:reduce){[data-lift]{transition:none}[data-lift]:hover{transform:none}}
+a{color:#2563eb;text-decoration:none}a:hover{color:#1d4ed8}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;background:rgba(255,255,255,0.62);backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);border:1px solid rgba(255,255,255,0.8);border-radius:16px;box-shadow:0 8px 24px rgba(30,58,138,0.07)}
+.t th,.t td{padding:11px 16px;border-bottom:1px solid #eef2f7;text-align:left;font-size:14px}
+.t thead th{font-size:12px;font-weight:600;color:#475569;text-transform:uppercase;letter-spacing:0.06em;background:rgba(248,250,252,0.55)}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="min-height: 920px; display: flex; flex-wrap: wrap; background-color: #eef2fb; background-image: radial-gradient(720px 480px at 88% -8%, rgba(124,58,237,0.20), transparent 70%), radial-gradient(760px 560px at 12% 108%, rgba(37,99,235,0.20), transparent 70%), radial-gradient(520px 380px at 55% 42%, rgba(20,184,166,0.10), transparent 70%); font-family: Inter, system-ui, sans-serif; color: #0f172a">
+  <div style="flex: 0 0 auto; max-width: 100%; display: flex">
+    <dc-import name="Sidebar" active="audit" hint-size="232px,920px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-direction: column; gap: 4px">
+      <span style="font-size: 13px; color: #475569">Barcha kompaniyalar</span>
+      <h1 style="margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 28px; font-weight: 600; letter-spacing: -0.02em">Audit jurnali</h1>
+    </div>
+
+    <div style="display: flex; gap: 10px; flex-wrap: wrap">
+      <label style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; background: rgba(255,255,255,0.7); border: 1px solid rgba(255,255,255,0.85); border-radius: 10px; flex: 1 1 240px">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+        <input type="search" placeholder="Foydalanuvchi, amal yoki IP…" aria-label="Audit jurnalini qidirish" style="border: 0; outline: 0; font: 14px Inter, sans-serif; width: 100%; background: transparent">
+      </label>
+      <select aria-label="Kompaniya" style="height: 40px; border: 1px solid #dbe2ea; border-radius: 10px; padding: 0 10px; font: 14px Inter, sans-serif; background: #ffffff"><option>Barcha kompaniyalar</option><option>MyRobo</option><option>Akademiya</option></select>
+      <select aria-label="Amal turi" style="height: 40px; border: 1px solid #dbe2ea; border-radius: 10px; padding: 0 10px; font: 14px Inter, sans-serif; background: #ffffff"><option>Barcha amallar</option><option>Kirish</option><option>Kalitlar</option><option>Videolar</option></select>
+      <select aria-label="Davr" style="height: 40px; border: 1px solid #dbe2ea; border-radius: 10px; padding: 0 10px; font: 14px Inter, sans-serif; background: #ffffff"><option>Bugun</option><option>7 kun</option><option>30 kun</option></select>
+    </div>
+
+    <div style="overflow-x: auto">
+      <table class="t" style="min-width: 820px">
+        <thead>
+          <tr>
+            <th scope="col" style="width: 12%">Vaqt</th>
+            <th scope="col" style="width: 18%">Kim</th>
+            <th scope="col" style="width: 30%">Amal</th>
+            <th scope="col" style="width: 14%">Kompaniya</th>
+            <th scope="col" style="width: 16%">IP manzil</th>
+            <th scope="col" style="width: 10%">Natija</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="color: #475569; font-variant-numeric: tabular-nums">16:42</td>
+            <td>dilnoza@myrobo.uz</td>
+            <td>Subtitr qoʻshildi · 3-dars (RU)</td>
+            <td>MyRobo</td>
+            <td><code style="font-size: 13px; color: #334155">84.54.70.12</code></td>
+            <td style="color: #166534; font-weight: 600">OK</td>
+          </tr>
+          <tr>
+            <td style="color: #475569; font-variant-numeric: tabular-nums">15:10</td>
+            <td>admin@oqim.uz</td>
+            <td>Papka yuklandi · 21 video</td>
+            <td>MyRobo</td>
+            <td><code style="font-size: 13px; color: #334155">127.0.0.1</code></td>
+            <td style="color: #166534; font-weight: 600">OK</td>
+          </tr>
+          <tr>
+            <td style="color: #475569; font-variant-numeric: tabular-nums">13:05</td>
+            <td>noma'lum</td>
+            <td>Kirish urinishi · 5-marta xato parol → 15 daqiqa blok</td>
+            <td>—</td>
+            <td><code style="font-size: 13px; color: #334155">185.220.101.4</code></td>
+            <td style="color: #b91c1c; font-weight: 600">Rad</td>
+          </tr>
+          <tr>
+            <td style="color: #475569; font-variant-numeric: tabular-nums">11:27</td>
+            <td>admin@oqim.uz</td>
+            <td>API kalit yaratildi · myrobo-prod</td>
+            <td>MyRobo</td>
+            <td><code style="font-size: 13px; color: #334155">127.0.0.1</code></td>
+            <td style="color: #166534; font-weight: 600">OK</td>
+          </tr>
+          <tr>
+            <td style="color: #475569; font-variant-numeric: tabular-nums">09:39</td>
+            <td>admin@oqim.uz</td>
+            <td>2FA yoqildi</td>
+            <td>—</td>
+            <td><code style="font-size: 13px; color: #334155">127.0.0.1</code></td>
+            <td style="color: #166534; font-weight: 600">OK</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <span style="font-size: 13px; color: #475569">Yozuvlar oʻzgartirilmaydi va oʻchirilmaydi. CSV qilib eksport qilish mumkin.</span>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
