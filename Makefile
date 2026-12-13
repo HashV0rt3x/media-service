@@ -206,6 +206,25 @@ e2e-admin: ## Admin panel browser suites on isolated stacks (not in CI; E2E_ADMI
 	  cp $(E2E_ADMIN_WORK)/api.log $(E2E_ADMIN_WORK)/logs/$$s-api.log 2>/dev/null || true; \
 	done; [ -z "$$failed" ] || { echo "failed:$$failed"; exit 1; }
 
+# Every admin page in Chrome, Firefox and WebKit with the design checks of e2e/oqim_shots.py (scenes
+# in docs/admin-screenshots/v4/README.md), one browser per isolated stack (the seed names the tenant
+# as in the mockups). PNG files in $(E2E_SHOTS_DIR), not in git (git keeps a few key scenes): CI
+# uploads the full set as the admin-screenshots-v4 artifact (.github/workflows/admin-shots.yml).
+E2E_SHOTS_DIR ?= $(HOME)/.cache/media-e2e-shots/v4
+
+.PHONY: e2e-shots
+e2e-shots: ## Every admin page, desktop and phone, light and dark, with design checks (PNG in E2E_SHOTS_DIR)
+	@fx=$(E2E_ADMIN_WORK)/fixture; mkdir -p "$$fx" $(E2E_ADMIN_WORK)/logs "$(E2E_SHOTS_DIR)"; \
+	[ -d "$$fx/Kurs" ] || python3 -I e2e/make_folder_fixture.py "$$fx" >/dev/null || exit 1; \
+	failed=; for b in $${BROWSERS:-chrome firefox webkit}; do \
+	  log=$(E2E_ADMIN_WORK)/logs/shots-$$b.log; rm -f "$(E2E_SHOTS_DIR)"/$$b-*.png; \
+	  if env WORK=$(E2E_ADMIN_WORK) SHOTS="$(E2E_SHOTS_DIR)" BROWSERS=$$b MBPS=8 SEED_SQL=e2e/v4_seed.sql \
+	      SEED_CMD="PREVIEW_HLS=all python3 e2e/preview_media.py" e2e/run_admin_stack.sh e2e/oqim_shots.py >"$$log" 2>&1; then \
+	    echo "ok   $$b ($$(grep -c '^# ok' "$$log") checks, $$(ls "$(E2E_SHOTS_DIR)" | grep -c "^$$b-") shots)"; \
+	  else echo "FAIL $$b (log: $$log)"; grep -E '^(== |# FAIL)' "$$log" | head -20; failed="$$failed $$b"; fi; \
+	  cp $(E2E_ADMIN_WORK)/api.log $(E2E_ADMIN_WORK)/logs/shots-$$b-api.log 2>/dev/null || true; \
+	done; [ -z "$$failed" ] || { echo "failed:$$failed"; exit 1; }
+
 .PHONY: loadtest
 loadtest: ## k6 load test: VIEWERS viewers + UPLOADERS uploads (MEDIA_API_KEY, MEDIA_VIDEO_ID of a ready video)
 	$(DOCKER) run --rm --network host -e MEDIA_API_KEY -e MEDIA_VIDEO_ID -e VIEWERS=$${VIEWERS:-200} \
