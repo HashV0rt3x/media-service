@@ -1,5 +1,11 @@
 # Admin panel screenshots
 
+- `v4/` — Phase 19, the "Oqim" design: eight key scenes (Chrome, desktop, light, WebP; the
+  sign-in page is always dark). The full set — every page in Chrome, Firefox and WebKit, desktop
+  1440×920 (the video page 1440×1180) and phone 390×844, light and dark — is not in git: it is
+  the `admin-screenshots-v4` artifact of the `admin-shots` CI workflow, or `make e2e-shots`
+  locally. `v4/README.md` names the mockup board of each scene and the differences from the
+  mockups.
 - `v3/` — the Videos page after Phase 17 (four views, hover-preview frames, refreshed style),
   Chrome, Firefox and WebKit, desktop and phone, light and dark; see `v3/README.md`.
   `v3-preview/` — the Phase 17 design gate (Grid and Gallery) as approved on 2026-12-12.
