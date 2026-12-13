@@ -102,6 +102,35 @@ func TestLoad(t *testing.T) {
 				}
 			}},
 		{name: "bad log format", role: RoleAPI, mutate: func(m map[string]string) { m["LOG_FORMAT"] = "xml" }, wantErr: "LOG_FORMAT"},
+		// Brand (Phase 19): the TOTP issuer does not follow the brand name.
+		{name: "brand defaults", role: RoleAPI, check: func(t *testing.T, c *Config) {
+			if c.BrandName != "Oqim" || c.BrandLogoFile != "" || c.BrandIconFile != "" || c.TOTPIssuer != "media-service" {
+				t.Fatalf("brand defaults: %q %q %q %q", c.BrandName, c.BrandLogoFile, c.BrandIconFile, c.TOTPIssuer)
+			}
+		}},
+		{name: "brand name does not change the issuer", role: RoleAPI, mutate: func(m map[string]string) {
+			m["BRAND_NAME"] = " Oʻquv Markazi "
+			m["BRAND_LOGO_FILE"] = "/etc/brand/logo.svg"
+		}, check: func(t *testing.T, c *Config) {
+			if c.BrandName != "Oʻquv Markazi" || c.BrandLogoFile != "/etc/brand/logo.svg" || c.TOTPIssuer != "media-service" {
+				t.Fatalf("got %q %q %q", c.BrandName, c.BrandLogoFile, c.TOTPIssuer)
+			}
+		}},
+		{name: "issuer set", role: RoleAPI, mutate: func(m map[string]string) { m["TOTP_ISSUER"] = "Acme Media" },
+			check: func(t *testing.T, c *Config) {
+				if c.TOTPIssuer != "Acme Media" || c.BrandName != "Oqim" {
+					t.Fatalf("got %q %q", c.TOTPIssuer, c.BrandName)
+				}
+			}},
+		{name: "brand name too long", role: RoleAPI, mutate: func(m map[string]string) { m["BRAND_NAME"] = strings.Repeat("ʻ", 41) },
+			wantErr: "BRAND_NAME: at most 40 characters, got 41"},
+		{name: "brand name control character", role: RoleAPI, mutate: func(m map[string]string) { m["BRAND_NAME"] = "Oqim\u0007" },
+			wantErr: "BRAND_NAME: control characters"},
+		{name: "brand name not utf-8", role: RoleAPI, mutate: func(m map[string]string) { m["BRAND_NAME"] = "Oq\xffim" }, wantErr: "BRAND_NAME: not valid UTF-8"},
+		{name: "issuer with colon", role: RoleAPI, mutate: func(m map[string]string) { m["TOTP_ISSUER"] = "media:service" },
+			wantErr: "TOTP_ISSUER: ':' is not allowed"},
+		{name: "issuer too long", role: RoleAPI, mutate: func(m map[string]string) { m["TOTP_ISSUER"] = strings.Repeat("x", 65) },
+			wantErr: "TOTP_ISSUER: at most 64 characters"},
 		{
 			name:   "trailing slash trimmed",
 			role:   RoleAPI,

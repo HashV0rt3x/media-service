@@ -86,6 +86,8 @@ services:
       ADMIN_REQUIRE_2FA: "true"   # admins must enrol TOTP before using /admin
       ADMIN_SESSION_IDLE: 30m
       GRAFANA_URL: ${GRAFANA_URL:-}
+      BRAND_NAME: ${BRAND_NAME:-}     # empty: Oqim (docs/deploy.md, "Brand")
+      TOTP_ISSUER: ${TOTP_ISSUER:-}   # empty: media-service; independent of the brand
     secrets: *media-secrets
     volumes:
       - type: bind

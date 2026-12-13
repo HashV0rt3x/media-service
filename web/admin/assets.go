@@ -15,11 +15,18 @@ var static embed.FS
 //go:embed templates/*.html
 var templates embed.FS
 
+//go:embed brand/logo.svg brand/icon.svg
+var brand embed.FS
+
 // Static is served under /admin/static/.
 var Static fs.FS = static
 
 // Templates holds the page templates.
 var Templates fs.FS = templates
+
+// Brand holds the default logo (brand/logo.svg) and icon (brand/icon.svg). They are not under
+// static/: logos are served only by the brand handler, with its own strict CSP.
+var Brand fs.FS = brand
 
 // Version is a short content hash for cache busting.
 var Version = func() string {

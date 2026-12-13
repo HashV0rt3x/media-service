@@ -42,11 +42,14 @@ type Config struct {
 	LockoutFailures int           // failed logins before the account is locked (default 5)
 	LockoutDuration time.Duration // default 15 min
 	GrafanaURL      string        // link target for dashboards
-	Issuer          string        // shown in authenticator apps
+	Issuer          string        // names the accounts in authenticator apps (TOTP_ISSUER, never the brand)
 	TokenSecret     string        // key material for login CSRF (derived, not used directly)
 	PublicURL       string        // external base URL for invite links (PUBLIC_BASE_URL)
 	InviteTTL       time.Duration // invite link lifetime (default 48 h)
 	UploadChunkMB   int           // tus chunk size for browser uploads (UPLOAD_CHUNK_MB, default 32)
+	BrandName       string        // name shown by the panel (BRAND_NAME, default "Oqim")
+	BrandLogoFile   string        // optional SVG/PNG/WebP logo (BRAND_LOGO_FILE); embedded default otherwise
+	BrandIconFile   string        // optional SVG/PNG/WebP favicon (BRAND_ICON_FILE)
 }
 
 // Deps are the admin UI's dependencies.
@@ -80,6 +83,7 @@ type Server struct {
 	loginLimit *ratelimit.Limiter
 	linkLimit  *ratelimit.Limiter // test-link generation per user
 	pages      map[string]*template.Template
+	brand      *brand
 }
 
 // New builds the admin server.
@@ -133,6 +137,9 @@ func New(d Deps) (*Server, error) {
 		return nil, err
 	}
 	s.pages = pages
+	if s.brand, err = loadBrand(c.BrandName, c.BrandLogoFile, c.BrandIconFile); err != nil {
+		return nil, fmt.Errorf("admin: %w", err)
+	}
 	return s, nil
 }
 
@@ -143,6 +150,8 @@ func (s *Server) Handler() http.Handler {
 
 	static, _ := fs.Sub(adminassets.Static, "static")
 	r.Get("/static/*", http.StripPrefix("/admin/static/", staticHandler(static)).ServeHTTP)
+	r.Get("/brand/logo", s.brandFile(func(b *brand) brandAsset { return b.logo }))
+	r.Get("/brand/icon", s.brandFile(func(b *brand) brandAsset { return b.icon }))
 	r.Get("/lang", s.setLang)
 
 	// Login flow: anonymous (pre-session CSRF) and MFA-pending sessions.
@@ -319,6 +328,7 @@ type pageData struct {
 	GrafanaOK bool
 	Data      any
 
+	Brand            brandView
 	Theme            string // system | light | dark (per user)
 	SidebarCollapsed bool
 	NavItems         []navItem
@@ -328,7 +338,7 @@ type pageData struct {
 
 func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
 	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version, Theme: "system",
-		Chunk: int64(s.Config.UploadChunkMB) << 20, Prefs: defaultPrefs()}
+		Chunk: int64(s.Config.UploadChunkMB) << 20, Prefs: defaultPrefs(), Brand: s.brand.view()}
 	if sess, ok := sessionFrom(r.Context()); ok {
 		pd.CSRF = sess.CSRFToken
 		if !sess.MFAPending { // a password-only session must not see navigation or account data

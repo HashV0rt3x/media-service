@@ -185,6 +185,16 @@ first page is the 2FA enrolment. Recovery: `mediactl admin unlock|reset-2fa|set-
 The admin UI needs HTTPS (its cookies are `Secure`/`__Host-`). Recommended: allow `/admin` only
 from the office/VPN at the TLS proxy (or an nginx `allow`/`deny` block in `media-locations.inc`).
 
+**Brand** (Phase 19). `BRAND_NAME` (default `Oqim`, up to 40 characters) is the name in page
+titles, the sidebar and the sign-in page. `BRAND_LOGO_FILE` and `BRAND_ICON_FILE` (optional)
+replace the built-in logo and favicon: an SVG, PNG or WebP file of at most 256 KB, mounted
+read-only into the api container. They are checked at start, and the api does not start with a bad
+file. They are served at `/admin/brand/logo` and `/admin/brand/icon` with their own policy
+(`sandbox`, nothing loads), so an SVG opened directly cannot run script on the admin origin.
+`TOTP_ISSUER` (default `media-service`) names the accounts in authenticator apps and does not
+follow `BRAND_NAME`. Changing it affects new enrolments only: existing codes keep working, under the
+old name in the apps.
+
 ## Resource limits (per replica)
 
 | service | replicas | CPU limit | memory limit |

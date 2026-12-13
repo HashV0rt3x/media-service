@@ -562,6 +562,7 @@ func (e *env) adminRoutes() [][2]string {
 var publicRoutes = map[string]bool{
 	"GET /admin/login": true, "POST /admin/login": true, "GET /admin/login/totp": true, "POST /admin/login/totp": true,
 	"GET /admin/lang": true, "GET /admin/static": true, "GET /admin/invite": true, "POST /admin/invite": true,
+	"GET /admin/brand/logo": true, "GET /admin/brand/icon": true,
 }
 
 func TestAuthorizationOnEveryRoute(t *testing.T) {

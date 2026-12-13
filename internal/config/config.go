@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Role selects which settings are mandatory.
@@ -75,6 +77,14 @@ type Config struct {
 	AdminLockoutFailures int
 	AdminLockoutDuration time.Duration
 	GrafanaURL           string
+	// Brand shown by the admin panel (Phase 19): the name, and optional SVG/PNG/WebP files for the
+	// logo and the favicon (embedded defaults otherwise; checked when the panel starts).
+	BrandName     string
+	BrandLogoFile string
+	BrandIconFile string
+	// TOTPIssuer names the accounts in authenticator apps. It is separate from BrandName on purpose:
+	// a rename must not change what existing users see in their apps.
+	TOTPIssuer string
 
 	// Worker
 	MetricsAddr      string // worker health/metrics listener
@@ -169,6 +179,10 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 		AdminLockoutFailures: e.integer("ADMIN_LOCKOUT_FAILURES", 5),
 		AdminLockoutDuration: e.duration("ADMIN_LOCKOUT_DURATION", 15*time.Minute),
 		GrafanaURL:           e.str("GRAFANA_URL", ""),
+		BrandName:            e.str("BRAND_NAME", "Oqim"),
+		BrandLogoFile:        e.str("BRAND_LOGO_FILE", ""),
+		BrandIconFile:        e.str("BRAND_ICON_FILE", ""),
+		TOTPIssuer:           e.str("TOTP_ISSUER", "media-service"),
 
 		MetricsAddr:            e.str("METRICS_ADDR", ":9090"),
 		WorkDir:                e.str("WORK_DIR", os.TempDir()),
@@ -262,6 +276,13 @@ func loadWith(role Role, getenv func(string) string, readFile func(string) ([]by
 		c.AdminLockoutFailures < 1 || c.AdminLockoutDuration <= 0 {
 		e.errs = append(e.errs, errors.New("ADMIN_SESSION_IDLE (0-24h], ADMIN_SESSION_MAX >= idle, ADMIN_LOCKOUT_* > 0 required"))
 	}
+	if err := checkLabel(c.BrandName, 40, ""); err != nil {
+		e.errs = append(e.errs, fmt.Errorf("BRAND_NAME: %w", err))
+	}
+	// The issuer is the label prefix of otpauth://totp/<issuer>:<account>.
+	if err := checkLabel(c.TOTPIssuer, 64, ":"); err != nil {
+		e.errs = append(e.errs, fmt.Errorf("TOTP_ISSUER: %w", err))
+	}
 	if c.WebhookMaxAttempts < 1 || c.WebhookRetryBase <= 0 || c.WebhookTimeout <= 0 {
 		e.errs = append(e.errs, errors.New("WEBHOOK_MAX_ATTEMPTS >= 1, WEBHOOK_RETRY_BASE > 0 and WEBHOOK_TIMEOUT > 0 required"))
 	}
@@ -319,6 +340,26 @@ type envReader struct {
 	get      func(string) string
 	readFile func(string) ([]byte, error)
 	errs     []error
+}
+
+// checkLabel validates a short display name: valid UTF-8, at most max characters, no control
+// characters and none of the forbidden ones.
+func checkLabel(s string, max int, forbidden string) error {
+	if !utf8.ValidString(s) {
+		return errors.New("not valid UTF-8")
+	}
+	if n := utf8.RuneCountInString(s); n > max {
+		return fmt.Errorf("at most %d characters, got %d", max, n)
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return errors.New("control characters are not allowed")
+		}
+		if strings.ContainsRune(forbidden, r) {
+			return fmt.Errorf("%q is not allowed", r)
+		}
+	}
+	return nil
 }
 
 func (e *envReader) str(key, def string) string {

@@ -9,8 +9,8 @@
 {{if .CSRF}}<meta name="csrf-token" content="{{.CSRF}}">{{end}}
 {{if .Chunk}}<meta name="upload-chunk-bytes" content="{{.Chunk}}">{{end}}
 <meta name="asset-version" content="{{.Version}}">
-<title>{{t .Title}} · media-service admin</title>
-<link rel="icon" href="/admin/static/icons3d/videos-48.webp?v={{.Version}}" type="image/webp">
+<title>{{t .Title}} · {{.Brand.Name}}</title>
+<link rel="icon" href="{{.Brand.IconURL}}" type="{{.Brand.IconType}}">
 <link rel="preload" href="/admin/static/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/admin/static/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/admin/static/fonts/fonts.css?v={{.Version}}">
@@ -30,7 +30,7 @@
 {{if .Admin}}
 <aside id="sidebar" class="sidebar" aria-label="{{t "nav.label"}}"><div class="sb-inner">
   <div class="sb-head">
-    <a class="brand" href="/admin/">{{i3d "videos" 24}}<span class="brand-text">media-service<small>admin</small></span></a>
+    <a class="brand" href="/admin/"><img class="brand-logo" src="{{.Brand.LogoURL}}" alt="" width="28" height="31"><span class="brand-text">{{.Brand.Name}}</span></a>
     <button class="icon-btn sb-close" type="button" data-drawer-close aria-label="{{t "nav.close_menu"}}">{{icon "x"}}</button>
   </div>
   <nav class="sb-nav" aria-label="{{t "nav.label"}}">
@@ -50,7 +50,7 @@
 <div class="main-col" id="main-col">
 <header class="topbar">
   {{if .Admin}}<button class="icon-btn hamburger" type="button" data-drawer-open aria-controls="sidebar" aria-expanded="false" aria-label="{{t "nav.open_menu"}}">{{icon "menu"}}</button>{{end}}
-  <a class="brand brand-top" href="/admin/">{{i3d "videos" 24}}<span class="brand-text">media-service<small>admin</small></span></a>
+  <a class="brand brand-top" href="/admin/"><img class="brand-logo" src="{{.Brand.LogoURL}}" alt="" width="28" height="31"><span class="brand-text">{{.Brand.Name}}</span></a>
   <div class="topbar-right">
     <nav class="seg" aria-label="{{t "lang.label"}}">
       <a href="/admin/lang?l=uz" lang="uz" hx-boost="false"{{if eq .Lang "uz"}} aria-current="true"{{end}}>UZ</a>

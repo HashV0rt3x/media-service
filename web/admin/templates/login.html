@@ -2,7 +2,7 @@
 <section class="auth-card card">
   {{i3d "login" 48}}
   <h1>{{t "login.title"}}</h1>
-  <p class="muted">{{t "login.subtitle"}}</p>
+  <p class="muted">{{t "login.subtitle" .Brand.Name}}</p>
   {{with .Data}}
   {{if .Error}}<div class="flash flash-err" role="alert">{{icon "triangle-alert"}}<span>{{t .Error}}</span></div>{{end}}
   <form method="post" action="/admin/login" class="form" autocomplete="on">
