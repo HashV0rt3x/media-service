@@ -368,7 +368,7 @@ Hali navbatga qo'yilmagan; boshlashdan oldin raqam beriladi va reja tasdiqlanadi
 
 ## Qo'shimcha ishlar (follow-up, bosqichlarga kirmaydi)
 
-1–3-bandlar 16–18-bosqichlarni production'ga chiqarishda topildi (2026-12-13, image'lar `sha-108522f`), 4-band — 19-bosqich ko'rib chiqishida. Har biri alohida kichik o'zgarish va 19-bosqichga kirmaydi; boshlashdan oldin reja tasdiqlanadi.
+1–3-bandlar 16–18-bosqichlarni production'ga chiqarishda topildi (2026-12-13, image'lar `sha-108522f`), 4- va 5-bandlar — 19-bosqich ko'rib chiqishida. Har biri alohida kichik o'zgarish va 19-bosqichga kirmaydi; boshlashdan oldin reja tasdiqlanadi.
 
 ### 1. Watchtower va migratsiyalar
 
@@ -408,6 +408,12 @@ Demo tenant'dagi "release-check 1080p (Phase 16-18)" (`ff408229-0567-4309-acb5-a
 - Testlar (soat almashtiriladi): bitta IP'dan ko'p hisob yuqori IP chegarasigacha o'tadi; ko'p IP'dan bitta hisob hisob chegarasida to'xtaydi; mavjud va mavjud bo'lmagan e-mail bir xil javob oladi; to'g'ri parol bilan kirish hisob hisoblagichini oshirmaydi; 2FA va taklif yo'llari.
 
 **Tayyor mezoni:** yuqoridagi testlar o'tadi; env o'zgaruvchilari va standart qiymatlar hujjatda; ADR yozilgan.
+
+### 5. `main` tarixining hajmi (qayd etildi, hozir qayta yozilmaydi)
+
+**Holat:** `main` ning yangi kloni `git gc --prune=now` dan keyin `size-pack` 260,99 MiB (2026-12-14, `108522f`). Shundan 254 MiB — 10–17-bosqichlarda commit qilingan PNG skrinshotlar: 235 MiB i `docs/admin-screenshots/v2` va `v2-preview` da; 173 MiB i faqat tarixda (keyin almashtirilgan yoki o'chirilgan versiyalar), 81 MiB i hozir ham daraxtda. Kod va `testdata` videolari birgalikda ~7 MiB. 19-bosqich bu hajmga deyarli qo'shmaydi (push ~1 MiB): skrinshotlarning to'liq to'plami CI artifact'i, git'da faqat 8 ta asosiy sahna (WebP).
+
+**Qaror (egasi, 2026-12-14):** `main` tarixi hozir qayta yozilmaydi, faqat qayd etiladi. Keyinroq kerak bo'lsa — alohida reja bilan: qayta yozish force-push talab qiladi, barcha klonlar va ochiq branch'lar qaytadan olinadi yoki rebase qilinadi.
 
 ---
 

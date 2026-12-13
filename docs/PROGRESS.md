@@ -137,9 +137,9 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
 ## Follow-ups (not part of a phase)
 
 Items 1–3 were found during the Phase 16–18 production release (2026-12-13, images
-`sha-108522f`), item 4 in the Phase 19 review. Each is a small separate change and not part of
-Phase 19; its plan is approved first, as for a phase. The ROADMAP lists them under "Qo'shimcha
-ishlar".
+`sha-108522f`), items 4 and 5 in the Phase 19 review. Each is a small separate change and not
+part of Phase 19; its plan is approved first, as for a phase. The ROADMAP lists them under
+"Qo'shimcha ishlar".
 
 1. **Watchtower + migrations** — open. Watchtower recreates containers through the Docker API: it
    ignores `depends_on`, never runs the one-shot `migrate`, and the api `post-update` hook
@@ -193,6 +193,14 @@ ishlar".
      limit, one account from many IPs stopping at the account limit, known and unknown emails
      getting the same answer, a correct sign-in not counting against the account, and the 2FA
      and invite paths; env variables and defaults are documented; an ADR is written.
+5. **`main`'s history size** — noted; no rewrite now (owner, 2026-12-14). A fresh clone of
+   `main` (`108522f`) after `git gc --prune=now`: `size-pack` 260.99 MiB, of which 254 MiB are
+   PNG screenshots committed in Phases 10–17: 235 MiB in `docs/admin-screenshots/v2` and
+   `v2-preview`; 173 MiB only in the history (versions later replaced or deleted), 81 MiB still
+   in the tree. Code and the `testdata` videos together are about 7 MiB. Phase 19 adds almost
+   nothing (its push is about 1 MiB): the full screenshot set is a CI artifact, git keeps eight
+   key scenes in WebP. A rewrite, if wanted later, gets its own plan: it needs a force-push, and
+   every clone and open branch is fetched again or rebased.
 
 ## Decisions log
 
