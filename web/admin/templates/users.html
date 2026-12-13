@@ -1,41 +1,66 @@
 {{define "content"}}
 {{with .Data}}
 <div class="page-head">
-  <div><h1>{{t "nav.users"}}</h1><p class="subtitle">{{t "users.subtitle"}}</p></div>
+  <div class="page-title">
+    <p class="crumbs">{{if .Platform}}{{t "common.all_tenants"}}{{else}}{{.TenantName}}{{end}}</p>
+    <h1>{{t "nav.users"}}</h1>
+  </div>
+  <div class="page-actions"><a class="btn btn-primary" href="#new-user">{{icon "plus"}}<span>{{t "users.invite_link"}}</span></a></div>
 </div>
 {{with .NewInvite}}
-<section class="card secret-box" role="alert">
+<section class="secret-box" role="alert">
   <h2>{{t "users.invite_title"}} · {{.Email}}</h2>
   <p>{{t "users.invite_help"}}</p>
   <div class="copy-row"><code id="invite-link" class="secret">{{.Link}}</code><button class="btn" type="button" data-copy="#invite-link">{{icon "copy"}}<span>{{t "common.copy"}}</span></button></div>
   <p class="hint">{{t "users.invite_expires"}}: {{ts .Expires}}</p>
 </section>
 {{end}}
-<section class="card">
-  {{if .Users}}
-  <div class="table-wrap"><table class="table stack">
-    <thead><tr><th>{{t "col.user"}}</th><th>{{t "col.role"}}</th>{{if .Platform}}<th>{{t "col.tenant"}}</th>{{end}}<th>{{t "col.status"}}</th><th>{{t "col.2fa"}}</th><th>{{t "col.last_login"}}</th></tr></thead>
-    <tbody>
-    {{$plat := .Platform}}
-    {{range .Users}}<tr>
-      <td class="title-cell"><a class="row-link" href="/admin/users/{{.ID}}">{{icon "user"}}<span>{{or .Name .Email}}</span></a><span class="mono">{{.Email}}</span></td>
-      <td data-label="{{t "col.role"}}"><span class="badge role-{{.Role}}">{{t (print "role." .Role)}}</span></td>
-      {{if $plat}}<td data-label="{{t "col.tenant"}}">{{if .TenantName}}{{derefs .TenantName}}{{else}}—{{end}}</td>{{end}}
-      <td data-label="{{t "col.status"}}">{{$st := ustatus .DisabledAt .PasswordHash .InviteExpiresAt}}<span class="badge ustatus-{{$st}}">{{t (print "ustatus." $st)}}</span></td>
-      <td data-label="{{t "col.2fa"}}">{{if .TotpEnabled}}<span class="badge badge-ready">{{t "common.yes"}}</span>{{else}}<span class="badge">{{t "common.no"}}</span>{{end}}</td>
-      <td data-label="{{t "col.last_login"}}" class="nowrap">{{if .LastLoginAt}}{{tsp .LastLoginAt}}{{else}}<span class="muted">{{t "common.never"}}</span>{{end}}</td>
-    </tr>{{end}}
-    </tbody>
-  </table></div>
-  {{else}}
-  <div class="empty">{{i3dl "users" 48}}<p><strong>{{t "common.none"}}</strong></p></div>
-  {{end}}
-</section>
-<div class="cols">
-<section class="card">
-  <h2>{{t "users.create"}}</h2>
+{{/* the table is the panel; it does not scroll sideways (rows stack on phones), so the actions
+     menus can open over what follows */}}
+{{if .Users}}
+<div class="table-card menus"><table class="table stack">
+  <thead><tr><th>{{t "col.user"}}</th><th>{{t "col.role"}}</th>{{if .Platform}}<th>{{t "col.tenant"}}</th>{{end}}<th>{{t "col.2fa"}}</th><th>{{t "col.status"}}</th><th>{{t "col.last_login"}}</th><th><span class="sr-only">{{t "common.actions"}}</span></th></tr></thead>
+  <tbody>
+  {{$plat := .Platform}}{{$me := $.Admin.ID}}
+  {{range .Users}}{{$st := ustatus .DisabledAt .PasswordHash .InviteExpiresAt}}<tr>
+    <td class="title-cell"><a class="person" href="/admin/users/{{.ID}}"><span class="avatar tone-{{tone .ID}}" aria-hidden="true">{{initials .Name .Email}}</span><span class="person-text"><strong>{{or .Name .Email}}</strong><span>{{.Email}}</span></span></a></td>
+    <td data-label="{{t "col.role"}}"><span class="badge role-{{.Role}}">{{t (print "role." .Role)}}</span></td>
+    {{if $plat}}<td data-label="{{t "col.tenant"}}">{{if .TenantName}}{{derefs .TenantName}}{{else}}—{{end}}</td>{{end}}
+    <td data-label="{{t "col.2fa"}}">{{if .TotpEnabled}}<span class="tx-ok">{{t "account.2fa_on"}}</span>{{else if or (eq $st "invited") (eq $st "invite_expired")}}<span class="tx-warn">{{t "users.2fa_pending"}}</span>{{else}}<span class="muted">{{t "account.2fa_off"}}</span>{{end}}</td>
+    <td data-label="{{t "col.status"}}"><span><span class="badge ustatus-{{$st}}">{{t (print "ustatus." $st)}}</span>{{if eq $st "invited"}} <span class="small tx-warn nowrap">{{left .InviteExpiresAt}}</span>{{end}}</span></td>
+    <td data-label="{{t "col.last_login"}}" class="nowrap">{{if .LastLoginAt}}{{tsp .LastLoginAt}}{{else}}<span class="muted">{{t "common.never"}}</span>{{end}}</td>
+    <td class="actions-cell">
+      <details class="pop row-menu">
+        <summary class="icon-btn" aria-label="{{t "common.actions"}}: {{or .Name .Email}}" title="{{t "common.actions"}}">{{icon "ellipsis"}}</summary>
+        <div class="pop-body menu-body">
+          <a href="/admin/users/{{.ID}}">{{icon "user"}}<span>{{t "users.open"}}</span></a>
+          {{if ne .ID $me}}
+            {{if .DisabledAt}}
+            <form method="post" action="/admin/users/{{.ID}}/enable"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit">{{icon "check"}}<span>{{t "user.enable"}}</span></button></form>
+            {{else}}
+            {{if not .PasswordHash}}<form method="post" action="/admin/users/{{.ID}}/invite"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit">{{icon "refresh-cw"}}<span>{{t "user.reinvite"}}</span></button></form>{{end}}
+            <form method="post" action="/admin/users/{{.ID}}/disable" hx-post="/admin/users/{{.ID}}/disable" hx-confirm="{{t "user.disable_confirm"}}"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit" class="danger">{{icon "x"}}<span>{{t "user.disable"}}</span></button></form>
+            {{end}}
+          {{end}}
+        </div>
+      </details>
+    </td>
+  </tr>{{end}}
+  </tbody>
+</table></div>
+{{else}}
+<section class="card"><div class="empty"><span class="empty-tile" aria-hidden="true">{{icon "users"}}</span><p><strong>{{t "common.none"}}</strong></p></div></section>
+{{end}}
+<div class="role-cards">
+  {{range .Roles}}<section class="card role-card">
+    <h2><span class="badge role-{{.}}">{{t (print "role." .)}}</span></h2>
+    <p>{{t (print "role." . "_help")}}</p>
+  </section>{{end}}
+</div>
+<section class="card form-card" id="new-user" aria-labelledby="new-user-title">
+  <h2 id="new-user-title">{{t "users.create"}}</h2>
   <p class="muted">{{t "users.create_help"}}</p>
-  <form method="post" action="/admin/users" class="form">
+  <form method="post" action="/admin/users" class="form grid2">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
     <label>{{t "col.email"}}<input type="email" name="email" required maxlength="254" autocomplete="off" value="{{.Form.Email}}"></label>
     <label>{{t "col.name"}}<input name="name" maxlength="200" autocomplete="off" value="{{.Form.Name}}"></label>
@@ -44,15 +69,8 @@
     {{if .Platform}}{{$tid := .Form.TenantID}}
     <label>{{t "col.tenant"}}<select name="tenant_id">{{range .Tenants}}<option value="{{.ID}}"{{if eq .ID $tid}} selected{{end}}>{{.Name}}</option>{{end}}</select><span class="hint">{{t "users.tenant_hint"}}</span></label>
     {{end}}
-    <div><button class="btn btn-primary" type="submit">{{icon "user"}}<span>{{t "users.create"}}</span></button></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{{icon "link"}}<span>{{t "users.invite_link"}}</span></button></div>
   </form>
 </section>
-<section class="card">
-  <h2>{{t "users.roles"}}</h2>
-  <dl class="kv roles">
-    {{range .Roles}}<dt><span class="badge role-{{.}}">{{t (print "role." .)}}</span></dt><dd>{{t (print "role." . "_help")}}</dd>{{end}}
-  </dl>
-</section>
-</div>
 {{end}}
 {{end}}

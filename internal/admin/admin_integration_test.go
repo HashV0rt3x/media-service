@@ -895,7 +895,7 @@ func TestPagesEndToEnd(t *testing.T) {
 	}
 	_, page = b.get("/admin/audit?action=apikey.revoke")
 	rowAction := func(a string) bool {
-		return regexp.MustCompile(`class="badge[^"]*">` + regexp.QuoteMeta(a) + `</span>`).MatchString(page)
+		return strings.Contains(page, `<code class="act">`+a+`</code>`)
 	}
 	if !rowAction("apikey.revoke") || rowAction("tenant.create") {
 		t.Fatal("audit filter")

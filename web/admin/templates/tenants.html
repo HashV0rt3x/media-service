@@ -1,28 +1,30 @@
 {{define "content"}}
 <div class="page-head">
-  <div><h1>{{t "nav.tenants"}}</h1><p class="subtitle">{{t "tenants.subtitle"}}</p></div>
+  <div class="page-title">
+    <p class="crumbs">{{t "tenants.subtitle"}}</p>
+    <h1>{{t "nav.tenants"}}</h1>
+  </div>
+  <div class="page-actions"><a class="btn btn-primary" href="#new-tenant">{{icon "plus"}}<span>{{t "tenant.create"}}</span></a></div>
 </div>
-<section class="card">
-  {{if .Data}}
-  <div class="table-wrap"><table class="table stack">
-    <thead><tr><th>{{t "col.name"}}</th><th>{{t "col.domains"}}</th><th class="num">{{t "col.videos"}}</th><th>{{t "col.storage"}}</th><th class="num">{{t "col.keys"}}</th></tr></thead>
-    <tbody>
-    {{range .Data}}<tr>
-      <td class="title-cell"><a class="row-link" href="/admin/tenants/{{.ID}}">{{icon "chevron-right"}}<span>{{.Name}}</span></a></td>
-      <td data-label="{{t "col.domains"}}" class="small">{{join .AllowedDomains ", "}}</td>
-      <td data-label="{{t "col.videos"}}" class="num">{{.VideoCount}}</td>
-      <td data-label="{{t "col.storage"}}"><div class="usage"><progress class="bar" max="100" value="{{pctv .UsedBytes .StorageQuotaBytes}}" aria-label="{{pct .UsedBytes .StorageQuotaBytes}}">{{pct .UsedBytes .StorageQuotaBytes}}</progress>
-          <span class="small muted">{{bytes .UsedBytes}} / {{bytes .StorageQuotaBytes}}</span></div></td>
-      <td data-label="{{t "col.keys"}}" class="num">{{.ActiveKeys}}</td>
-    </tr>{{end}}
-    </tbody>
-  </table></div>
-  {{else}}
-  <div class="empty">{{i3dl "tenants" 48}}<p><strong>{{t "common.none"}}</strong></p></div>
-  {{end}}
-</section>
-<section class="card">
-  <h2>{{t "tenant.create"}}</h2>
+{{if .Data}}
+<div class="table-card"><table class="table stack">
+  <thead><tr><th scope="col">{{t "col.name"}}</th><th scope="col">{{t "col.domains"}}</th><th scope="col" class="num">{{t "col.videos"}}</th><th scope="col">{{t "col.storage"}}</th><th scope="col" class="num">{{t "col.keys"}}</th></tr></thead>
+  <tbody>
+  {{range .Data}}<tr>
+    <td class="title-cell"><a class="row-link" href="/admin/tenants/{{.ID}}">{{icon "building-2"}}<span>{{.Name}}</span></a></td>
+    <td data-label="{{t "col.domains"}}" class="small">{{if .AllowedDomains}}<ul class="chips chips-sm">{{range .AllowedDomains}}<li>{{.}}</li>{{end}}</ul>{{else}}<span class="muted">—</span>{{end}}</td>
+    <td data-label="{{t "col.videos"}}" class="num tnum">{{.VideoCount}}</td>
+    <td data-label="{{t "col.storage"}}"><div class="usage"><progress class="bar" max="100" value="{{pctv .UsedBytes .StorageQuotaBytes}}" aria-label="{{pct .UsedBytes .StorageQuotaBytes}}">{{pct .UsedBytes .StorageQuotaBytes}}</progress>
+        <span class="small muted tnum">{{bytes .UsedBytes}} / {{bytes .StorageQuotaBytes}}</span></div></td>
+    <td data-label="{{t "col.keys"}}" class="num tnum">{{.ActiveKeys}}</td>
+  </tr>{{end}}
+  </tbody>
+</table></div>
+{{else}}
+<section class="card"><div class="empty"><span class="empty-tile" aria-hidden="true">{{icon "building-2"}}</span><p><strong>{{t "common.none"}}</strong></p></div></section>
+{{end}}
+<section class="card form-card" id="new-tenant" aria-labelledby="new-tenant-h">
+  <h2 id="new-tenant-h">{{t "tenant.create"}}</h2>
   <form method="post" action="/admin/tenants" class="form grid2">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
     <label>{{t "col.name"}}<input name="name" required maxlength="200"></label>
@@ -30,7 +32,7 @@
     <label>{{t "tenant.max_upload_gb"}}<input name="max_upload_gb" type="number" step="0.1" min="0.1" max="1024" value="5" required></label>
     <label>{{t "tenant.max_duration_min"}}<input name="max_duration_min" type="number" min="1" max="1440" value="240" required></label>
     <label>{{t "tenant.quota_gb"}}<input name="quota_gb" type="number" step="1" min="1" value="1024" required></label>
-    <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "common.create"}}</button></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{{icon "plus"}}<span>{{t "common.create"}}</span></button></div>
   </form>
 </section>
 {{end}}

@@ -1,8 +1,8 @@
 {{define "content"}}
 <section class="card auth-card">
-  {{i3d "failures" 48}}
+  <span class="empty-tile tile-danger" aria-hidden="true">{{icon "triangle-alert"}}</span>
   <h1>{{t "err.title"}}</h1>
   <p>{{t .Data}}</p>
-  <a class="btn" href="/admin/">{{t "err.back"}}</a>
+  <a class="btn" href="/admin/">{{icon "arrow-left"}}<span>{{t "err.back"}}</span></a>
 </section>
 {{end}}

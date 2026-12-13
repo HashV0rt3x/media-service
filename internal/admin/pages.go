@@ -336,6 +336,19 @@ type apiKeysView struct {
 	NewCompat    string
 }
 
+// Tenant is the chosen tenant (always set for tenant users); nil when a platform admin sees all.
+func (v apiKeysView) Tenant() *db.AdminTenantStatsRow { return chosenTenant(v.Tenants, v.TenantID) }
+
+// chosenTenant is the row of id among the tenants a page offers, or nil.
+func chosenTenant(tenants []db.AdminTenantStatsRow, id string) *db.AdminTenantStatsRow {
+	for i := range tenants {
+		if tenants[i].ID == id {
+			return &tenants[i]
+		}
+	}
+	return nil
+}
+
 func (s *Server) apiKeysData(r *http.Request, tenantID string) (apiKeysView, error) {
 	scope := s.scope(r)
 	if scope != nil {
@@ -940,6 +953,9 @@ type webhooksView struct {
 	TenantID  string
 }
 
+// Tenant is the chosen tenant (always set for tenant users); nil when a platform admin sees all.
+func (v webhooksView) Tenant() *db.AdminTenantStatsRow { return chosenTenant(v.Tenants, v.TenantID) }
+
 func (s *Server) webhooksPage(w http.ResponseWriter, r *http.Request) {
 	scope := s.scope(r)
 	v := webhooksView{TenantID: r.URL.Query().Get("tenant")}
@@ -1026,8 +1042,50 @@ type auditView struct {
 	Email       string
 	Action      string
 	From, To    string
-	NextQuery   string
+	NextURL     string // the next (older) page; a whole URL so html/template keeps its query
 	FailureOnly bool
+	TenantName  string       // the tenant of a tenant admin (page header); "" for a platform admin
+	Ranges      []auditRange // quick periods above the table
+}
+
+// auditRange is one quick period link ("Bugun", "7 kun", …) above the audit table.
+type auditRange struct {
+	Label string // message key
+	URL   string // the audit page for the period, other filters kept
+	On    bool   // the filters show exactly this period
+}
+
+// auditRanges are the quick periods for the filters in v: all time, today and the last 7 and 30
+// days, counted in the panel's time zone up to and including the day of now.
+func auditRanges(v auditView, now time.Time) []auditRange {
+	day := now.In(displayLoc)
+	today := day.Format("2006-01-02")
+	periods := []struct {
+		key  string
+		days int
+	}{{"audit.all_time", 0}, {"audit.today", 1}, {"audit.days7", 7}, {"audit.days30", 30}}
+	out := make([]auditRange, 0, len(periods))
+	for _, p := range periods {
+		q := url.Values{}
+		if v.Email != "" {
+			q.Set("admin", v.Email)
+		}
+		if v.Action != "" {
+			q.Set("action", v.Action)
+		}
+		from, to := "", ""
+		if p.days > 0 {
+			from, to = day.AddDate(0, 0, 1-p.days).Format("2006-01-02"), today
+			q.Set("from", from)
+			q.Set("to", to)
+		}
+		u := "/admin/audit"
+		if len(q) > 0 {
+			u += "?" + q.Encode()
+		}
+		out = append(out, auditRange{Label: p.key, URL: u, On: v.From == from && v.To == to})
+	}
+	return out
 }
 
 func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
@@ -1063,7 +1121,7 @@ func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		nv.Set("before", strconv.FormatInt(v.Entries[len(v.Entries)-1].ID, 10))
-		v.NextQuery = nv.Encode()
+		v.NextURL = "/admin/audit?" + nv.Encode()
 	}
 	if v.Actions, err = s.q.ListAuditActions(r.Context(), scope); err != nil {
 		s.internal(w, r, err)
@@ -1073,6 +1131,12 @@ func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	if scope != nil {
+		if t, err := s.q.GetTenant(r.Context(), *scope); err == nil {
+			v.TenantName = t.Name
+		}
+	}
+	v.Ranges = auditRanges(v, time.Now())
 	pd := s.base(r, "audit", "nav.audit")
 	pd.Data = v
 	s.render(w, r, http.StatusOK, "audit", pd)

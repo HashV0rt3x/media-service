@@ -1,38 +1,41 @@
 {{define "content"}}
 {{with .Data}}
 <div class="page-head">
-  <div><h1>{{t "nav.audit"}}</h1><p class="subtitle">{{t "audit.subtitle"}}</p></div>
+  <div class="page-title">
+    <p class="crumbs">{{or .TenantName (t "common.all_tenants")}}</p>
+    <h1>{{t "nav.audit"}}</h1>
+  </div>
 </div>
-<section class="card">
-  <form method="get" action="/admin/audit" class="filters" hx-get="/admin/audit" hx-target="#results" hx-push-url="true" hx-trigger="change, submit">
-    <label>{{t "audit.admin"}}<select name="admin"><option value="">{{t "common.all"}}</option>{{$e := .Email}}{{range .Admins}}<option value="{{.Email}}" {{if eq .Email $e}}selected{{end}}>{{.Email}}</option>{{end}}</select></label>
-    <label>{{t "audit.action"}}<select name="action"><option value="">{{t "common.all"}}</option>{{$a := .Action}}{{range .Actions}}<option value="{{.}}" {{if eq . $a}}selected{{end}}>{{.}}</option>{{end}}</select></label>
-    <label>{{t "common.from"}}<input type="date" name="from" value="{{.From}}"></label>
-    <label>{{t "common.to"}}<input type="date" name="to" value="{{.To}}"></label>
-    <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
-  </form>
-  <div id="results">{{template "results" $}}</div>
-</section>
+<form method="get" action="/admin/audit" class="filters audit-filters" hx-get="/admin/audit" hx-target="#results" hx-push-url="true" hx-trigger="change, submit">
+  <label>{{t "audit.admin"}}<select name="admin"><option value="">{{t "common.all"}}</option>{{$e := .Email}}{{range .Admins}}<option value="{{.Email}}" {{if eq .Email $e}}selected{{end}}>{{.Email}}</option>{{end}}</select></label>
+  <label>{{t "audit.action"}}<select name="action"><option value="">{{t "common.all"}}</option>{{$a := .Action}}{{range .Actions}}<option value="{{.}}" {{if eq . $a}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>{{t "common.from"}}<input type="date" name="from" value="{{.From}}"></label>
+  <label>{{t "common.to"}}<input type="date" name="to" value="{{.To}}"></label>
+  <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
+</form>
+<div id="results">{{template "results" $}}</div>
+<p class="small muted">{{t "audit.subtitle"}}. {{t "audit.kept"}}</p>
 {{end}}
 {{end}}
 
 {{define "results"}}
 {{with .Data}}
+<nav class="seg audit-ranges" aria-label="{{t "audit.period"}}">{{range .Ranges}}<a href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{t .Label}}</a>{{end}}</nav>
 {{if .Entries}}
-<div class="table-wrap"><table class="table stack">
-  <thead><tr><th>{{t "audit.action"}}</th><th>{{t "col.when"}}</th><th>{{t "audit.admin"}}</th><th>{{t "audit.target"}}</th><th>{{t "audit.details"}}</th><th>IP</th></tr></thead>
-  <tbody>{{range .Entries}}<tr {{if not .Success}}class="failed-row"{{end}}>
-    <td class="title-cell"><span class="badge {{if not .Success}}badge-failed{{end}}">{{.Action}}</span></td>
-    <td data-label="{{t "col.when"}}" class="nowrap">{{ts .CreatedAt}}</td>
-    <td data-label="{{t "audit.admin"}}">{{or .AdminEmail "—"}}</td>
-    <td data-label="{{t "audit.target"}}" class="small">{{.TargetType}}{{if .TargetID}} <span class="mono break">{{.TargetID}}</span>{{end}}</td>
-    <td data-label="{{t "audit.details"}}" class="small mono details block">{{rawjson .Details}}</td>
-    <td data-label="IP" class="mono small">{{.Ip}}</td>
+<div class="table-card"><table class="table stack audit-table">
+  <thead><tr><th scope="col">{{t "col.when"}}</th><th scope="col">{{t "audit.who"}}</th><th scope="col">{{t "audit.action"}}</th><th scope="col">{{t "audit.target"}}</th><th scope="col">IP</th><th scope="col">{{t "audit.result"}}</th></tr></thead>
+  <tbody>{{range .Entries}}<tr{{if not .Success}} class="failed-row"{{end}}>
+    <td data-label="{{t "col.when"}}" class="nowrap tnum muted">{{ts .CreatedAt}}</td>
+    <td data-label="{{t "audit.who"}}">{{or .AdminEmail "—"}}</td>
+    <td class="title-cell"><code class="act">{{.Action}}</code>{{with rawjson .Details}}<span class="mono audit-details">{{.}}</span>{{end}}</td>
+    <td data-label="{{t "audit.target"}}" class="small"><span>{{.TargetType}}{{if .TargetID}} <span class="mono break">{{.TargetID}}</span>{{end}}</span></td>
+    <td data-label="IP"><code class="ip">{{.Ip}}</code></td>
+    <td data-label="{{t "audit.result"}}">{{if .Success}}<strong class="tx-ok">{{t "audit.ok"}}</strong>{{else}}<strong class="tx-danger">{{t "audit.failed"}}</strong>{{end}}</td>
   </tr>{{end}}</tbody>
 </table></div>
-{{if .NextQuery}}<p class="pager"><a class="btn" href="/admin/audit?{{.NextQuery}}" hx-get="/admin/audit?{{.NextQuery}}" hx-target="#results" hx-push-url="true">{{t "common.older"}}{{icon "chevron-right"}}</a></p>{{end}}
+{{if .NextURL}}<p class="pager"><a class="btn" href="{{.NextURL}}" hx-get="{{.NextURL}}" hx-target="#results" hx-push-url="true">{{t "common.older"}}{{icon "chevron-right"}}</a></p>{{end}}
 {{else}}
-<div class="empty">{{i3dl "audit" 48}}<p><strong>{{t "common.none"}}</strong></p></div>
+<section class="card"><div class="empty"><span class="empty-tile" aria-hidden="true">{{icon "shield-check"}}</span><p><strong>{{t "common.none"}}</strong></p></div></section>
 {{end}}
 {{end}}
 {{end}}

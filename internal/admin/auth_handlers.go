@@ -250,6 +250,7 @@ type accountView struct {
 	TenantName  string
 	PendingURI  template.URL // otpauth:// link, built by us (html/template would neutralise the scheme)
 	PendingKey  string
+	IdleMinutes int // the session ends after this long without a request
 }
 
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request) {
@@ -377,6 +378,7 @@ func (s *Server) accountData(r *http.Request, v accountView) accountView {
 	sess, _ := sessionFrom(r.Context())
 	v.Role = sess.Admin.Role
 	v.Required = s.Config.Require2FA || sess.Admin.Require2fa
+	v.IdleMinutes = max(1, int(s.Config.SessionIdle/time.Minute))
 	if sess.Admin.TenantID != nil {
 		if t, err := s.q.GetTenant(r.Context(), *sess.Admin.TenantID); err == nil {
 			v.TenantName = t.Name

@@ -497,6 +497,18 @@ var displayLoc = func() *time.Location {
 	return time.UTC
 }()
 
+// timeLeft says how much of d is left ("47 soat qoldi", "12 daqiqa qoldi"); "" when nothing is.
+func timeLeft(lang string, d time.Duration) string {
+	switch {
+	case d <= 0:
+		return ""
+	case d >= time.Hour:
+		return tr(lang, "time.hours_left", int(d/time.Hour))
+	default:
+		return tr(lang, "time.minutes_left", max(1, int(d/time.Minute)))
+	}
+}
+
 // localTime formats t the way the panel shows times.
 func localTime(t time.Time) string { return t.In(displayLoc).Format("2006-01-02 15:04") }
 
@@ -520,6 +532,13 @@ func funcsFor(lang string) template.FuncMap {
 		"i3dl":     func(slug string, px int) template.HTML { return icon3d(slug, px, true) },
 		"icon":     icon,
 		"initials": initials,
+		"tone":     avatarTone,
+		"left": func(t *time.Time) string { // "47 soat qoldi" until t, "" once it has passed
+			if t == nil {
+				return ""
+			}
+			return timeLeft(lang, time.Until(*t))
+		},
 		"langname": langpkg.Name,
 		"tsp": func(t *time.Time) string {
 			if t == nil {

@@ -2,7 +2,7 @@
 {{with .Data}}
 <p class="crumbs"><a href="/admin/videos?tenant={{.Folder.TenantID}}">{{t "folders.root"}}</a>{{range .Crumbs}}{{icon "chevron-right"}}<a href="/admin/videos?tenant={{$.Data.Folder.TenantID}}&amp;folder={{.ID}}">{{.Name}}</a>{{end}}</p>
 <section class="card auth-card">
-  {{i3d "failures" 48}}
+  <span class="empty-tile tile-danger" aria-hidden="true">{{icon "trash-2"}}</span>
   <h1>{{t "folders.delete_title"}}: {{.Folder.Name}}</h1>
   {{if or .Folders .Videos}}<p>{{t "folders.delete_warn" .Folders .Videos}}</p>{{else}}<p>{{t "folders.delete_empty"}}</p>{{end}}
   <form method="post" action="/admin/folders/{{.Folder.ID}}/delete" class="actions">

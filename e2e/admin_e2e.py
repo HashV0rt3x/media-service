@@ -148,8 +148,8 @@ def main():
             page.wait_for_load_state("networkidle")
             shot(page, "05-tenant")
             page.goto(f"{BASE}/admin/webhooks")
-            if page.locator("table a.mono").count():
-                page.click("table a.mono >> nth=0")
+            if page.locator("a.wh-card").count():  # Phase 19: endpoints are cards
+                page.click("a.wh-card >> nth=0")
                 page.wait_for_load_state("networkidle")
                 shot(page, "11-webhook-deliveries")
             # htmx live filter (no full reload)

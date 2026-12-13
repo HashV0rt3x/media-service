@@ -42,7 +42,7 @@
     </div>{{end}}
   </nav>
   <div class="sb-foot">
-    <a class="sb-account" href="/admin/account" title="{{t "nav.account"}} · {{.Admin.Email}}"{{if eq .Nav "account"}} aria-current="page"{{end}}><span class="avatar" aria-hidden="true">{{initials .Admin.Name .Admin.Email}}</span><span class="sb-label sb-who"><span class="sr-only">{{t "nav.account"}}: </span><span class="sb-name">{{if .Admin.Name}}{{.Admin.Name}}{{else}}{{.Admin.Email}}{{end}}</span><small>{{t (print "role." .Admin.Role)}}</small></span></a>
+    <a class="sb-account" href="/admin/account" title="{{t "nav.account"}} · {{.Admin.Email}}"{{if eq .Nav "account"}} aria-current="page"{{end}}><span class="avatar tone-{{tone .Admin.ID}}" aria-hidden="true">{{initials .Admin.Name .Admin.Email}}</span><span class="sb-label sb-who"><span class="sr-only">{{t "nav.account"}}: </span><span class="sb-name">{{if .Admin.Name}}{{.Admin.Name}}{{else}}{{.Admin.Email}}{{end}}</span><small>{{t (print "role." .Admin.Role)}}</small></span></a>
     <form method="post" action="/admin/logout" hx-boost="false" data-logout>
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <button class="sb-link sb-logout" type="submit" title="{{t "nav.logout"}}"><span class="sb-tile">{{icon "log-out"}}</span><span class="sb-label">{{t "nav.logout"}}</span></button>

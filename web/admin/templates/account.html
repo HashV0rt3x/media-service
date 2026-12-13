@@ -1,11 +1,17 @@
 {{define "content"}}
 {{with .Data}}
 <div class="page-head">
-  <div><h1>{{t "account.title"}} <span class="badge role-{{.Role}}">{{t (print "role." .Role)}}</span></h1><p class="subtitle">{{$.Admin.Email}}{{if .TenantName}} · {{.TenantName}}{{end}}</p></div>
+  <div class="page-title"><h1>{{t "account.title"}}</h1></div>
 </div>
-<div class="cols">
-<section class="card" aria-labelledby="interface-h">
-  <h2 id="interface-h">{{t "account.interface"}}</h2>
+<div class="account-grid">
+<section class="card" aria-labelledby="profile-h">
+  <div class="profile">
+    <span class="avatar avatar-xl tone-{{tone $.Admin.ID}}" aria-hidden="true">{{initials $.Admin.Name $.Admin.Email}}</span>
+    <div class="person-text">
+      <h2 id="profile-h">{{or $.Admin.Name $.Admin.Email}}</h2>
+      <span>{{$.Admin.Email}} · {{t (print "role." .Role)}}{{if .TenantName}} · {{.TenantName}}{{end}}</span>
+    </div>
+  </div>
   <div class="form">
     <div class="field"><span class="field-label">{{t "lang.label"}}</span>{{template "lang-switch" $}}</div>
     <form method="post" action="/admin/account/theme" class="field" data-theme-form hx-boost="false">
@@ -19,8 +25,9 @@
     </form>
   </div>
 </section>
-<section class="card">
-  <div class="card-head"><h2>{{t "account.2fa"}}</h2>{{if .TOTPEnabled}}<span class="badge badge-ready">{{t "account.2fa_on"}}</span>{{else if not .PendingKey}}<span class="badge">{{t "account.2fa_off"}}</span>{{end}}</div>
+<div class="account-stack">
+<section class="card" aria-labelledby="totp-h">
+  <div class="card-head"><h2 id="totp-h">{{t "account.2fa"}}</h2>{{if .TOTPEnabled}}<span class="badge badge-ready">{{t "account.2fa_on"}}</span>{{else if not .PendingKey}}<span class="badge">{{t "account.2fa_off"}}</span>{{end}}</div>
   {{if and .TOTPEnabled .Required}}
     <p class="muted">{{t "account.2fa_required"}}</p>
   {{else if .TOTPEnabled}}
@@ -45,12 +52,12 @@
     <p class="muted">{{if .Required}}{{t "account.2fa_required"}}{{else}}{{t "account.2fa_help"}}{{end}}</p>
     <form method="post" action="/admin/account/2fa/start" class="form">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-      <div><button class="btn btn-primary" type="submit">{{t "account.2fa_enable"}}</button></div>
+      <div><button class="btn btn-primary" type="submit">{{icon "shield-check"}}<span>{{t "account.2fa_enable"}}</span></button></div>
     </form>
   {{end}}
 </section>
-<section class="card">
-  <h2>{{t "account.password"}}</h2>
+<section class="card" aria-labelledby="password-h">
+  <h2 id="password-h">{{t "account.password"}}</h2>
   <form method="post" action="/admin/account/password" class="form">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
     <label>{{t "account.current"}}<input type="password" name="current" required autocomplete="current-password"></label>
@@ -60,6 +67,14 @@
     <div><button class="btn btn-primary" type="submit">{{t "common.save"}}</button></div>
   </form>
 </section>
+<section class="card session-card" aria-labelledby="session-h">
+  <div class="session-text"><h2 id="session-h">{{t "account.session"}}</h2><p class="small muted">{{t "account.session_idle" .IdleMinutes}}</p></div>
+  <form method="post" action="/admin/logout" hx-boost="false" data-logout>
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <button class="btn btn-danger" type="submit">{{icon "log-out"}}<span>{{t "nav.logout"}}</span></button>
+  </form>
+</section>
+</div>
 </div>
 {{end}}
 {{end}}

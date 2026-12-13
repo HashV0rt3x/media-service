@@ -181,7 +181,7 @@ def main():
         page.goto(f"{BASE}/admin/tenants")
         tenant_id = href_id(page, f"a.row-link[href$='{tid}']")
         page.goto(f"{BASE}/admin/webhooks")
-        hook = href_id(page, "a.row-link")
+        hook = href_id(page, "a.wh-card")
 
         # ---- users: invite through the UI, accept (password + 2FA), one stays pending -------
         def invite(email, role):

@@ -1,14 +1,14 @@
 {{define "content"}}
 {{with .Data}}
-<p class="crumbs"><a href="/admin/users">{{t "nav.users"}}</a>{{icon "chevron-right"}}<span>{{.User.Email}}</span></p>
 <div class="page-head">
-  <div>
-    <h1>{{or .User.Name .User.Email}} <span class="badge role-{{.User.Role}}">{{t (print "role." .User.Role)}}</span> <span class="badge ustatus-{{.Status}}">{{t (print "ustatus." .Status)}}</span></h1>
+  <div class="page-title">
+    <p class="crumbs"><a href="/admin/users">{{t "nav.users"}}</a>{{icon "chevron-right"}}<span>{{.User.Email}}</span></p>
+    <h1><span class="avatar avatar-lg tone-{{tone .User.ID}}" aria-hidden="true">{{initials .User.Name .User.Email}}</span>{{or .User.Name .User.Email}} <span class="badge role-{{.User.Role}}">{{t (print "role." .User.Role)}}</span> <span class="badge ustatus-{{.Status}}">{{t (print "ustatus." .Status)}}</span></h1>
     <p class="subtitle">{{.User.Email}}{{if .TenantName}} · {{.TenantName}}{{end}}</p>
   </div>
 </div>
 {{with .NewInvite}}
-<section class="card secret-box" role="alert">
+<section class="secret-box" role="alert">
   <h2>{{t "users.invite_title"}} · {{.Email}}</h2>
   <p>{{t "users.invite_help"}}</p>
   <div class="copy-row"><code id="invite-link" class="secret">{{.Link}}</code><button class="btn" type="button" data-copy="#invite-link">{{icon "copy"}}<span>{{t "common.copy"}}</span></button></div>

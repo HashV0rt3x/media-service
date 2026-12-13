@@ -1,12 +1,17 @@
 {{define "content"}}
 {{with .Data}}
-<p class="crumbs"><a href="/admin/tenants">{{t "nav.tenants"}}</a>{{icon "chevron-right"}}<span>{{.Tenant.Name}}</span></p>
-<div class="page-head"><div><h1>{{.Tenant.Name}}</h1><p class="subtitle mono small">{{.Tenant.ID}}</p></div></div>
+<div class="page-head">
+  <div class="page-title">
+    <p class="crumbs"><a href="/admin/tenants">{{t "nav.tenants"}}</a>{{icon "chevron-right"}}<span>{{.Tenant.Name}}</span></p>
+    <h1>{{.Tenant.Name}}</h1>
+    <p class="subtitle mono small">{{.Tenant.ID}}</p>
+  </div>
+</div>
 <div class="stats">
-  <a class="stat card" href="/admin/videos?tenant={{.Tenant.ID}}"><div class="stat-head">{{i3d "videos" 40}}<span class="stat-label">{{t "col.videos"}}</span></div><div class="stat-value">{{.VideoCount}}</div></a>
-  <div class="stat card"><div class="stat-head">{{i3d "storage" 40}}<span class="stat-label">{{t "col.storage"}}</span></div><div class="stat-value">{{bytes .UsedBytes}}</div><div class="stat-sub">{{pct .UsedBytes .Tenant.StorageQuotaBytes}} {{t "tenant.of_quota"}}</div></div>
-  <a class="stat card" href="/admin/apikeys?tenant={{.Tenant.ID}}"><div class="stat-head">{{i3d "apikeys" 40}}<span class="stat-label">{{t "col.keys"}}</span></div><div class="stat-value">{{.APIKeyCount}}</div></a>
-  <a class="stat card" href="/admin/webhooks?tenant={{.Tenant.ID}}"><div class="stat-head">{{i3d "webhooks" 40}}<span class="stat-label">{{t "nav.webhooks"}}</span></div><div class="stat-value">{{.WebhookCount}}</div></a>
+  <a class="stat card" href="/admin/videos?tenant={{.Tenant.ID}}"><span class="stat-label">{{t "col.videos"}}</span><span class="stat-value">{{.VideoCount}}</span></a>
+  <div class="stat card"><span class="stat-label">{{t "col.storage"}}</span><span class="stat-value">{{bytes .UsedBytes}}</span><span class="stat-sub">{{pct .UsedBytes .Tenant.StorageQuotaBytes}} {{t "tenant.of_quota"}}</span></div>
+  <a class="stat card" href="/admin/apikeys?tenant={{.Tenant.ID}}"><span class="stat-label">{{t "col.keys"}}</span><span class="stat-value">{{.APIKeyCount}}</span></a>
+  <a class="stat card" href="/admin/webhooks?tenant={{.Tenant.ID}}"><span class="stat-label">{{t "nav.webhooks"}}</span><span class="stat-value">{{.WebhookCount}}</span></a>
 </div>
 <section class="card">
   <h2>{{t "tenant.settings"}}</h2>

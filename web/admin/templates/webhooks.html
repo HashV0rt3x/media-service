@@ -1,28 +1,31 @@
 {{define "content"}}
 {{with .Data}}
+{{$tn := .Tenant}}
 <div class="page-head">
-  <div><h1>{{t "nav.webhooks"}}</h1><p class="subtitle">{{t "webhooks.help"}}</p></div>
+  <div class="page-title">
+    <p class="crumbs">{{if $tn}}{{$tn.Name}}{{else}}{{t "common.all_tenants"}}{{end}}</p>
+    <h1>{{t "nav.webhooks"}}</h1>
+  </div>
 </div>
-<section class="card">
-  {{if $.Can.tenants}}<form method="get" action="/admin/webhooks" class="filters narrow">
-    <label>{{t "col.tenant"}}<select name="tenant" data-autosubmit><option value="">{{t "common.all"}}</option>{{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-    <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
-  </form>{{end}}
-  {{if .Endpoints}}
-  <div class="table-wrap"><table class="table stack">
-    <thead><tr><th>URL</th>{{if $.Can.tenants}}<th>{{t "col.tenant"}}</th>{{end}}<th>{{t "webhooks.events"}}</th><th class="num">{{t "webhooks.pending"}}</th><th class="num">{{t "webhooks.failed"}}</th><th>{{t "col.created"}}</th></tr></thead>
-    <tbody>{{range .Endpoints}}<tr>
-      <td class="title-cell"><a class="row-link" href="/admin/webhooks/{{.ID}}">{{icon "chevron-right"}}<span class="mono break">{{.Url}}</span></a>{{if not .Enabled}} <span class="badge">{{t "webhooks.disabled"}}</span>{{end}}</td>
-      {{if $.Can.tenants}}<td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>{{end}}
-      <td data-label="{{t "webhooks.events"}}" class="small">{{join .Events ", "}}</td>
-      <td data-label="{{t "webhooks.pending"}}" class="num">{{.PendingCount}}</td>
-      <td data-label="{{t "webhooks.failed"}}" class="num">{{if gt .FailedCount 0}}<span class="badge badge-failed">{{.FailedCount}}</span>{{else}}0{{end}}</td>
-      <td data-label="{{t "col.created"}}" class="nowrap">{{ts .CreatedAt}}</td>
-    </tr>{{end}}</tbody>
-  </table></div>
-  {{else}}
-  <div class="empty">{{i3dl "webhooks" 48}}<p><strong>{{t "common.none"}}</strong></p></div>
+{{if $.Can.tenants}}<form method="get" action="/admin/webhooks" class="filters narrow page-filter">
+  <label>{{t "col.tenant"}}<select name="tenant" data-autosubmit><option value="">{{t "common.all"}}</option>{{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
+</form>{{end}}
+{{/* one card per endpoint: the dot is green when deliveries go through, amber while some wait,
+     red when some failed and grey when the endpoint is off; the line under the events says it in words */}}
+{{if .Endpoints}}
+<div class="wh-grid">
+  {{range .Endpoints}}
+  <a class="card wh-card" href="/admin/webhooks/{{.ID}}">
+    <span class="wh-url"><span class="dot {{if not .Enabled}}dot-off{{else if gt .FailedCount 0}}dot-failed{{else if gt .PendingCount 0}}dot-pending{{else}}dot-ok{{end}}" aria-hidden="true"></span><code>{{.Url}}</code></span>
+    <span class="wh-events">{{if eq .Format "compat"}}<span class="badge key-compat">{{t "keys.type_compat"}}</span>{{end}}{{range .Events}}<span class="tag">{{.}}</span>{{end}}</span>
+    <span class="wh-meta small muted">{{if not .Enabled}}<span class="badge">{{t "webhooks.disabled"}}</span> {{end}}{{t "webhooks.signed"}}{{if .BasicLogin}} · {{t "webhooks.basic"}}{{end}} · {{t "webhooks.pending"}}: {{.PendingCount}} · {{t "webhooks.failed"}}: <span{{if gt .FailedCount 0}} class="tx-danger"{{end}}>{{.FailedCount}}</span>{{if $.Can.tenants}} · {{.TenantName}}{{end}}</span>
+  </a>
   {{end}}
-</section>
+</div>
+{{else}}
+<section class="card"><div class="empty"><span class="empty-tile" aria-hidden="true">{{icon "zap"}}</span><p><strong>{{t "common.none"}}</strong></p></div></section>
+{{end}}
+<p class="small muted">{{t "webhooks.help"}}</p>
 {{end}}
 {{end}}

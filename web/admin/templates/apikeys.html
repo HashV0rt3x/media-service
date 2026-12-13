@@ -1,83 +1,91 @@
 {{define "content"}}
 {{with .Data}}
+{{$tn := .Tenant}}
 <div class="page-head">
-  <div><h1>{{t "nav.apikeys"}}</h1><p class="subtitle">{{t "keys.subtitle"}}</p></div>
+  <div class="page-title">
+    <p class="crumbs">{{if $tn}}{{$tn.Name}}{{else}}{{t "common.all_tenants"}}{{end}}</p>
+    <h1>{{t "nav.apikeys"}}</h1>
+  </div>
+  <div class="page-actions">
+    <a class="btn wide-only" href="#new-compat-form">{{icon "plus"}}<span>{{t "compat.new"}}</span></a>
+    <a class="btn btn-primary" href="#new-key-form">{{icon "plus"}}<span>{{t "keys.new"}}</span></a>
+  </div>
 </div>
 {{if .NewCompat}}
-<section class="card secret-box" role="alert">
+<section class="secret-box" role="alert">
   <h2>{{t "compat.created_title"}}</h2>
   <p>{{t "keys.created_help"}}</p>
   <div class="copy-row"><code id="new-compat" class="secret">{{.NewCompat}}</code><button class="btn" type="button" data-copy="#new-compat">{{icon "copy"}}<span>{{t "common.copy"}}</span></button></div>
 </section>
 {{end}}
 {{if .NewKey}}
-<section class="card secret-box" role="alert">
+<section class="secret-box" role="alert">
   <h2>{{t "keys.created_title"}}</h2>
   <p>{{t "keys.created_help"}}</p>
   <div class="copy-row"><code id="new-key" class="secret">{{.NewKey}}</code><button class="btn" type="button" data-copy="#new-key">{{icon "copy"}}<span>{{t "common.copy"}}</span></button></div>
 </section>
 {{end}}
-<section class="card">
-  {{if $.Can.tenants}}<form method="get" action="/admin/apikeys" class="filters narrow">
-    <label>{{t "col.tenant"}}<select name="tenant" data-autosubmit>
-      <option value="">{{t "common.all"}}</option>
-      {{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}
-    </select></label>
-    <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
-  </form>{{end}}
-  {{if .Keys}}
-  <div class="table-wrap"><table class="table stack">
-    <thead><tr><th>{{t "col.name"}}</th>{{if $.Can.tenants}}<th>{{t "col.tenant"}}</th>{{end}}<th>{{t "keys.prefix"}}</th><th>{{t "col.created"}}</th><th>{{t "keys.last_used"}}</th><th>{{t "col.status"}}</th><th><span class="hide-sm">{{t "common.actions"}}</span></th></tr></thead>
-    <tbody>
-    {{range .Keys}}<tr>
-      <td class="title-cell"><strong>{{or .Name "—"}}</strong></td>
-      {{if $.Can.tenants}}<td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>{{end}}
-      <td data-label="{{t "keys.prefix"}}"><code>msk_{{.Prefix}}_…</code></td>
-      <td data-label="{{t "col.created"}}" class="nowrap">{{ts .CreatedAt}}</td>
-      <td data-label="{{t "keys.last_used"}}" class="nowrap">{{tsp .LastUsedAt}}</td>
-      <td data-label="{{t "col.status"}}">{{if .RevokedAt}}<span class="badge badge-failed">{{t "keys.revoked"}} {{tsp .RevokedAt}}</span>{{else}}<span class="badge badge-ready">{{t "keys.active"}}</span>{{end}}</td>
-      <td class="actions-cell">{{if not .RevokedAt}}<form method="post" action="/admin/apikeys/{{.ID}}/revoke" hx-post="/admin/apikeys/{{.ID}}/revoke" hx-confirm="{{t "keys.revoke_confirm"}}" class="inline">
-        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-danger btn-sm" type="submit">{{t "keys.revoke"}}</button></form>{{end}}</td>
-    </tr>{{end}}
-    </tbody>
-  </table></div>
-  {{else}}
-  <div class="empty">{{i3dl "apikeys" 48}}<p><strong>{{t "common.none"}}</strong></p></div>
-  {{end}}
+{{if $.Can.tenants}}<form method="get" action="/admin/apikeys" class="filters narrow page-filter">
+  <label>{{t "col.tenant"}}<select name="tenant" data-autosubmit>
+    <option value="">{{t "common.all"}}</option>
+    {{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}
+  </select></label>
+  <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
+</form>{{end}}
+{{/* API keys and compatibility tokens in one table: the type column tells them apart */}}
+{{if or .Keys .CompatTokens}}
+<div class="table-card"><table class="table stack">
+  <thead><tr><th>{{t "col.name"}}</th>{{if $.Can.tenants}}<th>{{t "col.tenant"}}</th>{{end}}<th>{{t "keys.key"}}</th><th>{{t "keys.type"}}</th><th>{{t "col.created"}}</th><th>{{t "keys.last_used"}}</th><th><span class="sr-only">{{t "common.actions"}}</span></th></tr></thead>
+  <tbody>
+  {{range .Keys}}<tr{{if .RevokedAt}} class="revoked"{{end}}>
+    <td class="title-cell"><strong>{{or .Name "—"}}</strong></td>
+    {{if $.Can.tenants}}<td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>{{end}}
+    <td data-label="{{t "keys.key"}}"><code>msk_{{.Prefix}}_…</code></td>
+    <td data-label="{{t "keys.type"}}"><span class="badge key-api">{{t "keys.type_api"}}</span></td>
+    <td data-label="{{t "col.created"}}" class="nowrap">{{ts .CreatedAt}}</td>
+    <td data-label="{{t "keys.last_used"}}" class="nowrap">{{tsp .LastUsedAt}}</td>
+    <td class="actions-cell">{{if .RevokedAt}}<span class="badge">{{t "keys.revoked"}} {{tsp .RevokedAt}}</span>{{else}}<form method="post" action="/admin/apikeys/{{.ID}}/revoke" hx-post="/admin/apikeys/{{.ID}}/revoke" hx-confirm="{{t "keys.revoke_confirm"}}" class="inline">
+      <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-danger btn-sm" type="submit">{{t "keys.revoke"}}</button></form>{{end}}</td>
+  </tr>{{end}}
+  {{range .CompatTokens}}<tr{{if .RevokedAt}} class="revoked"{{end}}>
+    <td class="title-cell"><strong>{{or .Name "—"}}</strong>{{if .CreatedBy}}<span class="mono">{{.CreatedBy}}</span>{{end}}</td>
+    {{if $.Can.tenants}}<td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>{{end}}
+    <td data-label="{{t "keys.key"}}"><span class="muted">UUID</span></td>
+    <td data-label="{{t "keys.type"}}"><span><span class="badge key-compat">{{t "keys.type_compat"}}</span> <span class="scopes">{{range .Scopes}}<span class="tag">{{.}}</span>{{end}}</span></span></td>
+    <td data-label="{{t "col.created"}}" class="nowrap">{{ts .CreatedAt}}</td>
+    <td data-label="{{t "keys.last_used"}}" class="nowrap">{{tsp .LastUsedAt}}</td>
+    <td class="actions-cell">{{if .RevokedAt}}<span class="badge">{{t "keys.revoked"}} {{tsp .RevokedAt}}</span>{{else}}<form method="post" action="/admin/apikeys/compat/{{.ID}}/revoke" hx-post="/admin/apikeys/compat/{{.ID}}/revoke" hx-confirm="{{t "keys.revoke_confirm"}}" class="inline">
+      <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-danger btn-sm" type="submit">{{t "keys.revoke"}}</button></form>{{end}}</td>
+  </tr>{{end}}
+  </tbody>
+</table></div>
+{{else}}
+<section class="card"><div class="empty"><span class="empty-tile" aria-hidden="true">{{icon "key-round"}}</span><p><strong>{{t "common.none"}}</strong></p></div></section>
+{{end}}
+{{with $tn}}
+<section class="card" aria-labelledby="domains-title">
+  <h2 id="domains-title">{{t "keys.domains"}}</h2>
+  {{if .AllowedDomains}}<ul class="chips">{{range .AllowedDomains}}<li>{{.}}</li>{{end}}</ul>
+  <p class="small muted">{{t "keys.domains_help"}}</p>
+  {{else}}<p class="small muted">{{t "keys.domains_none"}}</p>{{end}}
+  <p class="small">{{if $.Can.tenants}}<a href="/admin/tenants/{{.ID}}">{{t "keys.domains_edit"}}</a>{{else}}<span class="muted">{{t "keys.domains_ask"}}</span>{{end}}</p>
 </section>
-<section class="card">
-  <h2>{{t "keys.create"}}</h2>
-  <form method="post" action="/admin/apikeys" class="form grid2">
+{{end}}
+<div class="cols">
+<section class="card" id="new-key-form" aria-labelledby="new-key-title">
+  <h2 id="new-key-title">{{t "keys.create"}}</h2>
+  <p class="muted">{{t "keys.subtitle"}}</p>
+  <form method="post" action="/admin/apikeys" class="form">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
     {{if $.Can.tenants}}<label>{{t "col.tenant"}}<select name="tenant_id" required>{{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
     <label>{{t "col.name"}}<input name="name" maxlength="100" placeholder="backend-prod"></label>
     <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "common.create"}}</button></div>
   </form>
 </section>
-<section class="card">
-  <h2>{{t "compat.title"}}</h2>
+<section class="card" id="new-compat-form" aria-labelledby="new-compat-title">
+  <h2 id="new-compat-title">{{t "compat.title"}}</h2>
   <p class="muted">{{t "compat.help"}}</p>
-  {{if .CompatTokens}}
-  <div class="table-wrap"><table class="table stack">
-    <thead><tr><th>{{t "col.name"}}</th>{{if $.Can.tenants}}<th>{{t "col.tenant"}}</th>{{end}}<th>{{t "compat.scopes"}}</th><th>{{t "col.created"}}</th><th>{{t "keys.last_used"}}</th><th>{{t "col.status"}}</th><th><span class="hide-sm">{{t "common.actions"}}</span></th></tr></thead>
-    <tbody>
-    {{range .CompatTokens}}<tr>
-      <td class="title-cell"><strong>{{or .Name "—"}}</strong>{{if .CreatedBy}}<div class="muted small">{{.CreatedBy}}</div>{{end}}</td>
-      {{if $.Can.tenants}}<td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>{{end}}
-      <td data-label="{{t "compat.scopes"}}">{{range .Scopes}}<span class="badge">{{.}}</span> {{end}}</td>
-      <td data-label="{{t "col.created"}}" class="nowrap">{{ts .CreatedAt}}</td>
-      <td data-label="{{t "keys.last_used"}}" class="nowrap">{{tsp .LastUsedAt}}</td>
-      <td data-label="{{t "col.status"}}">{{if .RevokedAt}}<span class="badge badge-failed">{{t "keys.revoked"}} {{tsp .RevokedAt}}</span>{{else}}<span class="badge badge-ready">{{t "keys.active"}}</span>{{end}}</td>
-      <td class="actions-cell">{{if not .RevokedAt}}<form method="post" action="/admin/apikeys/compat/{{.ID}}/revoke" hx-post="/admin/apikeys/compat/{{.ID}}/revoke" hx-confirm="{{t "keys.revoke_confirm"}}" class="inline">
-        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-danger btn-sm" type="submit">{{t "keys.revoke"}}</button></form>{{end}}</td>
-    </tr>{{end}}
-    </tbody>
-  </table></div>
-  {{else}}
-  <div class="empty"><p><strong>{{t "common.none"}}</strong></p></div>
-  {{end}}
-  <h3>{{t "compat.create"}}</h3>
-  <form method="post" action="/admin/apikeys/compat" class="form grid2">
+  <form method="post" action="/admin/apikeys/compat" class="form">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
     {{if $.Can.tenants}}<label>{{t "col.tenant"}}<select name="tenant_id" required>{{$sel := .TenantID}}{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $sel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
     <label>{{t "col.name"}}<input name="name" maxlength="100" placeholder="lms-migration"></label>
@@ -86,8 +94,9 @@
       <label class="check"><input type="checkbox" name="scope" value="write" checked> {{t "compat.scope_write"}}</label>
       <label class="check"><input type="checkbox" name="scope" value="delete" checked> {{t "compat.scope_delete"}}</label>
     </fieldset>
-    <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "common.create"}}</button></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "compat.create"}}</button></div>
   </form>
 </section>
+</div>
 {{end}}
 {{end}}

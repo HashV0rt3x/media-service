@@ -38,12 +38,13 @@ type inviteInfo struct {
 }
 
 type usersView struct {
-	Users     []db.ListUsersRow
-	Tenants   []db.AdminTenantStatsRow
-	Roles     []string // roles the current user may assign
-	Platform  bool     // the current user is a platform_admin (tenant column, tenant choice)
-	NewInvite *inviteInfo
-	Form      struct{ Email, Name, Role, TenantID string }
+	Users      []db.ListUsersRow
+	Tenants    []db.AdminTenantStatsRow
+	Roles      []string // roles the current user may assign
+	Platform   bool     // the current user is a platform_admin (tenant column, tenant choice)
+	TenantName string   // the tenant of a tenant admin (page header)
+	NewInvite  *inviteInfo
+	Form       struct{ Email, Name, Role, TenantID string }
 }
 
 func (s *Server) assignableRoles(r *http.Request) []string {
@@ -60,8 +61,13 @@ func (s *Server) usersData(r *http.Request) (usersView, error) {
 	if v.Users, err = s.q.ListUsers(r.Context(), scope); err != nil {
 		return v, err
 	}
-	v.Tenants, err = s.q.AdminTenantStats(r.Context(), scope)
-	return v, err
+	if v.Tenants, err = s.q.AdminTenantStats(r.Context(), scope); err != nil {
+		return v, err
+	}
+	if scope != nil && len(v.Tenants) > 0 {
+		v.TenantName = v.Tenants[0].Name
+	}
+	return v, nil
 }
 
 func (s *Server) usersPage(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"fmt"
+	"hash/fnv"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -137,6 +138,13 @@ func initials(name, email string) string {
 		}
 	}
 	return string(out)
+}
+
+// avatarTone picks one of the avatar colours (.tone-0 … .tone-5) for an id, the same every time.
+func avatarTone(id string) int {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(id))
+	return int(h.Sum32() % 6)
 }
 
 func themeOf(a *db.Admin) string {
