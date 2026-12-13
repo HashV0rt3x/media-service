@@ -1,43 +1,46 @@
 {{define "content"}}
 {{with .Data}}
 <div class="page-head">
-  <div>
+  <div class="page-title">
+    <p class="crumbs">{{or .TenantName (t "common.all_tenants")}} · {{longdate .Now}}</p>
     <h1>{{t "nav.overview"}}</h1>
-    <p class="subtitle">{{t "ov.subtitle"}}</p>
   </div>
   {{if $.Can.upload}}<div class="page-actions">
-    <a class="btn btn-primary" href="/admin/upload">{{icon "upload"}}<span>{{t "nav.upload"}}</span></a>
+    <a class="btn btn-primary" href="/admin/upload">{{icon "upload"}}<span>{{t "ov.upload"}}</span></a>
   </div>{{end}}
 </div>
 
 <div class="stats">
   <a class="stat card" href="/admin/videos">
-    <div class="stat-head">{{i3d "videos" 40}}<span class="stat-label">{{t "ov.videos"}}</span></div>
-    <div><div class="stat-value">{{.Total}}</div></div>
+    <span class="stat-label">{{t "ov.videos"}}</span>
+    <span class="stat-value">{{.Total}}</span>
+    <span class="stat-sub">{{t "ov.ready_n" .Ready}}</span>
   </a>
   <a class="stat card{{if gt .Failures24h 0}} stat-warn{{end}}" href="/admin/videos?status=failed">
-    <div class="stat-head">{{i3d "failures" 40}}<span class="stat-label">{{t "ov.failures24h"}}</span></div>
-    <div><div class="stat-value">{{.Failures24h}}</div></div>
+    <span class="stat-label">{{t "ov.failures"}}</span>
+    <span class="stat-value">{{.Failures24h}}</span>
+    <span class="stat-sub">{{t "ov.last24h"}}</span>
   </a>
   <div class="stat card{{if gt .QueueWaiting 10}} stat-warn{{end}}">
-    <div class="stat-head">{{i3d "queue" 40}}<span class="stat-label">{{t "ov.queue_waiting"}}</span></div>
-    <div><div class="stat-value">{{.QueueWaiting}}</div></div>
+    <span class="stat-label">{{t "ov.queue_waiting"}}</span>
+    <span class="stat-value">{{.QueueWaiting}}</span>
+    <span class="stat-sub">{{t "ov.running_n" .QueueRunning}}</span>
   </div>
   <div class="stat card">
-    <div class="stat-head">{{i3d "storage" 40}}<span class="stat-label">{{t "ov.storage"}}</span></div>
-    <div><div class="stat-value">{{bytes (add64 .SourceBytes .HLSBytes)}}</div>
-    <div class="stat-sub">{{t "ov.hls"}} {{bytes .HLSBytes}} · {{t "ov.sources"}} {{bytes .SourceBytes}}</div></div>
+    <span class="stat-label">{{t "ov.storage"}}</span>
+    <span class="stat-value">{{bytes (add64 .SourceBytes .HLSBytes)}}</span>
+    <span class="stat-sub">{{t "ov.storage_note" (bytes .SourceBytes) (bytes .HLSBytes)}}</span>
   </div>
   {{if $.Can.tenants}}<a class="stat card" href="/admin/tenants">
-    <div class="stat-head">{{i3d "tenants" 40}}<span class="stat-label">{{t "ov.tenants"}}</span></div>
-    <div><div class="stat-value">{{.Tenants}}</div>
-    <div class="stat-sub">{{.ActiveAPIKeys}} {{t "ov.active_keys"}}</div></div>
+    <span class="stat-label">{{t "ov.tenants"}}</span>
+    <span class="stat-value">{{.Tenants}}</span>
+    <span class="stat-sub">{{.ActiveAPIKeys}} {{t "ov.active_keys"}}</span>
   </a>{{end}}
 </div>
 
-<div class="cols">
-  <section class="card">
-    <h2>{{t "ov.by_status"}}</h2>
+<div class="ov-row">
+  <section class="card ov-status" aria-labelledby="ov-status-h">
+    <h2 id="ov-status-h">{{t "ov.by_status"}}</h2>
     {{$total := .Total}}
     <ul class="bars">
       {{range .Statuses}}<li>
@@ -47,44 +50,40 @@
       </li>{{else}}<li class="muted">{{t "common.none"}}</li>{{end}}
     </ul>
   </section>
-  <section class="card">
-    <h2>{{t "ov.queue"}}</h2>
-    <table class="table">
-      <thead><tr><th>{{t "col.queue"}}</th><th>{{t "col.state"}}</th><th class="num">{{t "col.count"}}</th></tr></thead>
-      <tbody>
-      {{range .Queue}}<tr><td>{{.Queue}}</td><td><span class="badge">{{.State}}</span></td><td class="num">{{.N}}</td></tr>
-      {{else}}<tr><td colspan="3" class="muted">{{t "ov.queue_empty"}}</td></tr>{{end}}
-      </tbody>
-    </table>
+  <section class="card ov-jobs" aria-labelledby="ov-jobs-h">
+    <h2 id="ov-jobs-h">{{t "ov.jobs"}}</h2>
+    <p class="small muted tnum">{{t "ov.jobs_summary" .QueueWaiting .QueueRunning .QueueLater}}</p>
+    {{if or .Working .Waiting .Recent}}
+    <ul class="jobs">
+      {{range .Working}}<li><span class="dot dot-work" aria-hidden="true"></span><span class="job-text"><span class="job-title">{{or .Title .ID}}</span><span class="sub">{{t "ov.transcoding"}}{{if $.Can.tenants}} · {{.TenantName}}{{end}}</span></span><a href="/admin/videos/{{.ID}}" aria-label="{{t "common.open"}}: {{or .Title .ID}}">{{t "common.open"}}</a></li>
+      {{end}}{{range .Waiting}}<li><span class="dot dot-off" aria-hidden="true"></span><span class="job-text"><span class="job-title">{{or .Title .ID}}</span><span class="sub">{{if eq .Status "uploaded"}}{{t "ov.waiting_worker"}}{{else}}{{t "ov.uploading"}}{{end}}{{if $.Can.tenants}} · {{.TenantName}}{{end}}</span></span><a href="/admin/videos/{{.ID}}" aria-label="{{t "common.open"}}: {{or .Title .ID}}">{{t "common.open"}}</a></li>
+      {{end}}{{range .Recent}}<li><span class="dot dot-failed" aria-hidden="true"></span><span class="job-text"><span class="job-title">{{or .Title .ID}}</span><span class="sub" title="{{derefs .FailureReason}}"><span class="tx-danger">{{t "ov.failed"}}</span>{{with derefs .FailureReason}}: {{.}}{{end}}{{if $.Can.tenants}} · {{.TenantName}}{{end}}</span></span><a href="/admin/videos/{{.ID}}" aria-label="{{t "common.open"}}: {{or .Title .ID}}">{{t "common.open"}}</a></li>
+      {{end}}
+    </ul>
+    {{if gt .Failures24h (len .Recent)}}<p class="small"><a href="/admin/videos?status=failed">{{t "ov.all_failures"}} ({{.Failures24h}})</a></p>{{end}}
+    {{else}}
+    <div class="empty"><span class="empty-tile tile-ok" aria-hidden="true">{{icon "circle-check"}}</span><p>{{t "ov.all_good"}}</p></div>
+    {{end}}
   </section>
 </div>
 
-<section class="card">
-  <h2>{{t "ov.recent_failures"}}</h2>
-  {{if .Recent}}
-  <div class="table-wrap"><table class="table stack">
-    <thead><tr><th>{{t "col.video"}}</th><th>{{t "col.tenant"}}</th><th>{{t "col.reason"}}</th><th>{{t "col.when"}}</th></tr></thead>
-    <tbody>
-    {{range .Recent}}<tr>
-      <td data-label="{{t "col.video"}}"><a href="/admin/videos/{{.ID}}">{{or .Title .ID}}</a></td>
-      <td data-label="{{t "col.tenant"}}">{{.TenantName}}</td>
-      <td data-label="{{t "col.reason"}}" class="reason"><div class="clamp" title="{{derefs .FailureReason}}">{{derefs .FailureReason}}</div></td>
-      <td data-label="{{t "col.when"}}" class="nowrap">{{ts .UpdatedAt}}</td>
-    </tr>{{end}}
-    </tbody>
-  </table></div>
-  {{else}}
-  <div class="empty">{{i3dl "all-good" 48}}<p>{{t "ov.no_failures"}}</p></div>
-  {{end}}
+{{if .Activity}}
+<section class="card" aria-labelledby="ov-activity-h">
+  <div class="card-head"><h2 id="ov-activity-h">{{t "ov.activity"}}</h2><a class="small" href="/admin/audit">{{t "nav.audit"}}</a></div>
+  <ul class="activity">
+    {{range .Activity}}<li{{if not .Success}} class="failed"{{end}}><span class="act-time tnum">{{shortts .CreatedAt}}</span><span class="act-text"><span class="act-who">{{or .AdminEmail "—"}}</span> <code class="act">{{.Action}}</code>{{if not .Success}} <strong class="tx-danger">{{t "audit.failed"}}</strong>{{end}}</span></li>
+    {{end}}
+  </ul>
 </section>
+{{end}}
 
 {{if and .GrafanaURL $.Can.tenants}}
-<section class="card">
-  <h2>{{t "ov.dashboards"}}</h2>
+<section class="card" aria-labelledby="ov-grafana-h">
+  <h2 id="ov-grafana-h">{{t "ov.dashboards"}}</h2>
   <div class="link-tiles">
-    <a href="{{.GrafanaURL}}/d/media-service-pilot" rel="noopener noreferrer" target="_blank">{{i3dl "overview" 24}}<span>{{t "ov.grafana_pilot"}}</span>{{icon "external-link"}}</a>
-    <a href="{{.GrafanaURL}}/alerting/list" rel="noopener noreferrer" target="_blank">{{i3dl "failures" 24}}<span>{{t "ov.grafana_alerts"}}</span>{{icon "external-link"}}</a>
-    <a href="{{.GrafanaURL}}/explore" rel="noopener noreferrer" target="_blank">{{i3dl "audit" 24}}<span>{{t "ov.grafana_logs"}}</span>{{icon "external-link"}}</a>
+    <a href="{{.GrafanaURL}}/d/media-service-pilot" rel="noopener noreferrer" target="_blank">{{icon "layout-grid"}}<span>{{t "ov.grafana_pilot"}}</span>{{icon "external-link"}}</a>
+    <a href="{{.GrafanaURL}}/alerting/list" rel="noopener noreferrer" target="_blank">{{icon "triangle-alert"}}<span>{{t "ov.grafana_alerts"}}</span>{{icon "external-link"}}</a>
+    <a href="{{.GrafanaURL}}/explore" rel="noopener noreferrer" target="_blank">{{icon "list"}}<span>{{t "ov.grafana_logs"}}</span>{{icon "external-link"}}</a>
   </div>
 </section>
 {{end}}

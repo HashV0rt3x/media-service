@@ -82,7 +82,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"nav.expand": "Yon panelni ochish", "nav.collapse_short": "Yig'ish",
 		"theme.label": "Mavzu", "theme.system": "Tizim", "theme.light": "Yorug'", "theme.dark": "Qorong'i",
 		"account.interface": "Interfeys", "lang.label": "Til",
-		"ov.subtitle": "Tizim holati bir qarashda", "videos.subtitle": "Barcha tenantlarning videolari",
+		"videos.subtitle":  "Barcha tenantlarning videolari",
 		"videos.none_help": "Filtrlarni o'zgartiring yoki yangi video yuklang.",
 		"login.title":      "Admin panelga kirish", "login.email": "Email", "login.password": "Parol", "login.submit": "Kirish",
 		"login.welcome": "Xush kelibsiz", "login.back": "Orqaga",
@@ -112,8 +112,8 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"common.delete": "O'chirish", "common.copy": "Nusxalash", "common.filter": "Filtrlash", "common.search": "Qidirish",
 		"common.from": "Dan", "common.to": "Gacha", "common.older": "Eskiroqlar",
 
-		"col.status": "Holat", "col.count": "Soni", "col.queue": "Navbat", "col.state": "Holat", "col.video": "Video",
-		"col.tenant": "Tenant", "col.reason": "Sabab", "col.when": "Vaqt", "col.name": "Nomi", "col.domains": "Domenlar",
+		"col.status": "Holat", "col.state": "Holat",
+		"col.tenant": "Tenant", "col.when": "Vaqt", "col.name": "Nomi", "col.domains": "Domenlar",
 		"col.videos": "Videolar", "col.storage": "Joy", "col.keys": "Faol kalitlar", "col.created": "Yaratilgan",
 		"col.updated": "Yangilangan", "col.title": "Sarlavha", "col.duration": "Davomiyligi", "col.size": "Hajmi",
 
@@ -122,10 +122,9 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"status.partial": "Qisman", "status.deleted": "O'chirilgan",
 		"wh.pending": "kutilmoqda", "wh.succeeded": "yetkazildi", "wh.failed": "xato",
 
-		"ov.videos": "Videolar", "ov.failures24h": "Xatolar (24 soat)", "ov.queue_waiting": "Navbatda kutayotgan",
-		"ov.storage": "Band joy", "ov.hls": "HLS", "ov.sources": "asl fayllar", "ov.tenants": "Tenantlar",
-		"ov.active_keys": "faol API kalit", "ov.by_status": "Holat bo'yicha videolar", "ov.queue": "Ish navbati",
-		"ov.queue_empty": "Navbat bo'sh.", "ov.recent_failures": "So'nggi xatolar (24 soat)", "ov.no_failures": "So'nggi 24 soatda xato yo'q.",
+		"ov.videos": "Videolar", "ov.queue_waiting": "Navbatda kutayotgan",
+		"ov.storage": "Band joy", "ov.tenants": "Tenantlar",
+		"ov.active_keys": "faol API kalit", "ov.by_status": "Holat bo'yicha videolar",
 		"ov.dashboards": "Grafana dashboardlari", "ov.grafana_pilot": "Pilot ko'rsatkichlari", "ov.grafana_alerts": "Ogohlantirishlar",
 		"ov.grafana_logs": "Loglar (Loki)",
 
@@ -279,7 +278,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"nav.expand": "Expand sidebar", "nav.collapse_short": "Collapse",
 		"theme.label": "Theme", "theme.system": "System", "theme.light": "Light", "theme.dark": "Dark",
 		"account.interface": "Interface", "lang.label": "Language",
-		"ov.subtitle": "System health at a glance", "videos.subtitle": "Videos across all tenants",
+		"videos.subtitle":  "Videos across all tenants",
 		"videos.none_help": "Change the filters or upload a new video.",
 		"login.title":      "Admin sign-in", "login.email": "Email", "login.password": "Password", "login.submit": "Sign in",
 		"login.welcome": "Welcome", "login.back": "Back",
@@ -309,8 +308,8 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"common.delete": "Delete", "common.copy": "Copy", "common.filter": "Filter", "common.search": "Search",
 		"common.from": "From", "common.to": "To", "common.older": "Older",
 
-		"col.status": "Status", "col.count": "Count", "col.queue": "Queue", "col.state": "State", "col.video": "Video",
-		"col.tenant": "Tenant", "col.reason": "Reason", "col.when": "When", "col.name": "Name", "col.domains": "Domains",
+		"col.status": "Status", "col.state": "State",
+		"col.tenant": "Tenant", "col.when": "When", "col.name": "Name", "col.domains": "Domains",
 		"col.videos": "Videos", "col.storage": "Storage", "col.keys": "Active keys", "col.created": "Created",
 		"col.updated": "Updated", "col.title": "Title", "col.duration": "Duration", "col.size": "Size",
 
@@ -319,10 +318,9 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"status.partial": "Partial", "status.deleted": "Deleted",
 		"wh.pending": "pending", "wh.succeeded": "delivered", "wh.failed": "failed",
 
-		"ov.videos": "Videos", "ov.failures24h": "Failures (24 h)", "ov.queue_waiting": "Jobs waiting",
-		"ov.storage": "Storage used", "ov.hls": "HLS", "ov.sources": "sources", "ov.tenants": "Tenants",
-		"ov.active_keys": "active API keys", "ov.by_status": "Videos by status", "ov.queue": "Job queue",
-		"ov.queue_empty": "The queue is empty.", "ov.recent_failures": "Recent failures (24 h)", "ov.no_failures": "No failures in the last 24 hours.",
+		"ov.videos": "Videos", "ov.queue_waiting": "Jobs waiting",
+		"ov.storage": "Storage used", "ov.tenants": "Tenants",
+		"ov.active_keys": "active API keys", "ov.by_status": "Videos by status",
 		"ov.dashboards": "Grafana dashboards", "ov.grafana_pilot": "Pilot metrics", "ov.grafana_alerts": "Alerts",
 		"ov.grafana_logs": "Logs (Loki)",
 
@@ -533,6 +531,8 @@ func funcsFor(lang string) template.FuncMap {
 		"icon":     icon,
 		"initials": initials,
 		"tone":     avatarTone,
+		"longdate": func(t time.Time) string { return longDate(lang, t) },
+		"shortts":  func(t time.Time) string { return shortTime(t, time.Now()) },
 		"left": func(t *time.Time) string { // "47 soat qoldi" until t, "" once it has passed
 			if t == nil {
 				return ""

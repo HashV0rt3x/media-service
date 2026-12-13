@@ -54,19 +54,36 @@ type queueRow struct {
 type overviewView struct {
 	Statuses      []db.AdminVideoStatusCountsRow
 	Total         int64
+	Ready         int64 // ready videos, with every rendition or not yet
 	Failures24h   int64
-	Recent        []db.AdminRecentFailuresRow
+	Recent        []db.AdminRecentFailuresRow // failed in the last 24 h, newest first (a few)
+	Working       []db.AdminSearchVideosRow   // being transcoded, newest first (a few)
+	Waiting       []db.AdminSearchVideosRow   // uploaded and waiting for a worker, or still uploading (a few)
+	Activity      []db.AdminAuditLog          // the newest audit entries; nil without the audit permission
 	Queue         []queueRow
 	QueueWaiting  int64
+	QueueRunning  int64
+	QueueLater    int64 // retryable or scheduled: they run later
 	SourceBytes   int64
 	HLSBytes      int64
 	GrafanaURL    string
 	Tenants       int
 	ActiveAPIKeys int64
+	TenantName    string    // the tenant of a tenant user (page header); "" for a platform admin
+	Now           time.Time // the day in the page header
 }
 
+// Lists on the overview stay short: the Videos and Audit pages have the rest.
+const (
+	overviewWorking  = 5
+	overviewWaiting  = 3
+	overviewFailures = 5
+	overviewActivity = 6
+)
+
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
-	v, err := s.overviewData(r.Context(), s.scope(r))
+	sess, _ := sessionFrom(r.Context())
+	v, err := s.overviewData(r.Context(), s.scope(r), can(&sess.Admin, permViewAudit))
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -76,22 +93,49 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "overview", pd)
 }
 
-// overviewData collects the dashboard numbers for a scope (nil = all tenants).
-func (s *Server) overviewData(ctx context.Context, scope *string) (overviewView, error) {
-	v := overviewView{GrafanaURL: strings.TrimRight(s.Config.GrafanaURL, "/")}
+// overviewData collects the dashboard numbers for a scope (nil = all tenants); the newest audit
+// entries only with withAudit (the user may read the audit log).
+func (s *Server) overviewData(ctx context.Context, scope *string, withAudit bool) (overviewView, error) {
+	v := overviewView{GrafanaURL: strings.TrimRight(s.Config.GrafanaURL, "/"), Now: s.Now()}
 	var err error
 	if v.Statuses, err = s.q.AdminVideoStatusCounts(ctx, scope); err != nil {
 		return v, err
 	}
+	byStatus := map[string]int64{}
 	for _, st := range v.Statuses {
 		v.Total += st.N
+		byStatus[st.Status] += st.N
 	}
+	v.Ready = byStatus["ready"]
 	since := s.Now().Add(-24 * time.Hour)
 	if v.Failures24h, err = s.q.AdminCountFailuresSince(ctx, db.AdminCountFailuresSinceParams{Since: since, TenantID: scope}); err != nil {
 		return v, err
 	}
 	if v.Recent, err = s.q.AdminRecentFailures(ctx, db.AdminRecentFailuresParams{Since: since, TenantID: scope}); err != nil {
 		return v, err
+	}
+	v.Recent = v.Recent[:min(len(v.Recent), overviewFailures)]
+	// The newest videos in a state, asked for only when the counts above say there are some.
+	newest := func(status string, n int) ([]db.AdminSearchVideosRow, error) {
+		if byStatus[status] == 0 || n <= 0 {
+			return nil, nil
+		}
+		return s.q.AdminSearchVideos(ctx, db.AdminSearchVideosParams{TenantID: scope, Status: &status, Lim: int32(n)}) // #nosec G115 -- small constants
+	}
+	if v.Working, err = newest("processing", overviewWorking); err != nil {
+		return v, err
+	}
+	for _, st := range []string{"uploaded", "uploading"} {
+		rows, err := newest(st, overviewWaiting-len(v.Waiting))
+		if err != nil {
+			return v, err
+		}
+		v.Waiting = append(v.Waiting, rows...)
+	}
+	if withAudit {
+		if v.Activity, err = s.q.ListAudit(ctx, db.ListAuditParams{Lim: overviewActivity, TenantID: scope}); err != nil {
+			return v, err
+		}
 	}
 	// Jobs belong to a tenant through their video or webhook delivery; tenant users see only theirs.
 	rows, err := s.Pool.Query(ctx, `SELECT j.queue, j.state::text, count(*) FROM river_job j
@@ -109,8 +153,13 @@ func (s *Server) overviewData(ctx context.Context, scope *string) (overviewView,
 			rows.Close()
 			return v, err
 		}
-		if q.State == "available" {
+		switch q.State {
+		case "available":
 			v.QueueWaiting += q.N
+		case "running":
+			v.QueueRunning += q.N
+		default: // retryable, scheduled
+			v.QueueLater += q.N
 		}
 		v.Queue = append(v.Queue, q)
 	}
@@ -130,6 +179,9 @@ func (s *Server) overviewData(ctx context.Context, scope *string) (overviewView,
 	v.Tenants = len(ts)
 	for _, t := range ts {
 		v.ActiveAPIKeys += t.ActiveKeys
+	}
+	if scope != nil && len(ts) > 0 {
+		v.TenantName = ts[0].Name
 	}
 	return v, nil
 }

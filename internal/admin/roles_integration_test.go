@@ -294,6 +294,10 @@ func TestNavigationFollowsRole(t *testing.T) {
 		"platform": {"/admin/tenants", "/admin/users"},
 	} {
 		_, page := f.browsers[role].get("/admin/")
+		// the overview's recent activity comes from the audit log: only for those who may read it
+		if got := strings.Contains(page, `id="ov-activity-h"`); got != rolePermsWant[role]["audit"] {
+			t.Errorf("%s: recent activity shown = %v", role, got)
+		}
 		nav := page[strings.Index(page, `class="sb-nav"`):strings.Index(page, `class="sb-foot"`)]
 		for _, h := range want {
 			if !strings.Contains(nav, `href="`+h+`"`) {

@@ -221,3 +221,30 @@ func TestParseDateInPanelZone(t *testing.T) {
 		}
 	}
 }
+
+func TestLongDateAndShortTime(t *testing.T) {
+	for _, tt := range []struct {
+		at       time.Time
+		uz, en   string
+		short    string // shortTime(at, now)
+		nowUTC   time.Time
+		descript string
+	}{
+		{time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC), "Shanba, 12-dekabr", "Saturday, 12 December", "15:00",
+			time.Date(2026, 12, 12, 11, 0, 0, 0, time.UTC), "same day in Tashkent"},
+		{time.Date(2026, 12, 12, 19, 30, 0, 0, time.UTC), "Yakshanba, 13-dekabr", "Sunday, 13 December", "00:30",
+			time.Date(2026, 12, 13, 6, 0, 0, 0, time.UTC), "already the next day in Tashkent"},
+		{time.Date(2026, 1, 5, 18, 59, 0, 0, time.UTC), "Dushanba, 5-yanvar", "Monday, 5 January", "2026-01-05",
+			time.Date(2026, 1, 5, 19, 0, 0, 0, time.UTC), "a minute before midnight, seen after it"},
+	} {
+		if got := longDate("uz", tt.at); got != tt.uz {
+			t.Errorf("%s: longDate uz = %q, want %q", tt.descript, got, tt.uz)
+		}
+		if got := longDate("en", tt.at); got != tt.en {
+			t.Errorf("%s: longDate en = %q, want %q", tt.descript, got, tt.en)
+		}
+		if got := shortTime(tt.at, tt.nowUTC); got != tt.short {
+			t.Errorf("%s: shortTime = %q, want %q", tt.descript, got, tt.short)
+		}
+	}
+}
