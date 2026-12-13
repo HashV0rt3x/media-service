@@ -175,6 +175,37 @@ e2e: ## Browser e2e of the embed player, one container per browser (MEDIA_API_KE
 	    $(E2E_IMAGE) python3 /e2e/player_e2e.py >/dev/null || { echo "FAIL $$b"; exit 1; }; echo "ok   $$b"; \
 	done
 
+# The admin panel's browser suites, each on its own isolated stack (e2e/run_admin_stack.sh: a
+# throwaway Postgres container, api, a worker for the suites that transcode, a TLS proxy; never the
+# dev stack or its database) in Chrome, Firefox and WebKit from the localhost/media-e2e:latest
+# image (e2e/Containerfile; podman). Not in CI: about 30 minutes. The stacks share fixed ports and
+# a container name, so run one at a time. Pick suites with E2E_ADMIN="finder views", browsers with
+# BROWSERS="chrome webkit". Each suite's log and its api's warnings and errors (<suite>-api.log,
+# for a failure that does not repeat) are in $(E2E_ADMIN_WORK)/logs.
+E2E_ADMIN      ?= finder views upload_manager folder_upload sidecar_upload admin test_links oqim brand
+E2E_ADMIN_WORK ?= $(HOME)/.cache/media-e2e-admin
+
+.PHONY: e2e-admin
+e2e-admin: ## Admin panel browser suites on isolated stacks (not in CI; E2E_ADMIN=…, BROWSERS=…)
+	@fx=$(E2E_ADMIN_WORK)/fixture; mkdir -p "$$fx" $(E2E_ADMIN_WORK)/logs; \
+	[ -d "$$fx/Kurs" ] || python3 -I e2e/make_folder_fixture.py "$$fx" >/dev/null || exit 1; \
+	[ -d "$$fx/Tillar" ] || python3 -I e2e/make_sidecar_fixture.py "$$fx" >/dev/null || exit 1; \
+	failed=; for s in $(E2E_ADMIN); do \
+	  case $$s in \
+	    finder|views) set -- SEED_SQL=e2e/finder_seed.sql;; \
+	    upload_manager) set -- MBPS=4;; \
+	    folder_upload|sidecar_upload|test_links) set -- WORKER=1;; \
+	    admin) set -- WORKER=1 SEED_SQL=e2e/admin_seed.sql;; \
+	    brand) set -- "BRAND_NAME=Sinov Markaz" BRAND_LOGO_FILE=$(CURDIR)/e2e/brand_probe.svg "E2E_ARGS=Sinov Markaz";; \
+	    *) set --;; \
+	  esac; \
+	  log=$(E2E_ADMIN_WORK)/logs/$$s.log; \
+	  if env WORK=$(E2E_ADMIN_WORK) "$$@" e2e/run_admin_stack.sh e2e/$${s}_e2e.py >"$$log" 2>&1; then \
+	    echo "ok   $$s ($$(grep -c '^# ok' "$$log") checks)"; \
+	  else echo "FAIL $$s (log: $$log)"; grep -E '^(== |# FAIL)' "$$log" | head -20; failed="$$failed $$s"; fi; \
+	  cp $(E2E_ADMIN_WORK)/api.log $(E2E_ADMIN_WORK)/logs/$$s-api.log 2>/dev/null || true; \
+	done; [ -z "$$failed" ] || { echo "failed:$$failed"; exit 1; }
+
 .PHONY: loadtest
 loadtest: ## k6 load test: VIEWERS viewers + UPLOADERS uploads (MEDIA_API_KEY, MEDIA_VIDEO_ID of a ready video)
 	$(DOCKER) run --rm --network host -e MEDIA_API_KEY -e MEDIA_VIDEO_ID -e VIEWERS=$${VIEWERS:-200} \
