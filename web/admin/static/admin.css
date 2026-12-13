@@ -103,9 +103,10 @@
 html { -webkit-text-size-adjust: 100%; background: var(--bg); }
 body { margin: 0; min-height: 100vh; color: var(--text);
   font: 400 14px/20px var(--font); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
-/* the glows: one fixed layer behind everything, painted once. Nothing over it is blurred;
-   scroll_perf.py measures it against a flat page (ADR 0019). */
-body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+/* the glows: one layer behind the first screen (the initial containing block), scrolling away
+   with the page. Fixed, it made software-painted WebKit repaint the whole page on every scroll
+   frame (5,000 cards: p95 79 -> 40 ms; scroll_perf.py, ADR 0019). Nothing over it is blurred. */
+body::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: radial-gradient(720px 480px at 88% -8%, var(--glow-1), transparent 70%),
     radial-gradient(760px 560px at 12% 108%, var(--glow-2), transparent 70%),
     radial-gradient(520px 380px at 55% 42%, var(--glow-3), transparent 70%); }
@@ -131,7 +132,10 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 /* solid navy, no blur. The width is not animated: each step would lay the page out again. */
 .sidebar { width: var(--sb-w); flex: none; z-index: 40; background: var(--sb-bg); color: var(--sb-text); border-right: 1px solid var(--sb-border); }
 .sidebar :focus-visible { outline-color: #a5c0ff; }
-.sb-inner { position: sticky; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 20px; padding: 18px 12px; }
+/* sticky on its own compositing layer: without it software-painted WebKit repaints it with the
+   content on every scrolled frame (5,000 rows: p95 45 -> 40 ms; ADR 0017 did the same for the top bar) */
+.sb-inner { position: sticky; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 20px; padding: 18px 12px;
+  will-change: transform; }
 .sb-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 2px 6px 0; }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; color: inherit; white-space: nowrap; }
 .brand:hover { text-decoration: none; }
@@ -561,7 +565,7 @@ dialog h2 { margin-top: 0; }
   /* visible at once when it opens (it takes the focus in the same frame), hidden after the slide */
   .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: min(84vw, 288px); transform: translateX(-102%); visibility: hidden; box-shadow: var(--raised-shadow);
     transition: transform var(--dur) var(--ease), visibility 0s linear var(--dur); }
-  .sb-inner { height: 100%; }
+  .sb-inner { height: 100%; will-change: auto; } /* the drawer is a layer already */
   .drawer-open .sidebar { transform: none; visibility: visible; transition: transform var(--dur) var(--ease); }
   .sb-collapsed .sidebar { width: min(84vw, 288px); }
   .sb-collapsed .sb-label, .sb-collapsed .sidebar .brand-text, .sb-collapsed .sb-section { position: static; width: auto; height: auto; clip: auto; }

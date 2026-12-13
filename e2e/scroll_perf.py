@@ -1,5 +1,5 @@
-"""Scroll frame times of the Videos page for the decisions in ADR 0017, one browser per run,
-against the isolated stack with the Finder seed:
+"""Scroll frame times of the Videos page for the decisions in ADR 0017 and ADR 0019, one browser
+per run, against the isolated stack with the Finder seed:
 
   SEED_SQL=e2e/finder_seed.sql e2e/run_admin_stack.sh e2e/scroll_perf.py
 
@@ -7,12 +7,12 @@ against the isolated stack with the Finder seed:
 
 The 5,000-item "Katta" folder is loaded completely (no page loads while measuring), then list and
 grid are scrolled from the top for FRAMES frames per pass, in variants switched in place with
-CSSOM rules (the CSP allows those): the page as shipped (solid top bar on its own compositing
-layer, pointer away), the old glass top bar, the solid top bar without its own layer, the upload
-widget on screen with and without its glass, and the pointer resting over the items. Passes of
-all variants alternate, ROUNDS times in rotated order, so drift on the machine and the
-first-pass cost hit all alike. Prints JSON: per view and variant, p50/p95 and frames over 50 ms
-of all its frames.
+CSSOM rules (the CSP allows those): the page as shipped (the background glows scroll with the
+page, the sticky sidebar on its own compositing layer, glass cards, pointer away), the glows on a
+fixed layer, the sidebar without its own layer, the sidebar not sticky, opaque cards and list,
+the upload widget on screen, and the pointer resting over the items. Passes of all variants
+alternate, ROUNDS times in rotated order, so drift on the machine and the first-pass cost hit all
+alike. Prints JSON: per view and variant, p50/p95 and frames over 50 ms of all its frames.
 """
 
 import json
@@ -51,14 +51,13 @@ SCROLL = """([step, frames]) => new Promise(resolve => {
   requestAnimationFrame(() => requestAnimationFrame(f));
 })"""
 
-GLASS = "background: color-mix(in srgb, var(--surface) 84%, transparent) !important; -webkit-backdrop-filter: blur(18px) saturate(1.6) !important; backdrop-filter: blur(18px) saturate(1.6) !important;"
-SOLID = "background: var(--surface) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;"
 VARIANTS = {  # name: (css, upload widget shown, pointer over the items)
     "shipped": ("", False, False),
-    "topbar_glass": (".topbar { " + GLASS + " }", False, False),
-    "topbar_flat": (".topbar { will-change: auto !important; }", False, False),
-    "upw_glass": ("", True, False),
-    "upw_solid": (".upw-bar, .upw-panel { " + SOLID + " }", True, False),
+    "bg_fixed": ("body::before { position: fixed !important; }", False, False),
+    "sb_no_layer": (".sb-inner { will-change: auto !important; }", False, False),
+    "sb_static": (".sb-inner { position: static !important; height: auto !important; }", False, False),
+    "opaque": (".fcard, .finder { background: var(--panel-solid) !important; }", False, False),
+    "upw": ("", True, False),
     "pointer_over": ("", False, True),
 }
 
@@ -68,8 +67,10 @@ SET = """([css, upw]) => {
   if (css) s.insertRule(css.replace('{', '{ --perf-probe: 1;'), s.cssRules.length);
   const w = document.getElementById('upload-widget');
   if (w) w.hidden = !upw;
-  const bf = el => { if (!el) return '-'; const cs = getComputedStyle(el); return cs.backdropFilter || cs.webkitBackdropFilter || 'none'; };
-  return 'topbar ' + bf(document.querySelector('.topbar')) + '; widget ' + (w && !w.hidden ? bf(document.querySelector('.upw-bar')) : 'hidden');
+  const sb = document.querySelector('.sb-inner'), it = document.querySelector('#finder .fcard, #finder.finder');
+  return 'glows ' + getComputedStyle(document.body, '::before').position +
+    '; sidebar ' + (sb ? getComputedStyle(sb).position + ' ' + getComputedStyle(sb).willChange : '-') +
+    '; items ' + (it ? getComputedStyle(it).backgroundColor : '-') + '; widget ' + (w && !w.hidden ? 'shown' : 'hidden');
 }"""
 
 
