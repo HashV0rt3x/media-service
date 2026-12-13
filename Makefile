@@ -182,7 +182,7 @@ e2e: ## Browser e2e of the embed player, one container per browser (MEDIA_API_KE
 # a container name, so run one at a time. Pick suites with E2E_ADMIN="finder views", browsers with
 # BROWSERS="chrome webkit". Each suite's log and its api's warnings and errors (<suite>-api.log,
 # for a failure that does not repeat) are in $(E2E_ADMIN_WORK)/logs.
-E2E_ADMIN      ?= finder views upload_manager folder_upload sidecar_upload admin test_links oqim brand
+E2E_ADMIN      ?= finder views upload_manager upload_reload_small folder_upload sidecar_upload admin test_links oqim brand
 E2E_ADMIN_WORK ?= $(HOME)/.cache/media-e2e-admin
 
 .PHONY: e2e-admin
@@ -193,7 +193,7 @@ e2e-admin: ## Admin panel browser suites on isolated stacks (not in CI; E2E_ADMI
 	failed=; for s in $(E2E_ADMIN); do \
 	  case $$s in \
 	    finder|views) set -- SEED_SQL=e2e/finder_seed.sql;; \
-	    upload_manager) set -- MBPS=4;; \
+	    upload_manager|upload_reload_small) set -- MBPS=4;; \
 	    folder_upload|sidecar_upload|test_links) set -- WORKER=1;; \
 	    admin) set -- WORKER=1 SEED_SQL=e2e/admin_seed.sql;; \
 	    brand) set -- "BRAND_NAME=Sinov Markaz" BRAND_LOGO_FILE=$(CURDIR)/e2e/brand_probe.svg "E2E_ARGS=Sinov Markaz";; \

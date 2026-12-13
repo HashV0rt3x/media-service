@@ -195,7 +195,8 @@ def main():
             # < size) also fired on the 54 KB clips: their whole body was already on its way, the
             # server stored it, and after the reload nothing was left to resume (their token
             # answers 409, finished) — in WebKit, which reports a small body's progress in steps,
-            # that failed the check below now and then.
+            # that failed the check below now and then. e2e/upload_reload_small_e2e.py reloads in
+            # that moment on purpose and checks what must happen there.
             end = time.time() + 300
             big = None
             while big is None and time.time() < end:
