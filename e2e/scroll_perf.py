@@ -7,10 +7,11 @@ per run, against the isolated stack with the Finder seed:
 
 The 5,000-item "Katta" folder is loaded completely (no page loads while measuring), then list and
 grid are scrolled from the top for FRAMES frames per pass, in variants switched in place with
-CSSOM rules (the CSP allows those): the page as shipped (the background glows scroll with the
-page, the sticky sidebar on its own compositing layer, glass cards, pointer away), the glows on a
-fixed layer, the sidebar without its own layer, the sidebar not sticky, opaque cards and list,
-the upload widget on screen, and the pointer resting over the items. Passes of all variants
+CSSOM rules (the CSP allows those) or a class: the page as shipped (the background glows scroll
+with the page, the sticky sidebar on its own compositing layer, glass cards, pointer away), the
+glows on a fixed layer, the sidebar without its own layer, the sidebar not sticky, the sidebar
+collapsed to 76 px (more cards per row), opaque cards and list, the upload widget on screen, and
+the pointer resting over the items. Passes of all variants
 alternate, ROUNDS times in rotated order, so drift on the machine and the first-pass cost hit all
 alike. Prints JSON: per view and variant, p50/p95 and frames over 50 ms of all its frames.
 """
@@ -51,24 +52,26 @@ SCROLL = """([step, frames]) => new Promise(resolve => {
   requestAnimationFrame(() => requestAnimationFrame(f));
 })"""
 
-VARIANTS = {  # name: (css, upload widget shown, pointer over the items)
-    "shipped": ("", False, False),
-    "bg_fixed": ("body::before { position: fixed !important; }", False, False),
-    "sb_no_layer": (".sb-inner { will-change: auto !important; }", False, False),
-    "sb_static": (".sb-inner { position: static !important; height: auto !important; }", False, False),
-    "opaque": (".fcard, .finder { background: var(--panel-solid) !important; }", False, False),
-    "upw": ("", True, False),
-    "pointer_over": ("", False, True),
+VARIANTS = {  # name: (css, upload widget shown, pointer over the items, sidebar collapsed)
+    "shipped": ("", False, False, False),
+    "bg_fixed": ("body::before { position: fixed !important; }", False, False, False),
+    "sb_no_layer": (".sb-inner { will-change: auto !important; }", False, False, False),
+    "sb_static": (".sb-inner { position: static !important; height: auto !important; }", False, False, False),
+    "sb_collapsed": ("", False, False, True),
+    "opaque": (".fcard, .finder { background: var(--panel-solid) !important; }", False, False, False),
+    "upw": ("", True, False, False),
+    "pointer_over": ("", False, True, False),
 }
 
-SET = """([css, upw]) => {
+SET = """([css, upw, collapsed]) => {
+  document.body.classList.toggle('sb-collapsed', collapsed);
   const s = document.styleSheets[0];
   for (let i = s.cssRules.length - 1; i >= 0; i--) if (s.cssRules[i].cssText.includes('--perf-probe')) s.deleteRule(i);
   if (css) s.insertRule(css.replace('{', '{ --perf-probe: 1;'), s.cssRules.length);
   const w = document.getElementById('upload-widget');
   if (w) w.hidden = !upw;
   const sb = document.querySelector('.sb-inner'), it = document.querySelector('#finder .fcard, #finder.finder');
-  return 'glows ' + getComputedStyle(document.body, '::before').position +
+  return 'sidebar ' + document.getElementById('sidebar').getBoundingClientRect().width + ' px; glows ' + getComputedStyle(document.body, '::before').position +
     '; sidebar ' + (sb ? getComputedStyle(sb).position + ' ' + getComputedStyle(sb).willChange : '-') +
     '; items ' + (it ? getComputedStyle(it).backgroundColor : '-') + '; widget ' + (w && !w.hidden ? 'shown' : 'hidden');
 }"""
@@ -84,15 +87,15 @@ def measure(page, view):
     names = list(VARIANTS)
     for r in range(ROUNDS):
         for name in names[r % len(names):] + names[:r % len(names)]:  # rotated: no variant always goes first
-            css, upw, pointer = VARIANTS[name]
-            out.setdefault(name + "_check", page.evaluate(SET, [css, upw]))
+            css, upw, pointer, collapsed = VARIANTS[name]
+            out.setdefault(name + "_check", page.evaluate(SET, [css, upw, collapsed]))
             if pointer:
                 page.mouse.move(over["x"] + 30, over["y"] + 20)
             else:
                 page.mouse.move(5, 5)
             time.sleep(0.4)
             times[name] += page.evaluate(SCROLL, [120, FRAMES])["times"][1:]
-    page.evaluate(SET, ["", False])
+    page.evaluate(SET, ["", False, False])
     for name, ts in times.items():
         out[name] = frame_stats({"times": [0] + ts, "rows": out["items"]})
     return out
