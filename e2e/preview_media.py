@@ -1,9 +1,10 @@
 """Media for the Phase 17 design preview (run on the host by e2e/run_admin_stack.sh as SEED_CMD,
-after e2e/v3_preview_seed.sql): a course-cover poster for every video with has_poster, a
-6-second playable HLS (fMP4) for the ready top-level videos, and a hover-preview frame sheet of
-20 frames (the worker's layout: 160x90 tiles, 10 per row) for every ready video, written to the
-stack's media dir in the storage layout (videos/<id>/poster.jpg, master.m3u8,
-sprites/<version>/sprite.jpg) and recorded in videos.sprite_version / sprite_count.
+after e2e/v3_preview_seed.sql or e2e/v4_seed.sql): a course-cover poster for every video with
+has_poster, a 6-second playable HLS (fMP4) for the ready top-level videos (every ready video with
+PREVIEW_HLS=all), and a hover-preview frame sheet of 20 frames (the worker's layout: 160x90 tiles,
+10 per row) for every ready video, written to the stack's media dir in the storage layout
+(videos/<id>/poster.jpg, master.m3u8, sprites/<version>/sprite.jpg) and recorded in
+videos.sprite_version / sprite_count.
 
 Env: MEDIA_ROOT (the stack's media dir), PG_CONTAINER (the stack's Postgres container).
 Needs: podman, ffmpeg with drawtext and libopenh264 (or swap in libx264), the Liberation Sans font.
@@ -88,7 +89,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for vid, title, course, status, top, version in rows():
             d = poster(vid, title, course, tmp)
-            if status == "ready" and top == "true":
+            if status == "ready" and (top == "true" or os.environ.get("PREVIEW_HLS") == "all"):
                 hls(d)
             if status == "ready":
                 done.append((vid, version, sprites(d, version)))
