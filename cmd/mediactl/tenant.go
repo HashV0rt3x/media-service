@@ -59,7 +59,7 @@ func cmdTenant(ctx context.Context, args []string) error {
 	case "create":
 		fs := flag.NewFlagSet("tenant create", flag.ContinueOnError)
 		name := fs.String("name", "", "tenant name (required)")
-		domains := fs.String("domains", "", "comma-separated hostnames allowed to embed, e.g. myrobo.uz,*.myrobo.uz")
+		domains := fs.String("domains", "", "comma-separated hostnames allowed to embed, e.g. lms.example.uz,*.example.uz")
 		maxUpload := fs.Int64("max-upload-bytes", 5<<30, "max size of one upload")
 		maxDur := fs.Int("max-duration-seconds", 4*3600, "max video duration")
 		quota := fs.Int64("quota-bytes", 1<<40, "total storage quota")

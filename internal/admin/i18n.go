@@ -129,7 +129,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"ov.grafana_logs": "Loglar (Loki)",
 
 		"tenant.create": "Yangi tenant", "tenant.domains": "Embed uchun ruxsat etilgan domenlar",
-		"tenant.domains_hint": "Har qatorda bitta: myrobo.uz yoki *.myrobo.uz", "tenant.max_upload_gb": "Bitta fayl maks. hajmi (GB)",
+		"tenant.domains_hint": "Har qatorda bitta: lms.example.uz yoki *.example.uz", "tenant.max_upload_gb": "Bitta fayl maks. hajmi (GB)",
 		"tenant.max_duration_min": "Video maks. davomiyligi (daqiqa)", "tenant.quota_gb": "Umumiy kvota (GB)",
 		"tenant.settings": "Sozlamalar", "tenant.of_quota": "kvotadan", "tenant.logo": "Videoga tushiriladigan logotip",
 		"tenant.logo_help": "Ixtiyoriy. PNG logotip barcha yangi videolarga tushiriladi (mavjud videolar qayta kodlanmaydi).",
@@ -325,7 +325,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"ov.grafana_logs": "Logs (Loki)",
 
 		"tenant.create": "New tenant", "tenant.domains": "Domains allowed to embed",
-		"tenant.domains_hint": "One per line: myrobo.uz or *.myrobo.uz", "tenant.max_upload_gb": "Max size of one file (GB)",
+		"tenant.domains_hint": "One per line: lms.example.uz or *.example.uz", "tenant.max_upload_gb": "Max size of one file (GB)",
 		"tenant.max_duration_min": "Max video duration (minutes)", "tenant.quota_gb": "Total quota (GB)",
 		"tenant.settings": "Settings", "tenant.of_quota": "of quota", "tenant.logo": "Burned-in logo",
 		"tenant.logo_help": "Optional. The PNG logo is burned into all newly transcoded videos (existing videos are not re-encoded).",
