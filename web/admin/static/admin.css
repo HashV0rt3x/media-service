@@ -126,7 +126,6 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
-.i3d { flex: none; display: block; }
 .skip { position: absolute; left: var(--sp-3); top: -100px; z-index: 100; background: var(--surface); color: var(--text); padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--raised-shadow); }
 .skip:focus { top: var(--sp-3); }
@@ -345,7 +344,6 @@ progress.bar-processing, progress.bar-uploading, progress.bar-uploaded { color: 
 .inline-form .form-actions { min-height: 0; }
 .kv.roles dt { padding-top: 2px; }
 .empty { display: grid; justify-items: center; text-align: center; gap: var(--sp-1); padding: var(--sp-6) var(--sp-4); color: var(--muted); }
-.empty .i3d { margin-bottom: var(--sp-2); }
 .empty p { margin: 0; } .empty strong { color: var(--text); }
 .pager { margin: var(--sp-4) 0 0; display: flex; justify-content: center; }
 
@@ -1044,8 +1042,8 @@ dialog h2 { margin-top: 0; }
 .fcard.dragging { opacity: .45; }
 .fcard-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; color: var(--muted);
   border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0; background: linear-gradient(135deg, var(--thumb-a), var(--thumb-b)); }
-.fcard-thumb img:not(.i3d) { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .35s var(--ease); }
-.fcard:hover .fcard-thumb img:not(.i3d) { transform: scale(1.04); }
+.fcard-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .35s var(--ease); }
+.fcard:hover .fcard-thumb img { transform: scale(1.04); }
 .fcard-ph .i { width: 32px; height: 32px; color: color-mix(in srgb, currentColor 55%, transparent); } /* not opacity: Firefox paints every faded icon as its own group (5,000-card grid p95 33 -> 17 ms) */
 .fcard-dur { position: absolute; right: 8px; bottom: 8px; padding: 2px 7px; border-radius: var(--radius-sm); background: rgba(15, 23, 42, .85);
   color: #fff; font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -1067,7 +1065,7 @@ dialog h2 { margin-top: 0; }
    the counts below */
 .fcard-folder .fcard-thumb { background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 10%, var(--thumb-a)), var(--thumb-b)); }
 .fcard-mosaic { display: grid; gap: 3px; padding: 3px; place-items: stretch; background: var(--border); }
-.fcard-mosaic img:not(.i3d) { min-width: 0; min-height: 0; }
+.fcard-mosaic img { min-width: 0; min-height: 0; }
 .fcard-mosaic:not(.m1) { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; } /* 16:9 tiles: posters stay whole */
 .fcard-mosaic > * { border-radius: var(--radius-xs); }
 .fcard-mosaic > :nth-child(1) { border-top-left-radius: var(--radius-md); }
@@ -1110,6 +1108,7 @@ dialog h2 { margin-top: 0; }
 .gal-still { display: grid; place-content: center; justify-items: center; gap: var(--sp-3); padding: var(--sp-5); text-align: center;
   background: radial-gradient(120% 90% at 50% 0%, #1b2537 0%, var(--stage-bg) 70%); }
 .gal-still p, .gal-still .muted { margin: 0; color: #c3cddb; }
+.gal-still .empty-tile { margin: 0; background: rgba(255, 255, 255, .1); color: #c3cddb; } /* on the dark stage */
 .gal-still .fcard-mosaic, .gal-still .fcard-thumb { width: min(100%, 560px); border-radius: var(--radius-xl); }
 .gal-still .fcard-mosaic { background: rgba(255, 255, 255, .14); } /* on the dark stage: a quiet frame */
 .gal-info { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; padding: var(--sp-4); border-radius: var(--radius-xl);
@@ -1198,7 +1197,7 @@ dialog h2 { margin-top: 0; }
 .fcol-pv[aria-busy="true"] { opacity: .6; }
 .fcol-pv-media { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: var(--radius-xl); overflow: hidden;
   background: var(--stage-bg); color: #fff; }
-.fcol-pv-media > img:not(.i3d) { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fcol-pv-media > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fcol-pv-play { position: absolute; inset: auto auto 10px 10px; display: inline-grid; place-items: center; width: 40px; height: 40px; border: 0;
   border-radius: 50%; background: rgba(8, 12, 20, .72); color: #fff; cursor: pointer; }
 .fcol-pv-play:hover { background: var(--primary); }

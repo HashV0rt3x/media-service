@@ -522,12 +522,10 @@ func funcsFor(lang string) template.FuncMap {
 			}
 			return humanBytes(*b)
 		},
-		"ts":  tsf,
-		"i3d": func(slug string, px int) template.HTML { return icon3d(slug, px, false) },
+		"ts": tsf,
 		"ustatus": func(disabled *time.Time, hash *string, inviteExp *time.Time) string {
 			return userStatus(disabled != nil, hash != nil, inviteExp, time.Now())
 		},
-		"i3dl":     func(slug string, px int) template.HTML { return icon3d(slug, px, true) },
 		"icon":     icon,
 		"initials": initials,
 		"tone":     avatarTone,

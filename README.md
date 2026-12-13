@@ -75,10 +75,10 @@ kept current by Dependabot (`.github/dependabot.yml`, also Go modules). Deployin
 Vendored into the repository (no CDN), each with its licence next to the files:
 
 - [htmx](https://htmx.org) 2.0.11 (0BSD) and [tus-js-client](https://github.com/tus/tus-js-client) 4.3.1 (MIT) — `web/admin/static/`
-- [Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji), 3D style (MIT, © Microsoft Corporation) — only the icons
-  the admin UI uses, as 48/96 px WebP in `web/admin/static/icons3d/` (licence: `icons3d/LICENSE`)
 - [Lucide](https://lucide.dev) line icons 1.84.0 (ISC) — inline SVG sprite `web/admin/templates/sprite.html`
   (licence: `web/admin/static/lucide.LICENSE.txt`)
+- [Inter](https://rsms.me/inter/) and [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (SIL OFL 1.1) — admin UI
+  fonts as woff2 subsets in `web/admin/static/fonts/` (licences: `OFL-Inter.txt`, `OFL-SpaceGrotesk.txt`)
 - [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0) — embed player, `web/embed/`
 
-Regenerate the icons with `python3 -I web/admin/vendor_icons.py`.
+Regenerate the icons with `python3 -I web/admin/vendor_icons.py` and the fonts with `web/admin/vendor_fonts.py`.

@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"fmt"
 	"hash/fnv"
 	"html/template"
 	"io/fs"
@@ -57,18 +56,6 @@ var navItems = []navItem{
 
 // ---- icons --------------------------------------------------------------------------------
 
-// icons3d is the set of vendored Fluent Emoji 3D slugs (static/icons3d/<slug>-48|96.webp).
-var icons3d = func() map[string]bool {
-	m := map[string]bool{}
-	entries, _ := fs.ReadDir(adminassets.Static, "static/icons3d")
-	for _, e := range entries {
-		if slug, ok := strings.CutSuffix(e.Name(), "-48.webp"); ok {
-			m[slug] = true
-		}
-	}
-	return m
-}()
-
 // lineIcons is the set of symbols in the inline Lucide sprite (templates/sprite.html).
 var lineIcons = func() map[string]bool {
 	m := map[string]bool{}
@@ -78,30 +65,6 @@ var lineIcons = func() map[string]bool {
 	}
 	return m
 }()
-
-// maxIcon3D is the largest CSS size of a 3D icon: the biggest source is 96 px, so anything
-// larger would be upscaled on 2x screens.
-const maxIcon3D = 48
-
-// icon3d renders a decorative 3D icon at px CSS pixels with explicit width/height (no layout
-// shift). srcset with width descriptors lets the browser pick the smallest source that is at
-// least px × devicePixelRatio (24 px → 48 px file on 2x screens, 40–48 px → 96 px), so icons are
-// only ever downscaled. lazy defers loading for icons below the fold. Unknown slugs and sizes
-// above maxIcon3D render nothing.
-func icon3d(slug string, px int, lazy bool) template.HTML {
-	if !icons3d[slug] || px <= 0 || px > maxIcon3D {
-		return ""
-	}
-	base := "/admin/static/icons3d/" + slug
-	v := "?v=" + adminassets.Version
-	loading := ""
-	if lazy {
-		loading = ` loading="lazy"`
-	}
-	// #nosec G203 -- slug is checked against the vendored file set, px is a bounded int.
-	return template.HTML(fmt.Sprintf(`<img class="i3d" src="%[1]s-48.webp%[2]s" srcset="%[1]s-48.webp%[2]s 48w, %[1]s-96.webp%[2]s 96w" sizes="%[3]dpx" width="%[3]d" height="%[3]d" alt="" decoding="async"%[4]s>`,
-		base, v, px, loading))
-}
 
 // icon renders a decorative line icon from the inline sprite. Icon-only buttons must carry
 // an aria-label themselves.

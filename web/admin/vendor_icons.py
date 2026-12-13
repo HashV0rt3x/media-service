@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Vendors the admin UI icons — only the ones the UI uses. Re-run after changing the lists below
+"""Vendors the admin UI icons — only the ones the UI uses. Re-run after changing the list below
 and commit the generated files:
 
-    python3 -I web/admin/vendor_icons.py           # both sets
-    python3 -I web/admin/vendor_icons.py lucide    # only the line icons
+    python3 -I web/admin/vendor_icons.py
 
-* Microsoft Fluent Emoji 3D (MIT) → static/icons3d/<slug>-48.webp and -96.webp + LICENSE
-  (source: github.com/microsoft/fluentui-emoji, 256×256 PNG, resized with ImageMagick).
-* Lucide line icons (ISC) → templates/sprite.html, an inline <svg> sprite of <symbol id="i-…">
-  (source: the lucide-static npm package, pinned below) + static/lucide.LICENSE.txt.
+Lucide line icons (ISC) → templates/sprite.html, an inline <svg> sprite of <symbol id="i-…">
+(source: the lucide-static npm package, pinned below) + static/lucide.LICENSE.txt. (Until Phase 19
+the panel also had Fluent Emoji 3D icons; the Oqim design uses line icons only, ADR 0019.)
 
-Needs: curl, tar, ImageMagick (`magick`). Downloads go to a fresh temporary directory.
+Needs: curl, tar. Downloads go to a fresh temporary directory.
 """
 
 import hashlib
@@ -19,29 +17,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import urllib.parse
-
-FLUENT_REF = "main"
-FLUENT = {  # slug -> Fluent Emoji name
-    "overview": "Bar chart",
-    "videos": "Film frames",
-    "upload": "Outbox tray",
-    "dropzone": "Inbox tray",
-    "folders": "File folder",
-    "folder-open": "Open file folder",
-    "tenants": "Office building",
-    "users": "Identification card",
-    "apikeys": "Key",
-    "webhooks": "Satellite antenna",
-    "audit": "Scroll",
-    "account": "Gear",
-    "failures": "Warning",
-    "queue": "Hourglass not done",
-    "storage": "Card file box",
-    "login": "Locked with key",
-    "empty-search": "Magnifying glass tilted left",
-    "all-good": "Check mark button",
-}
 
 LUCIDE_VERSION = "1.84.0"
 LUCIDE_SHA256 = "919c3024fe989c4beef848756fb2bf09c40b29584b661487fe0f6248a35bd3cd"  # of the npm tarball
@@ -61,30 +36,10 @@ LUCIDE = [
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SIZES = (48, 96)
 
 
 def run(*args):
     subprocess.run(args, check=True)
-
-
-def fluent(tmp):
-    out = os.path.join(HERE, "static", "icons3d")
-    os.makedirs(out, exist_ok=True)
-    base = f"https://raw.githubusercontent.com/microsoft/fluentui-emoji/{FLUENT_REF}"
-    run("curl", "-sSfL", "-o", os.path.join(out, "LICENSE"), f"{base}/LICENSE")
-    for slug, name in FLUENT.items():
-        png = os.path.join(tmp, slug + ".png")
-        fname = name.lower().replace(" ", "_") + "_3d.png"
-        run("curl", "-sSfL", "-o", png, f"{base}/assets/{urllib.parse.quote(name)}/3D/{fname}")
-        for s in SIZES:
-            run("magick", png, "-resize", f"{s}x{s}", "-strip", "-quality", "88",
-                "-define", "webp:alpha-quality=95", os.path.join(out, f"{slug}-{s}.webp"))
-    keep = {f"{slug}-{s}.webp" for slug in FLUENT for s in SIZES} | {"LICENSE"}
-    for f in os.listdir(out):
-        if f not in keep:
-            os.remove(os.path.join(out, f))
-    print(f"fluent: {len(FLUENT)} icons x {len(SIZES)} sizes")
 
 
 def lucide(tmp):
@@ -115,14 +70,10 @@ def lucide(tmp):
 
 
 def main():
-    parts = sys.argv[1:] or ["fluent", "lucide"]
-    if any(p not in ("fluent", "lucide") for p in parts):
-        sys.exit("usage: vendor_icons.py [fluent] [lucide]")
+    if sys.argv[1:] not in ([], ["lucide"]):
+        sys.exit("usage: vendor_icons.py")
     with tempfile.TemporaryDirectory() as tmp:
-        if "fluent" in parts:
-            fluent(tmp)
-        if "lucide" in parts:
-            lucide(tmp)
+        lucide(tmp)
     return 0
 
 
