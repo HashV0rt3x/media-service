@@ -95,6 +95,14 @@ func (v videosView) Columns() bool { return v.Prefs.View == "columns" }
 // Cards: grid and gallery render rows as cards (no tree, no columns).
 func (v videosView) Cards() bool { return v.Grid() || v.Gallery() }
 
+// Parents is the breadcrumb above the heading: the path without the current folder (the heading).
+func (v videosView) Parents() []db.FolderAncestorsRow {
+	if len(v.Crumbs) == 0 {
+		return nil
+	}
+	return v.Crumbs[:len(v.Crumbs)-1]
+}
+
 // GridSizes are the card sizes of the grid view, smallest first (the slider's steps).
 func (v videosView) GridSizes() []string { return []string{"s", "m", "l", "xl"} }
 

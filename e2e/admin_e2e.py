@@ -154,7 +154,7 @@ def main():
                 shot(page, "11-webhook-deliveries")
             # htmx live filter (no full reload)
             page.goto(f"{BASE}/admin/videos")
-            page.select_option("select[name=status]", "ready")
+            page.check("input[name=status][value=ready]")  # the status chips (radio buttons)
             page.wait_for_function("() => location.search.includes('status=ready')", timeout=5000)
             rows = page.locator("#results tbody tr").count()
             check("htmx video filter", rows >= 1 and page.locator("#results .badge-ready").count() >= 1, f"rows={rows}")

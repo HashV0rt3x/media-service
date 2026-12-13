@@ -1,17 +1,26 @@
 {{define "content"}}
 {{with .Data}}
-{{if .Browsing}}
-<nav class="crumbs" aria-label="{{t "finder.label"}}">
-  <a href="/admin/videos?tenant={{.F.Tenant}}" data-drop-folder="" data-tenant="{{.F.Tenant}}">{{t "folders.root"}}{{if $.Can.tenants}} · {{.TenantName}}{{end}}</a>
-  {{range .Crumbs}}{{icon "chevron-right"}}<a href="/admin/videos?tenant={{$.Data.F.Tenant}}&amp;folder={{.ID}}" data-drop-folder="{{.ID}}" data-tenant="{{$.Data.F.Tenant}}">{{.Name}}</a>{{end}}
-</nav>
-{{end}}
-<div class="page-head">
-  <div>
-    <h1>{{if .Folder}}{{i3d "folder-open" 32}}{{.Folder.Name}}{{else}}{{t "nav.videos"}}{{end}}</h1>
-    <p class="subtitle">{{if .Browsing}}{{.TenantName}}{{else}}{{t "videos.subtitle"}}{{end}}</p>
+{{$f := .F}}
+<div class="page-head vhead">
+  <div class="page-title">
+    {{if .Folder}}<nav class="crumbs" aria-label="{{t "finder.label"}}">
+      <a href="/admin/videos?tenant={{.F.Tenant}}" data-drop-folder="" data-tenant="{{.F.Tenant}}">{{t "folders.root"}}{{if $.Can.tenants}} · {{.TenantName}}{{end}}</a>
+      {{range .Parents}}{{icon "chevron-right"}}<a href="/admin/videos?tenant={{$.Data.F.Tenant}}&amp;folder={{.ID}}" data-drop-folder="{{.ID}}" data-tenant="{{$.Data.F.Tenant}}">{{.Name}}</a>{{end}}
+    </nav>{{end}}
+    <h1>{{if .Folder}}{{.Folder.Name}}{{else}}{{t "nav.videos"}}{{end}}</h1>
+    {{if not .Folder}}<p class="subtitle">{{if .Browsing}}{{.TenantName}}{{else}}{{t "videos.subtitle"}}{{end}}</p>{{end}}
   </div>
   <div class="page-actions">
+    {{/* part of the filter form below (form=): typing filters the list like any filter */}}
+    <label class="vsearch input-icon">{{icon "search"}}<span class="sr-only">{{t "common.search"}}</span><input form="vfilters" type="search" name="q" value="{{.F.Q}}" placeholder="{{t "videos.search_ph"}}" maxlength="100"></label>
+    {{/* finder-bar: finder.js and the 1–4 keys find the view buttons by it */}}
+    <div class="seg view-seg finder-bar" role="group" aria-label="{{t "finder.view"}}">
+      {{$view := .Prefs.View}}{{if and (ne $view "grid") (ne $view "gallery") (ne $view "columns")}}{{$view = "list"}}{{end}}
+      <button type="button" data-view="list" data-key="1" aria-pressed="{{eq $view "list"}}" title="{{t "finder.view_list"}} (1)">{{icon "list"}}<span class="view-label">{{t "finder.view_list"}}</span></button>
+      <button type="button" data-view="grid" data-key="2" aria-pressed="{{eq $view "grid"}}" title="{{t "finder.view_grid"}} (2)">{{icon "layout-grid"}}<span class="view-label">{{t "finder.view_grid"}}</span></button>
+      <button type="button" data-view="columns" data-key="3" aria-pressed="{{eq $view "columns"}}" title="{{t "finder.view_columns"}} (3)">{{icon "columns-3"}}<span class="view-label">{{t "finder.view_columns"}}</span></button>
+      <button type="button" data-view="gallery" data-key="4" aria-pressed="{{eq $view "gallery"}}" title="{{t "finder.view_gallery"}} (4)">{{icon "gallery-horizontal-end"}}<span class="view-label">{{t "finder.view_gallery"}}</span></button>
+    </div>
     {{if and .Browsing $.Can.edit}}
     <details class="pop">
       <summary class="btn">{{icon "folder-plus"}}<span>{{t "folders.new"}}</span></summary>
@@ -43,29 +52,37 @@
       </div>
     </details>
     {{end}}
-    {{if $.Can.upload}}<a class="btn btn-primary" href="/admin/upload?tenant={{.F.Tenant}}{{if .Folder}}&amp;folder={{.Folder.ID}}{{end}}">{{icon "upload"}}<span>{{if .Folder}}{{t "folders.upload_here"}}{{else}}{{t "nav.upload"}}{{end}}</span></a>{{end}}
+    {{if $.Can.upload}}<a class="btn btn-primary" href="/admin/upload?tenant={{.F.Tenant}}{{if .Folder}}&amp;folder={{.Folder.ID}}{{end}}">{{icon "upload"}}<span>{{t "nav.upload"}}</span></a>{{end}}
   </div>
 </div>
-<section class="card finder-card">
-  <form method="get" action="/admin/videos" class="filters wide" hx-get="/admin/videos" hx-target="#results" hx-push-url="true"
-        hx-trigger="change, input changed delay:400ms from:input[name=q], submit">
-    <label class="search-field">{{t "common.search"}}<span class="input-icon">{{icon "search"}}<input type="search" name="q" value="{{.F.Q}}" placeholder="{{t "videos.search_ph"}}" maxlength="100"></span></label>
-    {{$f := .F}}{{if $.Can.tenants}}<label>{{t "col.tenant"}}<select name="tenant"><option value="">{{t "common.all"}}</option>{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $f.Tenant}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{else if .F.Folder}}<input type="hidden" name="tenant" value="{{.F.Tenant}}">{{end}}
-    <label>{{t "col.status"}}<select name="status"><option value="">{{t "common.all"}}</option>{{range .Statuses}}<option value="{{.}}" {{if eq . $f.Status}}selected{{end}}>{{t (print "status." .)}}</option>{{end}}</select></label>
-    <label>{{t "common.from"}}<input type="date" name="from" value="{{.F.From}}"></label>
-    <label>{{t "common.to"}}<input type="date" name="to" value="{{.F.To}}"></label>
-    <label class="check"><input type="checkbox" name="deleted" value="1" {{if .F.Deleted}}checked{{end}}> {{t "videos.include_deleted"}}</label>
-    <noscript><button class="btn" type="submit">{{t "common.filter"}}</button></noscript>
-  </form>
-  <div id="results">{{template "results" $}}</div>
-</section>
-
+<form id="vfilters" method="get" action="/admin/videos" class="vfilters" hx-get="/admin/videos" hx-target="#results" hx-push-url="true"
+      hx-trigger="change, input changed delay:400ms from:input[name=q], submit">
+  <fieldset class="fchips">
+    <legend class="sr-only">{{t "col.status"}}</legend>
+    <label class="fchip"><input type="radio" name="status" value=""{{if not .F.Status}} checked{{end}}><span>{{t "common.all"}}</span></label>
+    {{range .Statuses}}<label class="fchip"><input type="radio" name="status" value="{{.}}"{{if eq . $f.Status}} checked{{end}}><span>{{t (print "status." .)}}</span></label>
+    {{end}}
+  </fieldset>
+  <div class="vf-end">
+    {{if $.Can.tenants}}<label class="vf-field">{{t "col.tenant"}}<select name="tenant"><option value="">{{t "common.all"}}</option>{{range .Tenants}}<option value="{{.ID}}" {{if eq .ID $f.Tenant}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{else if .F.Folder}}<input type="hidden" name="tenant" value="{{.F.Tenant}}">{{end}}
+    <details class="pop vf-more">
+      <summary class="btn btn-sm">{{t "videos.more_filters"}}{{if or .F.From .F.To .F.Deleted}}<span class="vf-on"><span class="sr-only">({{t "videos.filters_on"}})</span></span>{{end}}</summary>
+      <div class="pop-body form">
+        <label>{{t "common.from"}}<input type="date" name="from" value="{{.F.From}}"></label>
+        <label>{{t "common.to"}}<input type="date" name="to" value="{{.F.To}}"></label>
+        <label class="check"><input type="checkbox" name="deleted" value="1" {{if .F.Deleted}}checked{{end}}> {{t "videos.include_deleted"}}</label>
+      </div>
+    </details>
+    <noscript><button class="btn btn-sm" type="submit">{{t "common.filter"}}</button></noscript>
+  </div>
+</form>
+<div id="results">{{template "results" $}}</div>
 {{end}}
 {{end}}
 
 {{define "results"}}
 {{with .Data}}
-<div class="finder-bar">
+<div class="finder-bar finder-tools">
   <p class="finder-status small muted" id="finder-status" role="status" aria-live="polite"></p>
   <p class="finder-keys small muted">{{if .Cards}}{{t "finder.keys_cards"}}{{else if and .Columns .Browsing}}{{t "finder.keys_columns"}}{{else}}{{t "finder.keys"}}{{end}}</p>
   {{if and .Grid (not .Empty)}}
@@ -75,13 +92,6 @@
     {{icon "image"}}</label>
   {{end}}
   {{if not .Cards}}<button type="button" class="icon-btn" data-density aria-pressed="{{eq .Prefs.Density "compact"}}" title="{{t "finder.compact"}}" aria-label="{{t "finder.compact"}}">{{icon "rows-3"}}</button>{{end}}
-  <div class="seg" role="group" aria-label="{{t "finder.view"}}">
-    {{$view := .Prefs.View}}{{if and (ne $view "grid") (ne $view "gallery") (ne $view "columns")}}{{$view = "list"}}{{end}}
-    <button type="button" class="icon-btn" data-view="list" data-key="1" aria-pressed="{{eq $view "list"}}" title="{{t "finder.view_list"}} (1)" aria-label="{{t "finder.view_list"}}">{{icon "list"}}</button>
-    <button type="button" class="icon-btn" data-view="grid" data-key="2" aria-pressed="{{eq $view "grid"}}" title="{{t "finder.view_grid"}} (2)" aria-label="{{t "finder.view_grid"}}">{{icon "layout-grid"}}</button>
-    <button type="button" class="icon-btn" data-view="columns" data-key="3" aria-pressed="{{eq $view "columns"}}" title="{{t "finder.view_columns"}} (3)" aria-label="{{t "finder.view_columns"}}">{{icon "columns-3"}}</button>
-    <button type="button" class="icon-btn" data-view="gallery" data-key="4" aria-pressed="{{eq $view "gallery"}}" title="{{t "finder.view_gallery"}} (4)" aria-label="{{t "finder.view_gallery"}}">{{icon "gallery-horizontal-end"}}</button>
-  </div>
 </div>
 {{if and (not .Browsing) $.Can.tenants (not .F.Tenant)}}<p class="hint folder-hint">{{t "folders.pick_tenant"}}</p>{{end}}
 {{if .Empty}}
@@ -186,9 +196,10 @@
 {{if eq .Kind "folder"}}{{$row := .}}{{with .Folder}}
 <li class="fr fcard fcard-folder" role="option" aria-selected="false" tabindex="-1" data-kind="folder" data-id="{{.ID}}" data-tenant="{{.TenantID}}"
     data-name="{{.Name}}" data-href="/admin/videos?tenant={{.TenantID}}&amp;folder={{.ID}}" data-drop-folder="{{.ID}}"{{if $v.CanEdit}} draggable="true"{{end}}>
-  {{if $row.Mosaic}}<span class="fcard-thumb fcard-mosaic m{{len $row.Mosaic}}">{{range $row.Mosaic}}<img src="{{.}}" alt="" width="160" height="90" loading="lazy" decoding="async" draggable="false">{{end}}{{range $row.MosaicPad}}<span class="fm-empty"></span>{{end}}<span class="fcard-kind">{{icon "folder"}}</span></span>
+  {{if $row.Mosaic}}<span class="fcard-thumb fcard-mosaic m{{len $row.Mosaic}}">{{range $row.Mosaic}}<img src="{{.}}" alt="" width="160" height="90" loading="lazy" decoding="async" draggable="false">{{end}}{{range $row.MosaicPad}}<span class="fm-empty"></span>{{end}}</span>
   {{else}}<span class="fcard-thumb fcard-empty">{{i3d "folders" 48}}</span>{{end}}
   <span class="fcard-body">
+    <span class="fcard-fi" aria-hidden="true">{{icon "folder"}}</span>
     <a class="fcard-name" href="/admin/videos?tenant={{.TenantID}}&amp;folder={{.ID}}" tabindex="-1" title="{{.Name}}">{{.Name}}</a>
     <span class="fcard-meta small muted">{{t "folders.items" .VideoCount .FolderCount}}</span>
   </span>

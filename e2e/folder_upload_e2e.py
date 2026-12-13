@@ -220,7 +220,7 @@ def main():
         states = []
         while time.time() < end:
             page.goto(f"{BASE}/admin/videos?tenant={tid}&folder={folder_ids['01-Kirish']}")
-            states = page.locator('#finder .fr-video[aria-level="1"] .fc-status .badge[class*=badge-]').all_inner_texts()
+            states = [s.lower() for s in page.locator('#finder .fr-video[aria-level="1"] .fc-status .badge[class*=badge-]').all_inner_texts()]
             if states and all(s in ("tayyor", "ready") for s in states):
                 break
             page.wait_for_timeout(3000)

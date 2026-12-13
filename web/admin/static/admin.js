@@ -236,6 +236,24 @@
   });
   mobile.addEventListener("change", function () { if (!mobile.matches) setDrawer(false, true); });
 
+  // ---- popovers (details.pop: new folder, folder actions, filters, track forms) ---------------
+  // One open at a time: a click outside closes them (not one showing an upload's progress);
+  // Escape inside closes it and focus goes back to its button.
+  document.addEventListener("click", function (e) {
+    var inside = e.target.closest && e.target.closest("details.pop");
+    var open = document.querySelectorAll("details.pop[open]");
+    for (var i = 0; i < open.length; i++) {
+      if (open[i] !== inside && !open[i].querySelector("progress:not([hidden])")) open[i].open = false;
+    }
+  });
+  document.addEventListener("keydown", function (e) {
+    var d = e.key === "Escape" && e.target.closest && e.target.closest("details.pop[open]");
+    if (!d) return;
+    d.open = false;
+    var s = d.querySelector("summary");
+    if (s) s.focus();
+  });
+
   // ---- collapsible desktop sidebar: ui_prefs.sidebar_collapsed (Phase 19) ---------------------
   // The previous release kept this in the admin_sb cookie; the server still reads it for one
   // release. Once the preference is saved the cookie goes. A 400 means a server that does not

@@ -59,7 +59,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"folders.delete_warn":    "Bu papka ichida %d ta papka va %d ta video bor. Ularning hammasi o'chiriladi (videolar ham, ularning fayllari ham).",
 		"folders.delete_confirm": "Ha, hammasini o'chirish", "folders.cancel": "Bekor qilish", "folders.empty": "Bu papka bo'sh.",
 		"folders.items": "%d ta video · %d ta papka", "folders.pick_tenant": "Papkalarni ko'rish uchun tenantni tanlang.",
-		"folders.manage": "Papka amallari", "col.folder": "Papka", "folders.upload_here": "Shu yerga yuklash",
+		"folders.manage": "Papka amallari", "col.folder": "Papka",
 		"err.folder_name": "Papka nomi noto'g'ri (1–255 belgi, / va \\ belgilarisiz).", "err.folder_exists": "Bu joyda shunday nomli papka allaqachon bor.",
 		"err.folder_depth": "Papkalar juda chuqur (eng ko'pi 20 daraja).", "err.folder_cycle": "Papkani o'zining ichiga ko'chirib bo'lmaydi.",
 		"upload.subtitle": "Bitta fayl, bir nechta fayl yoki butun papkalar. Uzilish bo'lsa yuklash to'xtagan joyidan davom etadi va videolar avtomatik transkodlanadi.",
@@ -118,9 +118,9 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"col.videos": "Videolar", "col.storage": "Joy", "col.keys": "Faol kalitlar", "col.created": "Yaratilgan",
 		"col.updated": "Yangilangan", "col.title": "Sarlavha", "col.duration": "Davomiyligi", "col.size": "Hajmi",
 
-		"status.created": "yaratilgan", "status.uploading": "yuklanmoqda", "status.uploaded": "yuklangan",
-		"status.processing": "qayta ishlanmoqda", "status.ready": "tayyor", "status.failed": "xato",
-		"status.partial": "qisman", "status.deleted": "o'chirilgan",
+		"status.created": "Yaratilgan", "status.uploading": "Yuklanmoqda", "status.uploaded": "Yuklangan",
+		"status.processing": "Qayta ishlanmoqda", "status.ready": "Tayyor", "status.failed": "Xato",
+		"status.partial": "Qisman", "status.deleted": "O'chirilgan",
 		"wh.pending": "kutilmoqda", "wh.succeeded": "yetkazildi", "wh.failed": "xato",
 
 		"ov.videos": "Videolar", "ov.failures24h": "Xatolar (24 soat)", "ov.queue_waiting": "Navbatda kutayotgan",
@@ -152,6 +152,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"compat.stable_hls": "Doimiy hls_link", "compat.stable_hls_hint": "Yoqilsa, hls_link o'zgarmaydigan manzil bo'ladi va har so'rovda yangi imzolangan havolaga yo'naltiradi. Havolani bilgan har kim videoni ko'ra oladi — ADR 0013 ga qarang.",
 
 		"videos.search_ph": "Sarlavha yoki ID", "videos.include_deleted": "O'chirilganlarni ham", "videos.none": "Videolar topilmadi.",
+		"videos.more_filters": "Filtrlar", "videos.filters_on": "tanlangan",
 		"video.failure": "Xato sababi", "video.preview_help": "15 daqiqalik imzolangan havola orqali ko'rish; watermark — sizning emailingiz.",
 		"video.no_preview": "Ko'rish faqat tayyor videolar uchun.", "video.retry": "Qayta transkodlash",
 		"upload.st_matched": "Biriktirildi", "upload.no_match": "Shu nomli video topilmadi", "upload.no_lang": "Fayl nomida til kodi yo'q (masalan: dars1.ru.m4a)",
@@ -253,7 +254,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"folders.delete_warn":    "This folder contains %d folders and %d videos. All of them will be deleted (videos and their files too).",
 		"folders.delete_confirm": "Yes, delete everything", "folders.cancel": "Cancel", "folders.empty": "This folder is empty.",
 		"folders.items": "%d videos · %d folders", "folders.pick_tenant": "Choose a tenant to browse folders.",
-		"folders.manage": "Folder actions", "col.folder": "Folder", "folders.upload_here": "Upload here",
+		"folders.manage": "Folder actions", "col.folder": "Folder",
 		"err.folder_name": "Invalid folder name (1–255 characters, no / or \\).", "err.folder_exists": "A folder with this name already exists here.",
 		"err.folder_depth": "Folders are nested too deeply (at most 20 levels).", "err.folder_cycle": "A folder cannot be moved into itself.",
 		"upload.subtitle": "One file, many files or whole folders. Interrupted uploads continue where they stopped; videos are transcoded automatically.",
@@ -312,9 +313,9 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"col.videos": "Videos", "col.storage": "Storage", "col.keys": "Active keys", "col.created": "Created",
 		"col.updated": "Updated", "col.title": "Title", "col.duration": "Duration", "col.size": "Size",
 
-		"status.created": "created", "status.uploading": "uploading", "status.uploaded": "uploaded",
-		"status.processing": "processing", "status.ready": "ready", "status.failed": "failed",
-		"status.partial": "partial", "status.deleted": "deleted",
+		"status.created": "Created", "status.uploading": "Uploading", "status.uploaded": "Uploaded",
+		"status.processing": "Processing", "status.ready": "Ready", "status.failed": "Failed",
+		"status.partial": "Partial", "status.deleted": "Deleted",
 		"wh.pending": "pending", "wh.succeeded": "delivered", "wh.failed": "failed",
 
 		"ov.videos": "Videos", "ov.failures24h": "Failures (24 h)", "ov.queue_waiting": "Jobs waiting",
@@ -346,6 +347,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"compat.stable_hls": "Stable hls_link", "compat.stable_hls_hint": "When on, hls_link is a permanent address that redirects to a freshly signed link on every request. Anyone who has the link can play the video — see ADR 0013.",
 
 		"videos.search_ph": "Title or ID", "videos.include_deleted": "Include deleted", "videos.none": "No videos found.",
+		"videos.more_filters": "Filters", "videos.filters_on": "active",
 		"video.failure": "Failure reason", "video.preview_help": "Preview through a 15-minute signed link; the watermark is your email.",
 		"video.no_preview": "Preview is available for ready videos only.", "video.retry": "Retry transcoding",
 		"upload.st_matched": "Matched", "upload.no_match": "No video with this name", "upload.no_lang": "No language code in the name (e.g. lesson1.ru.m4a)",
