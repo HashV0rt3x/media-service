@@ -181,10 +181,8 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 .sb-collapsed .sb-toggle .i { transform: scaleX(-1); }
 
 .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
-/* no top bar on a desktop: each page has its own header. Signed out: brand and language. */
+/* no top bar on a desktop: each page has its own header (phones: the 900 px block) */
 .topbar { display: none; }
-.signed-out .topbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-4) var(--sp-6) 0; }
-.brand-top { color: var(--text); }
 .content { width: 100%; max-width: 1440px; margin: 0 auto; padding: var(--sp-5) var(--sp-6); }
 .content:focus { outline: none; }
 .backdrop { position: fixed; inset: 0; z-index: 35; background: rgba(8, 12, 20, .5); }
@@ -373,13 +371,72 @@ progress.bar-processing, progress.bar-uploading, progress.bar-uploaded { color: 
   padding: var(--sp-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--raised-shadow); }
 .folder-hint { margin-bottom: var(--sp-3); }
 
-/* ---- sign-in pages ------------------------------------------------------------------------- */
-.signed-out .content { display: grid; place-items: start center; padding-top: 10vh; }
+/* ---- narrow cards: errors, confirmations ---------------------------------------------------- */
 .auth-card { width: 100%; max-width: 400px; margin: 0; }
 .auth-card .i3d { margin-bottom: var(--sp-4); }
 .auth-card h1 { margin-bottom: var(--sp-2); }
 .auth-card .btn-primary { width: 100%; }
 .auth-card .hint { margin-top: var(--sp-4); }
+
+/* ---- signed out: sign-in, 2FA code, invite, errors (LoginGlass) -----------------------------
+   Always dark: a deep navy page with three large glows under one centred column (brand, card,
+   language). The card is the one surface that blurs what is behind it: it is small and nothing
+   scrolls under it (ADR 0019). Without backdrop-filter, or with reduced transparency, it is solid.
+   Text (4.5:1) and field edges (3:1) hold on the card even over a glow's centre, saturated by the
+   blur, and on the solid card. */
+html.auth { --bg: #070b1a; --primary: #b4c9ff; --g: 1px; } /* --g scales the glows: smaller on phones */
+/* the mockup's blurred discs (blue top left, violet bottom right, teal) as plain gradients */
+html.auth body::before { background:
+    radial-gradient(circle at calc(82% - 140 * var(--g)) calc(12% + 140 * var(--g)), rgba(20, 184, 166, .14) 0, rgba(20, 184, 166, .08) calc(140 * var(--g)),
+      rgba(20, 184, 166, .03) calc(240 * var(--g)), transparent calc(340 * var(--g))),
+    radial-gradient(circle at calc(100% - 180 * var(--g)) calc(100% - 160 * var(--g)), rgba(124, 58, 237, .43) 0, rgba(124, 58, 237, .34) calc(220 * var(--g)),
+      rgba(124, 58, 237, .22) calc(340 * var(--g)), rgba(124, 58, 237, .07) calc(470 * var(--g)), transparent calc(610 * var(--g))),
+    radial-gradient(circle at calc(190 * var(--g)) calc(170 * var(--g)), rgba(37, 99, 235, .53) 0, rgba(37, 99, 235, .42) calc(200 * var(--g)),
+      rgba(37, 99, 235, .27) calc(310 * var(--g)), rgba(37, 99, 235, .09) calc(430 * var(--g)), transparent calc(560 * var(--g))); }
+.auth a:hover { color: #fff; }
+.auth .main-col { align-items: center; justify-content: center; gap: var(--sp-5); padding: var(--sp-7) 20px; }
+.auth-brand { max-width: 100%; }
+.auth-brand .brand { flex-direction: column; gap: var(--sp-3); color: #fff; }
+.auth-brand .brand-logo { height: 76px; }
+.auth-brand .brand-text { max-width: 100%; font-size: 34px; line-height: 40px; }
+.auth .content { max-width: 420px; margin: 0; padding: 0; }
+.auth .auth-card { --control-h: 46px; display: grid; gap: var(--sp-4); max-width: none; padding: var(--sp-6); border-radius: var(--radius-3xl);
+  background: #151b30; border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 30px 80px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .12); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .auth .auth-card { background: rgba(255, 255, 255, .08); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .auth .auth-card { background: #151b30; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+.auth .auth-card > * { margin: 0; }
+.auth .auth-card h1 { margin: 0; font: 600 26px/32px var(--font-display); letter-spacing: -.02em; color: #fff; }
+.auth .auth-card .hint { color: #cbd5e1; }
+.auth-steps { display: flex; gap: 6px; }
+.auth-steps span { flex: 1 1 0; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .18); }
+.auth-steps .on { background: #6b97ff; }
+.auth-head { display: grid; gap: 6px; }
+.auth-head p { margin: 0; color: #cbd5e1; }
+.auth .form label { color: #e2e8f0; }
+.auth .form input { padding: 0 14px; border-radius: var(--radius-lg); border-color: rgba(255, 255, 255, .55); background: rgba(255, 255, 255, .06); color: #fff; font-size: 15px; }
+.auth .form input:focus-visible { border-color: var(--focus); }
+.auth .btn-primary { min-height: 48px; border-radius: var(--radius-lg); font-size: 15px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 10px 24px rgba(37, 99, 235, .45); }
+.auth .auth-card > .btn { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .45); color: #fff; } /* an error page's way back */
+.auth .auth-card > .btn:hover { background: rgba(255, 255, 255, .12); }
+.auth-back .btn { width: 100%; min-height: 40px; color: var(--primary); }
+.auth-back .btn:hover { color: #fff; background: rgba(255, 255, 255, .06); }
+.auth-foot { display: flex; justify-content: center; }
+/* the 2FA code: one real field (typing, paste, password managers, no JS) and, with JS, six boxes
+   under it that show its digits; the field itself is invisible on top of them */
+.otp { position: relative; }
+.otp-boxes { display: none; }
+.otp.js { --control-h: 54px; }
+.otp.js input { position: relative; z-index: 1; opacity: 0; cursor: text; font-size: 16px; } /* 16 px: no zoom on focus in iOS */
+.otp.js .otp-boxes { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-2); }
+.otp-boxes span { display: flex; align-items: center; justify-content: center; border: 1px solid rgba(165, 192, 255, .8); border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, .08); color: #fff; font: 600 22px/1 var(--font); font-variant-numeric: tabular-nums; }
+.otp.js input:focus-visible + .otp-boxes .cur { outline: 2px solid var(--focus); outline-offset: 2px; }
+.otp.js input:focus + .otp-boxes .cur:empty::after { content: ""; width: 2px; height: 24px; border-radius: 1px; background: #fff; animation: otp-caret 1s steps(1) infinite; }
+@keyframes otp-caret { 50% { opacity: 0; } }
 
 /* ---- upload -------------------------------------------------------------------------------- */
 .dropzone { display: grid; justify-items: center; gap: var(--sp-2); margin-top: var(--sp-5); padding: var(--sp-6) var(--sp-4); text-align: center; cursor: pointer;
@@ -520,8 +577,6 @@ dialog h2 { margin-top: 0; }
   .topbar :focus-visible { outline-color: #a5c0ff; }
   .topbar .brand-text { color: #fff; font-size: 20px; }
   .topbar .brand-logo { height: 30px; }
-  .signed-out .topbar { position: static; height: auto; padding: var(--sp-3) var(--sp-4) 0; background: none; color: inherit; border: 0; will-change: auto; }
-  .signed-out .topbar .brand-text { color: var(--text); }
   .content { padding: var(--sp-4); }
   body.drawer-open { overflow: hidden; }
 }
@@ -544,7 +599,11 @@ dialog h2 { margin-top: 0; }
   .bars li { grid-template-columns: minmax(112px, auto) 1fr 40px; }
   .kv { grid-template-columns: 1fr; gap: 0; } .kv dd { margin-bottom: var(--sp-2); }
   .form-actions { min-height: 0; }
-  .signed-out .content { padding-top: var(--sp-5); }
+  html.auth { --g: .55px; }
+  .auth .main-col { gap: 20px; padding: var(--sp-5) var(--sp-4); }
+  .auth .auth-card { padding: var(--sp-5); }
+  .auth-brand .brand-logo { height: 64px; }
+  .auth-brand .brand-text { font-size: 30px; line-height: 36px; }
   /* tables marked .stack become one card per row with a label before each value */
   .table-wrap:has(.table.stack) { border: 0; overflow: visible; }
   .table.stack thead { display: none; }

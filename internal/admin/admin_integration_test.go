@@ -482,6 +482,34 @@ func TestTwoFactor(t *testing.T) {
 		t.Fatalf("pending session outlived its window: %s", r.Header.Get("Location"))
 	}
 
+	// "Back" on the code step needs the session's CSRF token, ends the pending session on the
+	// server (its old cookie is worthless) and keeps ?next. A full session posting it stays signed in.
+	b4 := e.browser()
+	b4.login("ops@example.uz", testPassword)
+	_, totpPage = b4.get("/admin/login/totp")
+	if !strings.Contains(totpPage, `action="/admin/login/cancel"`) {
+		t.Fatal("the code step has no way back")
+	}
+	if r, _ := b4.do(http.MethodPost, "/admin/login/cancel", url.Values{"_csrf": {strings.Repeat("0", 64)}}, nil); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("cancel with a wrong token: %d", r.StatusCode)
+	}
+	pending := *b4.cookies["__Host-ms_admin"]
+	r, _ = b4.do(http.MethodPost, "/admin/login/cancel", url.Values{"_csrf": {formCSRF(totpPage)}, "next": {"/admin/videos"}}, nil)
+	if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/admin/login?next=%2Fadmin%2Fvideos" || b4.cookies["__Host-ms_admin"] != nil {
+		t.Fatalf("cancel: %d %s, cookie kept: %v", r.StatusCode, r.Header.Get("Location"), b4.cookies["__Host-ms_admin"] != nil)
+	}
+	b4.cookies["__Host-ms_admin"] = &pending
+	if r, _ := b4.get("/admin/login/totp"); r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/admin/login" {
+		t.Fatalf("cancelled session still pending: %d %s", r.StatusCode, r.Header.Get("Location"))
+	}
+	_, page = b2.get("/admin/account")
+	if r, _ := b2.do(http.MethodPost, "/admin/login/cancel", url.Values{"_csrf": {formCSRF(page)}}, nil); r.Header.Get("Location") != "/admin/login" {
+		t.Fatalf("cancel with a full session: %s", r.Header.Get("Location"))
+	}
+	if r, _ := b2.get("/admin/"); r.StatusCode != 200 {
+		t.Fatalf("a full session was ended by cancel: %d", r.StatusCode)
+	}
+
 	// Disable needs password + code.
 	e.clock.add(time.Minute)
 	code, _ = admin.TOTPCode(secret, e.clock.now())
@@ -561,7 +589,7 @@ func (e *env) adminRoutes() [][2]string {
 
 var publicRoutes = map[string]bool{
 	"GET /admin/login": true, "POST /admin/login": true, "GET /admin/login/totp": true, "POST /admin/login/totp": true,
-	"GET /admin/lang": true, "GET /admin/static": true, "GET /admin/invite": true, "POST /admin/invite": true,
+	"POST /admin/login/cancel": true, "GET /admin/lang": true, "GET /admin/static": true, "GET /admin/invite": true, "POST /admin/invite": true,
 	"GET /admin/brand/logo": true, "GET /admin/brand/icon": true,
 }
 

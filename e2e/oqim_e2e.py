@@ -17,17 +17,27 @@ reload and shows in a second browser context, and the previous release's admin_s
 removed once it is saved. A 400 for the key (the server rolled back to the previous release) is
 ignored without an error and the cookie keeps the state instead. On a phone the bar opens the
 drawer with the full sidebar.
+Sign-in (LoginGlass): signed-out pages are dark whatever the browser's colour scheme; the card is
+blurred, and solid with reduced transparency (emulated in Chromium only). The 2FA code: six boxes
+show the one real field (typing, Backspace, pasting "123 456", no letters, no 7th digit), the current
+box carries the focus ring, a wrong code is refused, "Back" ends the password-only session, and the
+right code typed on the keyboard signs in. Without JavaScript the plain field is shown and works.
 No request leaves the panel's origin.
 """
 
+import base64
+import hashlib
+import hmac
 import json
+import re
+import struct
 import sys
 import time
 import urllib.parse
 
 from playwright.sync_api import sync_playwright
 
-from finder_e2e import BASE, BROWSER, EDITOR, check, login, results
+from finder_e2e import BASE, BROWSER, EDITOR, PASSWORD, VIEWER, check, login, results
 
 PROBES = ["Oʻzbekiston, gʻalaba", "Maʼlumotlar"]
 FACES = [("Inter", 400), ("Inter", 500), ("Inter", 600), ("Space Grotesk", 600)]
@@ -188,6 +198,136 @@ def phone(br):
     ctx.close()
 
 
+def totp(secret, t=None):
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    step = int((t or time.time()) // 30)
+    h = hmac.new(key, struct.pack(">Q", step), hashlib.sha1).digest()
+    o = h[-1] & 0x0F
+    return "%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7FFFFFFF) % 1000000), step
+
+
+AUTH = """() => { const c = document.querySelector('.auth-card'), s = c && getComputedStyle(c);
+  return { auth: document.documentElement.classList.contains('auth'), theme: document.documentElement.dataset.theme,
+    page: getComputedStyle(document.documentElement).backgroundColor, card: s && s.backgroundColor,
+    blur: s && (s.backdropFilter || s.webkitBackdropFilter || 'none'), nav: !!document.getElementById('sidebar') }; }"""
+
+OTP = """() => { const f = document.getElementById('totp-code'), boxes = [...document.querySelectorAll('.otp-boxes span')];
+  const cur = boxes.findIndex(b => b.classList.contains('cur'));
+  return { value: f.value, boxes: boxes.map(b => b.textContent).join(''), cur, focused: document.activeElement === f,
+    shown: boxes.length === 6 && boxes[0].getBoundingClientRect().width > 30, field: getComputedStyle(f).opacity,
+    ring: cur >= 0 ? getComputedStyle(boxes[cur]).outlineStyle : '' }; }"""
+
+def paste(page, text):
+    """A real paste: copy the text from a scratch field with the keyboard, paste it into the code."""
+    page.evaluate("""(t) => { const a = document.createElement('textarea'); a.id = 'clip'; a.value = t;
+      document.body.append(a); a.focus(); a.select(); }""", text)
+    page.keyboard.press("ControlOrMeta+c")
+    page.evaluate("document.getElementById('clip').remove()")
+    page.focus("#totp-code")
+    page.keyboard.press("ControlOrMeta+v")
+
+
+def password_step(page, email):
+    page.goto(BASE + "/admin/login")
+    page.fill("input[name=email]", email)
+    page.fill("input[name=password]", PASSWORD)
+    page.click("form[action='/admin/login'] button[type=submit]")
+    page.wait_for_url("**/admin/login/totp**")
+
+
+# The sign-in step makes ~8 attempts; its own client IP (the stack trusts X-Real-IP, like nginx
+# sets it) keeps them out of the per-IP login limit that the other steps and browsers share.
+SIGNIN_IP = {"X-Real-IP": {"chrome": "198.51.100.11", "firefox": "198.51.100.12", "webkit": "198.51.100.13"}[BROWSER]}
+
+
+def signin(br, watch, quiet):
+    ctx = br.new_context(viewport={"width": 1440, "height": 920}, ignore_https_errors=True, locale="uz-UZ", color_scheme="light",
+                         extra_http_headers=SIGNIN_IP)
+    page = watch(login(ctx, VIEWER))  # the viewer turns 2FA on (the other steps sign in as the editor)
+    page.goto(BASE + "/admin/account")
+    page.click("form[action='/admin/account/2fa/start'] button")
+    secret = re.sub(r"\s+", "", page.text_content("#totp-key"))
+    page.fill("form[action='/admin/account/2fa/confirm'] input[name=code]", totp(secret)[0])
+    page.click("form[action='/admin/account/2fa/confirm'] button")
+    page.wait_for_selector(".flash")
+    check("2FA turned on for the viewer", page.locator(".flash-ok").count() == 1, page.text_content(".flash"))
+    used = totp(secret)[1]
+    page.click("form[data-logout] button")
+    page.wait_for_url("**/admin/login?msg=ok.logged_out")
+    a = page.evaluate(AUTH)
+    check("sign-in: dark in a light browser, no navigation", a["auth"] and a["theme"] == "dark" and a["page"] == "rgb(7, 11, 26)" and not a["nav"], a)
+    check("sign-in: the card is blurred glass", "blur(24px)" in a["blur"] and a["card"] == "rgba(255, 255, 255, 0.08)", a)
+    check("sign-in: the signed-out message shows", page.locator(".flash-ok").is_visible())
+    if BROWSER == "chrome":  # Firefox and WebKit do not know prefers-reduced-transparency yet
+        cdp = ctx.new_cdp_session(page)
+        cdp.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-transparency", "value": "reduce"}]})
+        a = page.evaluate(AUTH)
+        check("sign-in: reduced transparency gives a solid card", a["blur"] == "none" and a["card"] == "rgb(21, 27, 48)", a)
+        cdp.send("Emulation.setEmulatedMedia", {"features": []})
+
+    password_step(page, VIEWER)
+    o = page.evaluate(OTP)
+    check("2FA: six boxes over an invisible, focused field", o["shown"] and o["field"] == "0" and o["focused"] and o["cur"] == 0, o)
+    check("2FA: the current box carries the focus ring", o["ring"] == "solid", o)
+    page.keyboard.type("12")
+    o = page.evaluate(OTP)
+    check("2FA: typed digits fill the boxes", o["value"] == "12" and o["boxes"] == "12" and o["cur"] == 2, o)
+    page.keyboard.press("Backspace")
+    o = page.evaluate(OTP)
+    check("2FA: Backspace empties the last box", o["value"] == "1" and o["boxes"] == "1" and o["cur"] == 1, o)
+    paste(page, "123 456")
+    o = page.evaluate(OTP)
+    check('2FA: pasting "123 456" fills all six', o["value"] == "123456" and o["boxes"] == "123456" and o["cur"] == 5, o)
+    page.keyboard.type("7")
+    o = page.evaluate(OTP)
+    check("2FA: no seventh digit", o["value"] == "123456", o)
+    page.click("#totp-code", position={"x": 12, "y": 27})  # on the first box: the caret still goes to the end
+    page.keyboard.press("Backspace")
+    page.keyboard.press("Backspace")
+    page.keyboard.type("a9b")
+    o = page.evaluate(OTP)
+    check("2FA: a click keeps the caret at the end; letters are dropped", o["value"] == "12349" and o["boxes"] == "12349", o)
+    page.keyboard.press("Backspace")
+    code = totp(secret)[0]
+    page.keyboard.type("%06d" % ((int(code) + 1) % 1000000))
+    quiet.append("/admin/login/totp")  # the browser logs the 401 itself
+    with page.expect_navigation():
+        page.keyboard.press("Enter")
+    o = page.evaluate(OTP)
+    check("2FA: a wrong code is refused, the boxes start again", "/admin/login/totp" in page.url and page.locator("[role=alert]").is_visible() and
+          o["value"] == "" and o["boxes"] == "" and o["focused"], o)
+    page.click(".auth-back button")
+    page.wait_for_url(lambda u: u.rstrip("/").endswith("/admin/login"))
+    page.goto(BASE + "/admin/login/totp")
+    check('2FA: "Back" ends the password-only session', page.url.rstrip("/").endswith("/admin/login"), page.url)
+    quiet.remove("/admin/login/totp")
+
+    password_step(page, VIEWER)
+    while totp(secret)[1] <= used:  # each code works once
+        time.sleep(1)
+    code, used = totp(secret)
+    page.keyboard.type(code)
+    page.keyboard.press("Enter")
+    page.wait_for_url(lambda u: "/admin/login" not in u)
+    check("2FA: the right code, typed, signs in", page.url.rstrip("/").endswith("/admin"), page.url)
+    ctx.close()
+
+    nojs = br.new_context(viewport={"width": 390, "height": 844}, ignore_https_errors=True, locale="uz-UZ", java_script_enabled=False,
+                          extra_http_headers=SIGNIN_IP)
+    page = watch(nojs.new_page())
+    password_step(page, VIEWER)
+    field, boxes = page.locator("#totp-code"), page.locator(".otp-boxes")
+    box = field.bounding_box()
+    check("2FA without JS: the plain field, no boxes", field.is_visible() and not boxes.is_visible() and box and box["height"] >= 40, box)
+    while totp(secret)[1] <= used:
+        time.sleep(1)
+    field.fill(totp(secret)[0])
+    page.click("form[action='/admin/login/totp'] button[type=submit]")
+    page.wait_for_url(lambda u: "/admin/login" not in u)
+    check("2FA without JS: signs in", page.url.rstrip("/").endswith("/admin"), page.url)
+    nojs.close()
+
+
 def main():
     errors, foreign = [], []
     with sync_playwright() as p:
@@ -215,8 +355,12 @@ def main():
             state["page"].on("console", on_console)
             state["page"].on("pageerror", lambda e: errors.append(cur["step"] + ": " + str(e)))
             state["page"].goto(BASE + "/admin/videos")
+        def watch(pg):
+            pg.on("console", on_console)
+            pg.on("pageerror", lambda e: errors.append(cur["step"] + ": " + str(e)))
+            return pg
         steps = [("fonts", lambda: fonts(page)), ("signed in", signed_in), ("sidebar", lambda: sidebar(br, state["page"], quiet)),
-                 ("phone", lambda: phone(br))]
+                 ("phone", lambda: phone(br)), ("sign-in", lambda: signin(br, watch, quiet))]
         for name, fn in steps:
             cur["step"] = name
             try:

@@ -1,15 +1,27 @@
 {{define "content"}}
 <section class="auth-card card">
-  {{i3d "login" 48}}
-  <h1>{{t "totp.title"}}</h1>
-  <p class="muted">{{t "totp.help"}}</p>
+  <div class="auth-steps" aria-hidden="true"><span class="on"></span><span class="on"></span></div>
+  <div class="auth-head">
+    <h1>{{t "totp.title"}}</h1>
+    <p id="totp-help">{{t "totp.help"}}</p>
+  </div>
   {{with .Data}}
   {{if .Error}}<div class="flash flash-err" role="alert">{{icon "triangle-alert"}}<span>{{t .Error}}</span></div>{{end}}
   <form method="post" action="/admin/login/totp" class="form">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
     <input type="hidden" name="next" value="{{.Next}}">
-    <label>{{t "totp.code"}}<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autofocus autocomplete="one-time-code"></label>
+    {{/* one real field; with JS it lies invisible over six boxes that show its digits */}}
+    <label class="sr-only" for="totp-code">{{t "totp.code"}}</label>
+    <div class="otp" data-otp>
+      <input id="totp-code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autofocus autocomplete="one-time-code" aria-describedby="totp-help">
+      <div class="otp-boxes" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
     <button class="btn btn-primary" type="submit">{{t "totp.submit"}}</button>
+  </form>
+  <form method="post" action="/admin/login/cancel" class="auth-back">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="next" value="{{.Next}}">
+    <button class="btn btn-ghost" type="submit">{{icon "arrow-left"}}<span>{{t "login.back"}}</span></button>
   </form>
   {{end}}
 </section>

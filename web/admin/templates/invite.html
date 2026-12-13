@@ -1,8 +1,9 @@
 {{define "content"}}
 <section class="auth-card card">
-  {{i3d "login" 48}}
-  <h1>{{t "invite.title"}}</h1>
-  <p class="muted">{{t "invite.help"}}</p>
+  <div class="auth-head">
+    <h1>{{t "invite.title"}}</h1>
+    <p>{{t "invite.help"}}</p>
+  </div>
   {{with .Data}}
   {{if .Error}}<div class="flash flash-err" role="alert">{{icon "triangle-alert"}}<span>{{t .Error}}</span></div>{{end}}
   <noscript><div class="flash flash-err">{{t "invite.nojs"}}</div></noscript>

@@ -1,8 +1,10 @@
 {{define "content"}}
 <section class="auth-card card">
-  {{i3d "login" 48}}
-  <h1>{{t "login.title"}}</h1>
-  <p class="muted">{{t "login.subtitle" .Brand.Name}}</p>
+  <div class="auth-steps" aria-hidden="true"><span class="on"></span><span></span></div>
+  <div class="auth-head">
+    <h1>{{t "login.welcome"}}</h1>
+    <p>{{t "login.title"}}</p>
+  </div>
   {{with .Data}}
   {{if .Error}}<div class="flash flash-err" role="alert">{{icon "triangle-alert"}}<span>{{t .Error}}</span></div>{{end}}
   <form method="post" action="/admin/login" class="form" autocomplete="on">

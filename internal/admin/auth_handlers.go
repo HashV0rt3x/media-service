@@ -209,6 +209,24 @@ func (s *Server) totpSubmit(w http.ResponseWriter, r *http.Request) {
 	s.finishLogin(w, r, a, sess.ID)
 }
 
+// totpCancel is "Back" on the code step: it ends the password-only session, so the next sign-in
+// starts from the beginning (/logout needs a full session). Anyone else just goes to the sign-in page.
+func (s *Server) totpCancel(w http.ResponseWriter, r *http.Request) {
+	if sess, ok := sessionFrom(r.Context()); ok && sess.MFAPending {
+		if !sameOrigin(r) || !constEq(r.PostFormValue("_csrf"), sess.CSRFToken) {
+			s.errorPage(w, r, http.StatusForbidden, "err.csrf")
+			return
+		}
+		_ = s.q.DeleteAdminSession(r.Context(), sess.ID)
+		clearCookie(w, sessionCookie)
+	}
+	target := "/admin/login"
+	if next := safeNext(r.PostFormValue("next")); next != "/admin/" {
+		target += "?next=" + urlEscape(next)
+	}
+	redirect(w, r, target, "")
+}
+
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	sess, _ := sessionFrom(r.Context())
 	_ = s.q.DeleteAdminSession(r.Context(), sess.ID)

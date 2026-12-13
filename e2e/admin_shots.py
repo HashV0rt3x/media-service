@@ -329,7 +329,7 @@ def main():
             check(f"mobile {th}: drawer opens", mpage.evaluate("() => getComputedStyle(document.getElementById('sidebar')).visibility") == "visible")
             shot(mpage, f"mobile-{th}-drawer", full=False)
             mpage.keyboard.press("Escape")
-            # signed-out pages follow the browser's colour scheme
+            # signed-out pages are always dark (LoginGlass), whatever the browser's colour scheme
             for ctx_name, (ap, tp) in anon.items():
                 ap.emulate_media(color_scheme=th)
                 for name, path in (("login", "/admin/login"), ("invite", "/admin/invite")):

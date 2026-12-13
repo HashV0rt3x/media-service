@@ -56,6 +56,8 @@ LUCIDE = [
     "gallery-horizontal-end", "image", "columns-3", "rows-3",
     # Phase 19: sidebar
     "chevrons-left", "square-play", "building-2", "users", "key-round", "zap", "shield-check",
+    # Phase 19: sign-in
+    "arrow-left",
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))

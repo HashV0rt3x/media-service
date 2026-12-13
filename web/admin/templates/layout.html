@@ -1,5 +1,5 @@
 {{define "layout"}}<!doctype html>
-<html lang="{{.Lang}}" data-theme="{{.Theme}}">
+<html lang="{{.Lang}}" data-theme="{{.Theme}}"{{if not .Admin}} class="auth"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,7 +24,7 @@
 <script src="/admin/static/upload.js?v={{.Version}}" defer></script>
 <script src="/admin/static/tracks.js?v={{.Version}}" defer></script>{{end}}
 </head>
-<body class="app{{if .SidebarCollapsed}} sb-collapsed{{end}}{{if not .Admin}} signed-out{{end}}"{{if .CSRF}} hx-headers='{"X-CSRF-Token":"{{.CSRF}}"}'{{end}}{{if .Admin}} hx-boost="true"{{end}}>
+<body class="app{{if .SidebarCollapsed}} sb-collapsed{{end}}"{{if .CSRF}} hx-headers='{"X-CSRF-Token":"{{.CSRF}}"}'{{end}}{{if .Admin}} hx-boost="true"{{end}}>
 {{template "sprite"}}
 <a class="skip" href="#main">{{t "nav.skip"}}</a>
 {{if .Admin}}
@@ -55,16 +55,21 @@
 <div class="backdrop" data-drawer-close hidden></div>
 {{end}}
 <div class="main-col" id="main-col">
-{{/* phones: a compact bar with the menu button; signed out: the brand and the language */}}
+{{if .Admin}}
+{{/* phones only: a compact bar with the menu button and the brand */}}
 <header class="topbar">
-  {{if .Admin}}<button class="icon-btn hamburger" type="button" data-drawer-open aria-controls="sidebar" aria-expanded="false" aria-label="{{t "nav.open_menu"}}">{{icon "menu"}}</button>{{end}}
-  <a class="brand brand-top" href="/admin/"><img class="brand-logo" src="{{.Brand.LogoURL}}" alt="" width="30" height="34"><span class="brand-text">{{.Brand.Name}}</span></a>
-  {{if not .Admin}}{{template "lang-switch" .}}{{end}}
+  <button class="icon-btn hamburger" type="button" data-drawer-open aria-controls="sidebar" aria-expanded="false" aria-label="{{t "nav.open_menu"}}">{{icon "menu"}}</button>
+  <a class="brand" href="/admin/"><img class="brand-logo" src="{{.Brand.LogoURL}}" alt="" width="30" height="34"><span class="brand-text">{{.Brand.Name}}</span></a>
 </header>
+{{else}}
+{{/* signed out (sign-in, 2FA code, invite, errors): one centred column on a dark page */}}
+<header class="auth-brand"><a class="brand" href="/admin/"><img class="brand-logo" src="{{.Brand.LogoURL}}" alt="" width="68" height="76"><span class="brand-text">{{.Brand.Name}}</span></a></header>
+{{end}}
 <main id="main" class="content" tabindex="-1">
   {{if .Msg}}<div class="flash {{if .MsgErr}}flash-err{{else}}flash-ok{{end}}" role="status">{{if .MsgErr}}{{icon "triangle-alert"}}{{else}}{{icon "circle-check"}}{{end}}<span>{{t .Msg}}</span></div>{{end}}
   {{template "content" .}}
 </main>
+{{if not .Admin}}<footer class="auth-foot">{{template "lang-switch" .}}</footer>{{end}}
 </div>
 {{if and .Admin .Can.upload}}{{template "upload-widget" .}}{{end}}
 </body>

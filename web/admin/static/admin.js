@@ -103,6 +103,40 @@
     }
   });
 
+  // ---- 2FA code (sign-in): the real field lies invisible over six boxes that show its digits,
+  // so typing, deleting, password managers and the form itself work as for any field.
+  function otpSync(field) {
+    var digits = field.value.replace(/\D/g, "").slice(0, 6);
+    if (digits !== field.value) field.value = digits;
+    var boxes = field.parentNode.querySelectorAll(".otp-boxes span");
+    for (var i = 0; i < boxes.length; i++) {
+      boxes[i].textContent = digits.charAt(i);
+      boxes[i].classList.toggle("cur", i === Math.min(digits.length, boxes.length - 1));
+    }
+  }
+  function otpField(e) { return e.target.matches && e.target.matches("[data-otp] input") ? e.target : null; }
+  onLoad(function (el) {
+    var list = el.querySelectorAll ? el.querySelectorAll("[data-otp]") : [];
+    for (var i = 0; i < list.length; i++) {
+      list[i].classList.add("js");
+      otpSync(list[i].querySelector("input"));
+    }
+  });
+  document.addEventListener("input", function (e) { var f = otpField(e); if (f) otpSync(f); });
+  document.addEventListener("paste", function (e) {
+    var f = otpField(e);
+    var digits = f && e.clipboardData ? e.clipboardData.getData("text").replace(/\D/g, "") : "";
+    if (!digits) return;
+    e.preventDefault(); // maxlength would cut a pasted "123 456" to "123 45"
+    f.value = digits.slice(0, 6);
+    otpSync(f);
+  });
+  // The text is invisible, so a click must not put the caret between digits: it goes to the end.
+  document.addEventListener("click", function (e) {
+    var f = otpField(e);
+    if (f) f.setSelectionRange(f.value.length, f.value.length);
+  });
+
   // ---- preview player (video page). Scripts inside swapped content do not run (CSP and
   // htmx allowScriptTags=false), so the player is started from here: hls.js once, player.js for
   // every #player that appears. Leaving the page stops it.

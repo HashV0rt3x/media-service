@@ -24,7 +24,7 @@ func TestBrandAndIssuer(t *testing.T) {
 	_, page := anon.get("/admin/login")
 	for _, want := range []string{
 		"· Sinov &lt;i&gt;&amp;&lt;/i&gt; Markaz</title>",
-		"Sinov &lt;i&gt;&amp;&lt;/i&gt; Markaz boshqaruv paneli",
+		`<span class="brand-text">Sinov &lt;i&gt;&amp;&lt;/i&gt; Markaz</span>`,
 		`<link rel="icon" href="/admin/brand/icon?v=`, `type="image/svg&#43;xml">`, // html/template writes + as &#43;
 		`<img class="brand-logo" src="/admin/brand/logo?v=`,
 	} {

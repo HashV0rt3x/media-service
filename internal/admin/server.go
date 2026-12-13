@@ -159,6 +159,7 @@ func (s *Server) Handler() http.Handler {
 	r.Post("/login", s.loginSubmit)
 	r.Get("/login/totp", s.totpPage)
 	r.Post("/login/totp", s.totpSubmit)
+	r.Post("/login/cancel", s.totpCancel)
 	// Invite acceptance (anonymous; the token is in the URL fragment and posted with the form).
 	r.Get("/invite", s.invitePage)
 	r.Post("/invite", s.inviteSubmit)
@@ -340,7 +341,8 @@ type pageData struct {
 func (pd pageData) NavGroups() []navGroup { return groupNav(pd.NavItems) }
 
 func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
-	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version, Theme: "system",
+	// Signed out, the pages are always dark (the sign-in design); signed in, the user's theme.
+	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version, Theme: "dark",
 		Chunk: int64(s.Config.UploadChunkMB) << 20, Prefs: defaultPrefs(), Brand: s.brand.view()}
 	if sess, ok := sessionFrom(r.Context()); ok {
 		pd.CSRF = sess.CSRFToken
