@@ -22,6 +22,10 @@ blurred, and solid with reduced transparency (emulated in Chromium only). The 2F
 show the one real field (typing, Backspace, pasting "123 456", no letters, no 7th digit), the current
 box carries the focus ring, a wrong code is refused, "Back" ends the password-only session, and the
 right code typed on the keyboard signs in. Without JavaScript the plain field is shown and works.
+Keyboard focus: Tab from the top of four pages (light and dark) reaches the skip link first, and
+every stop is on screen with a ring of 2 px or more at 3:1 against what is around it (WebKit
+uses Alt+Tab: its Tab skips links). Reduced motion: nothing transitions or animates on Overview
+and Videos and a stat card does not lift; without the preference the panel moves (the control).
 No request leaves the panel's origin.
 """
 
@@ -37,7 +41,7 @@ import urllib.parse
 
 from playwright.sync_api import sync_playwright
 
-from finder_e2e import BASE, BROWSER, EDITOR, PASSWORD, VIEWER, check, login, results
+from finder_e2e import BASE, BROWSER, EDITOR, PASSWORD, VIEWER, check, login, results, wait_js
 
 PROBES = ["Oʻzbekiston, gʻalaba", "Maʼlumotlar"]
 FACES = [("Inter", 400), ("Inter", 500), ("Inter", 600), ("Space Grotesk", 600)]
@@ -217,6 +221,16 @@ OTP = """() => { const f = document.getElementById('totp-code'), boxes = [...doc
     shown: boxes.length === 6 && boxes[0].getBoundingClientRect().width > 30, field: getComputedStyle(f).opacity,
     ring: cur >= 0 ? getComputedStyle(boxes[cur]).outlineStyle : '' }; }"""
 
+def otp_state(page):
+    """The 2FA code's state once the page has applied autofocus (at the next rendering update,
+    which can come after "load"); if the focus never arrives, the state shows where it is."""
+    try:
+        wait_js(page, "document.activeElement && document.activeElement.id === 'totp-code'", 5)
+    except TimeoutError:
+        pass
+    return page.evaluate(OTP)
+
+
 def paste(page, text):
     """A real paste: copy the text from a scratch field with the keyboard, paste it into the code."""
     page.evaluate("""(t) => { const a = document.createElement('textarea'); a.id = 'clip'; a.value = t;
@@ -266,7 +280,7 @@ def signin(br, watch, quiet):
         cdp.send("Emulation.setEmulatedMedia", {"features": []})
 
     password_step(page, VIEWER)
-    o = page.evaluate(OTP)
+    o = otp_state(page)
     check("2FA: six boxes over an invisible, focused field", o["shown"] and o["field"] == "0" and o["focused"] and o["cur"] == 0, o)
     check("2FA: the current box carries the focus ring", o["ring"] == "solid", o)
     page.keyboard.type("12")
@@ -293,7 +307,7 @@ def signin(br, watch, quiet):
     quiet.append("/admin/login/totp")  # the browser logs the 401 itself
     with page.expect_navigation():
         page.keyboard.press("Enter")
-    o = page.evaluate(OTP)
+    o = otp_state(page)
     check("2FA: a wrong code is refused, the boxes start again", "/admin/login/totp" in page.url and page.locator("[role=alert]").is_visible() and
           o["value"] == "" and o["boxes"] == "" and o["focused"], o)
     page.click(".auth-back button")
@@ -306,6 +320,7 @@ def signin(br, watch, quiet):
     while totp(secret)[1] <= used:  # each code works once
         time.sleep(1)
     code, used = totp(secret)
+    otp_state(page)  # the code field has the focus
     page.keyboard.type(code)
     page.keyboard.press("Enter")
     page.wait_for_url(lambda u: "/admin/login" not in u)
@@ -326,6 +341,100 @@ def signin(br, watch, quiet):
     page.wait_for_url(lambda u: "/admin/login" not in u)
     check("2FA without JS: signs in", page.url.rstrip("/").endswith("/admin"), page.url)
     nojs.close()
+
+
+FOCUSED = r"""() => {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const parse = s => { const m = s && s.match(/rgba?\(([^)]+)\)/); if (!m) return null;
+    const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; };
+  const over = (t, b) => { const a = t[3] + b[3] * (1 - t[3]); return a ? [0, 1, 2].map(i => (t[i] * t[3] + b[i] * b[3] * (1 - t[3])) / a).concat([a]) : [0, 0, 0, 0]; };
+  const lum = c => { const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const bgAround = e => { // what the ring is drawn on: the parent's backgrounds composited down to an opaque one
+    const layers = [];
+    for (let p = e.parentElement; p; p = p.parentElement) {
+      const c = parse(getComputedStyle(p).backgroundColor);
+      if (c && c[3] > 0) { layers.push(c); if (c[3] >= 1) break; }
+    }
+    let acc = [255, 255, 255, 1];
+    for (let i = layers.length - 1; i >= 0; i--) acc = over(layers[i], acc);
+    return acc;
+  };
+  // the ring: an outline of 2 px or more, or a box-shadow ring; a visually hidden control shows
+  // it on its visible part (a status chip's label, the 2FA code's current box)
+  const ringOf = e => {
+    const cs = getComputedStyle(e);
+    if (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2) return parse(cs.outlineColor);
+    if (cs.boxShadow && cs.boxShadow !== 'none') { const cols = cs.boxShadow.match(/rgba?\([^)]*\)/g) || []; return parse(cols[cols.length - 1]); }
+    return null;
+  };
+  let shown = el;
+  if (el.matches('.fchip input')) shown = el.nextElementSibling;
+  if (el.matches('#totp-code')) shown = document.querySelector('.otp-boxes .cur') || el;
+  const ring = ringOf(shown);
+  const r = shown.getBoundingClientRect();
+  return { what: (el.tagName + '.' + (el.className || '').toString().split(' ')[0] + ' ' + (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24)).trim(),
+    visible: r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth,
+    ring: !!ring, contrast: ring ? Math.round(ratio(over(ring, bgAround(shown)), bgAround(shown)) * 100) / 100 : 0 };
+}"""
+
+
+def focus(page):
+    """Keyboard focus: Tab from the top of a page reaches the skip link first, and every focused
+    control is on screen with a ring of 2 px or more at 3:1 against what is around it."""
+    tab = "Alt+Tab" if BROWSER == "webkit" else "Tab"  # WebKit's Tab skips links unless Option is held
+    for path, scheme in (("/admin/", "light"), ("/admin/videos", "dark"), ("/admin/upload", "light"), ("/admin/account", "dark")):
+        page.emulate_media(color_scheme=scheme)
+        page.goto(BASE + path)
+        page.wait_for_load_state("load")
+        page.evaluate("document.activeElement && document.activeElement.blur()")
+        seen, bad = [], []
+        for i in range(30):
+            page.keyboard.press(tab)
+            f = page.evaluate(FOCUSED)
+            if f is None:
+                continue
+            seen.append(f["what"])
+            if not (f["visible"] and f["ring"] and f["contrast"] >= 3):
+                bad.append(f)
+        first = seen[0] if seen else ""
+        check(f"focus {path} ({scheme}): Tab starts at the skip link", first.startswith("A.skip"), first)
+        check(f"focus {path} ({scheme}): {len(seen)} stops, each on screen with a 3:1 ring", len(seen) >= 10 and not bad, bad[:4])
+    page.emulate_media(color_scheme="light")
+
+
+MOTION = r"""() => {
+  const moving = [];
+  for (const el of document.querySelectorAll('*')) for (const pseudo of [null, '::before', '::after']) {
+    const cs = getComputedStyle(el, pseudo);
+    const t = cs.transitionDuration.split(',').some(d => parseFloat(d) > 0);
+    const a = cs.animationName !== 'none' && cs.animationDuration.split(',').some(d => parseFloat(d) > 0);
+    if (t || a) moving.push((el.className || el.tagName).toString().slice(0, 30) + (pseudo || '') + (a ? ' animation' : ' transition'));
+  }
+  return moving;
+}"""
+
+
+def reduced_motion(page):
+    """prefers-reduced-motion: no transition or animation anywhere (a card does not lift on hover);
+    without it the panel does move (the check would notice)."""
+    page.emulate_media(reduced_motion="no-preference")
+    page.goto(BASE + "/admin/")
+    page.wait_for_load_state("load")
+    moving = page.evaluate(MOTION)
+    page.emulate_media(reduced_motion="reduce")
+    still = page.evaluate(MOTION)
+    page.hover("a.stat")
+    page.wait_for_timeout(300)
+    lift = page.eval_on_selector("a.stat", "e => getComputedStyle(e).transform")
+    check("reduced motion: nothing moves, a stat card does not lift", not still and lift in ("none", "matrix(1, 0, 0, 1, 0, 0)"), {"moving": still[:5], "transform": lift})
+    check("reduced motion: without the preference the panel moves (control)", len(moving) >= 5, len(moving))
+    page.goto(BASE + "/admin/videos")
+    page.wait_for_load_state("load")
+    still = page.evaluate(MOTION)
+    check("reduced motion: nothing moves on Videos either", not still, still[:5])
+    page.emulate_media(reduced_motion="no-preference")
 
 
 def main():
@@ -360,7 +469,8 @@ def main():
             pg.on("pageerror", lambda e: errors.append(cur["step"] + ": " + str(e)))
             return pg
         steps = [("fonts", lambda: fonts(page)), ("signed in", signed_in), ("sidebar", lambda: sidebar(br, state["page"], quiet)),
-                 ("phone", lambda: phone(br)), ("sign-in", lambda: signin(br, watch, quiet))]
+                 ("phone", lambda: phone(br)), ("focus", lambda: focus(state["page"])),
+                 ("reduced motion", lambda: reduced_motion(state["page"])), ("sign-in", lambda: signin(br, watch, quiet))]
         for name, fn in steps:
             cur["step"] = name
             try:
