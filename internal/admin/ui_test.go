@@ -199,3 +199,25 @@ func TestAuditRanges(t *testing.T) {
 		})
 	}
 }
+
+func TestParseDateInPanelZone(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string // UTC; "" = no filter
+	}{
+		{"2026-12-14", "2026-12-13T19:00:00Z"}, // midnight in Tashkent (UTC+5)
+		{"2026-01-01", "2025-12-31T19:00:00Z"},
+		{"", ""},
+		{"14.12.2026", ""},
+		{"2026-02-30", ""},
+	}
+	for _, tt := range tests {
+		got := parseDate(tt.in)
+		switch {
+		case tt.want == "" && got != nil:
+			t.Errorf("parseDate(%q) = %v, want nil", tt.in, got)
+		case tt.want != "" && (got == nil || got.UTC().Format(time.RFC3339) != tt.want):
+			t.Errorf("parseDate(%q) = %v, want %s", tt.in, got, tt.want)
+		}
+	}
+}

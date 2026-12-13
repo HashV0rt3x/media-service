@@ -154,8 +154,10 @@ func (f videoFilter) values() url.Values {
 	return v
 }
 
+// parseDate reads a date filter ("2026-12-14") as the start of that day in the panel's time zone,
+// the zone every time on the page is shown in; the server's own zone (often UTC) plays no part.
 func parseDate(s string) *time.Time {
-	t, err := time.ParseInLocation("2006-01-02", s, time.Local)
+	t, err := time.ParseInLocation("2006-01-02", s, displayLoc)
 	if err != nil {
 		return nil
 	}
