@@ -382,7 +382,7 @@ Qolganlari, tartibsiz:
 - Videolar: papka bo'yicha holatlar soni, papkaning umumiy hajmi.
 - Video sahifasi: "Statistika" tabi; subtitr manbasining kodlash belgisi ("Windows-1251").
 - API kalitlar: tenant adminlari o'z ruxsat etilgan domenlarini tahrirlashi (hozir faqat platform_admin, Tenant sahifasida).
-- Webhook'lar: 24 soatlik muvaffaqiyat foizi, javob vaqti (millisekundlar saqlanmaydi), yetkazishlarda video nomi (payload'da faqat id), Basic auth bilan Kinescope formatidagi endpointlar.
+- Webhook'lar: ro'yxat sahifasida barcha endpointlarning so'nggi yetkazishlari (hozir har bir endpoint o'z sahifasida), 24 soatlik muvaffaqiyat foizi, javob vaqti (millisekundlar saqlanmaydi), yetkazishlarda video nomi (payload'da faqat id), Basic auth bilan Kinescope formatidagi endpointlar.
 - Audit: erkin matnli qidiruv, CSV eksport.
 - Hisob: o'z ismini tahrirlash, 2FA qurilmasini bir qadamda almashtirish (hozir o'chirib, qayta yoqiladi), brauzer va OS nomlari bilan sessiyalar ro'yxati.
 

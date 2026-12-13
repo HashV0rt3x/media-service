@@ -2013,9 +2013,219 @@ Then, unordered: the sidebar disk card; on the overview, the 14-day views chart,
 hours, average start time, "+N this week", webhook deliveries in the activity feed and the upload
 percentage in the queue; per-folder status counts and the total folder size; the video
 "Statistika" tab and the subtitle source encoding label; tenant admins editing their allowed
-domains; for webhooks, the 24-hour success rate, response time, the video title in deliveries and
+domains; for webhooks, the latest deliveries of every endpoint on the list page (now on each
+endpoint's page), the 24-hour success rate, response time, the video title in deliveries and
 Kinescope-format endpoints with Basic auth; audit free-text search and CSV export; editing your own
 name, one-step 2FA device replacement and a sessions list with browser/OS names.
 
-### Done when
-As in ROADMAP (19-bosqich). The evidence is added when the phase is done.
+### What was built
+- **Mockups as reference**: `design/oqim/` unchanged (17 boards; the canvas runtime was not
+  delivered, so they were read as HTML source). Nothing is copied from them: the pages are the
+  existing Go templates with new markup and one stylesheet.
+- **Fonts**: Inter (variable, 400–600) and Space Grotesk 600 as the unmodified Google Fonts woff2
+  subsets with their OFL texts, vendored by `web/admin/vendor_fonts.py` (sha256 per file; fails
+  unless every character the UI relies on, U+02BB and U+02BC among them, is in the subset that
+  serves it). Latin subsets preloaded (Inter 48,368 B, Space Grotesk 13,284 B); fallback faces
+  with the web fonts' metrics, so text does not move when they arrive.
+- **Brand from config**: `BRAND_NAME` (default "Oqim"), `BRAND_LOGO_FILE`, `BRAND_ICON_FILE`
+  (SVG, PNG or WebP by content, ≤ 256 KB, checked at start) for titles, sidebar, sign-in pages and
+  favicon; `/admin/brand/logo|icon` with `Content-Security-Policy: default-src 'none'; style-src
+  'unsafe-inline'; sandbox` and `nosniff`. `TOTP_ISSUER` (default `media-service`) does not
+  follow the brand.
+- **Tokens and components**: light tokens from the mockups, a dark theme derived from them
+  (`light-dark()`), AA deviations measured on the page with the real glows (ADR 0019 §4); one
+  `body::before` layer with three radial glows; buttons, fields, pills, tables, cards, tabs,
+  popovers. No `backdrop-filter` except the sign-in card and modal dialogs (solid fallback).
+- **Shell**: sidebar 232 px / 76 px collapsed with a Lucide icon per item, account block and
+  logout at the bottom; no desktop top bar (language and theme on Account); phones keep a compact
+  bar and the drawer. State in `ui_prefs.sidebar_collapsed`, stored only when true; a 400 for it
+  is ignored silently and the state kept in the old `admin_sb` cookie, which the server still
+  reads for one release.
+- **Sign-in pages** (variant A, LoginGlass): always dark, glass card, language switch below; the
+  2FA code is one real input under six boxes (paste, autofill, screen readers, no-JS); new
+  `POST /admin/login/cancel` ("Orqaga") ends the password-only session.
+- **Pages**: overview (stat cards, status bars, queue and failures, recent audit entries with the
+  audit permission), Videos (breadcrumb, search, four views as a segmented control, status chips,
+  "Filtrlar" popover; glass cards with a hover-only shadow), the video page (player and details
+  side by side, tabs Umumiy · Til va subtitrlar · Embed), upload page and widget, users, API keys,
+  webhooks, audit (quick periods), account, tenants, error pages. Lucide icons only: the Fluent
+  Emoji 3D set is removed.
+- **Behaviour kept**: roles, 2FA, invites, upload manager with `hx-preserve`, the four views,
+  density, keys 1–4, hover frames, `ui_prefs`. No migration; no required environment change.
+- **Tests**: a Go test renders every page and every Videos view and fails on inline script, event
+  handlers or style attributes. New e2e: `oqim_e2e` (fonts, sidebar, phone drawer, sign-in and 2FA
+  boxes, keyboard focus, reduced motion, no foreign requests), `brand_e2e`, `oqim_shots.py` with
+  `v4_seed.sql` (the v4 screenshots, with AA contrast on every shot); `scroll_perf.py` measures
+  the decisions of ADR 0017 and 0019. The isolated stack can run a transcoding worker
+  (`WORKER=1`), and the admin, test-link and upload suites moved onto it. `make e2e-admin` runs
+  every admin suite in the three browsers (not in CI: about 30 minutes). `make e2e-shots` makes
+  the full screenshot set, and the `admin-shots` workflow uploads it as a CI artifact for every
+  pull request that changes the admin panel. `e2e/upload_reload_big_e2e.py` (opt-in): a 2 GiB
+  upload continues after a reload.
+- **Docs**: ADR 0019; `docs/admin-screenshots/v4/`: the index and eight key scenes (the full set
+  is the CI artifact); `docs/deploy.md` "Brand".
+
+### Found and fixed while verifying
+- WebKit frame times (5,000-card grid p95 79–87 ms, every frame over 50 ms): the glows were on a
+  `position: fixed` layer, which Playwright's WebKit repaints in full every scrolled frame. The
+  glows now scroll with the page (48c0bf2); a first version cut the bottom glow in a line under
+  the first screen, fixed in 16972cb.
+- An invisible resting shadow on every card cost Chrome's grid p95 33 ms with the pointer over
+  it; the shadow now exists only while a card is hovered (16.7 ms).
+- The audit "Older" link put its query after `?` in `href`, which `html/template` escapes as one
+  value: it only worked through htmx. Links are whole URLs now (5ad7222).
+- The audit date filters started the day in the server's zone (UTC in containers) while every
+  time is shown in Asia/Tashkent (8644e82).
+- A search on the Videos page showed "Barcha tenantlarning videolari" under the heading for a
+  tenant user and for a platform admin filtering one tenant (74d2ab2, with a test).
+- The video page's active tab measured 4.47:1 where the violet glow is strongest (4973589).
+- The new-tenant form's placeholder and hint and `mediactl tenant create --help` used the pilot
+  customer's domain as the example (5b9f4e9).
+- `player.js` threw when the Finder's quick look closed before the script arrived (e974309).
+- Test races fixed in the tests: Chrome applies `autofocus` at the next rendering update, which
+  can come after "load" (the 2FA checks wait for the focus); Playwright's click retry scrolled the
+  page during a card's lift and the Finder closed the menu it had just opened; WebKit reported
+  the 404 scene's own status while `page.url` was still the previous page; a closed `<details>`
+  still lays out its content, so the contrast audit counted closed popovers (it now asks
+  `checkVisibility()`).
+- The per-IP sign-in limit (10 at once, then one per 90 s) is shared by every e2e browser on
+  127.0.0.1; the suites send their own `X-Real-IP`. In production, an office behind one NAT
+  address shares it too: a follow-up adds a per-account limit and a higher per-IP one (Phase 19
+  review; on `docs/release-follow-ups`).
+
+### Phase 19 review (2026-12-13)
+The owner held the merge: root-cause the two failures of the first `make e2e-admin` run instead
+of calling them flaky, take the full screenshot set out of the history, write the Uzbek
+apostrophes, and record the login-limit follow-up.
+
+1. **Enable 2FA on Account: no success message. A product bug, in every browser.** Headed runs
+   (xvfb; Chrome 158, Firefox 159, WebKit 27.2, trace and screenshots) against the `admin.js`
+   before d42dd13: after "Yoqish" the code field (`account.html:48`, `autofocus`) got the focus
+   from the browser itself 2–14 ms after the swap, and 20–50 ms later htmx settled the page and
+   the `htmx:afterSettle` handler moved the focus to `<main>` (`admin.js:200-209` before d42dd13,
+   `main.focus()` on line 208). A user who types the code at once, as the autofocus invites,
+   typed into `<main>`: the field stayed empty, Enter did nothing, and "Tasdiqlash" only brought
+   the browser's own "Please fill out this field" — no request, no message, in all three
+   browsers. Clicking into the field first worked in all three. Not involved: the response
+   (`start2FA` renders the page itself, no redirect: `auth_handlers.go:292-315`), the message
+   (`?msg=ok.2fa_on` comes with the confirm's `HX-Location`, `auth_handlers.go:348`,
+   `server.go:424-445`, and the confirm was never sent), the six-box code widget (only on the
+   sign-in code page, a full load without hx-boost: `totp.html:15-18`, `layout.html:27`; typed at
+   once it worked in all three with the old code too) and `autocomplete=one-time-code`. Why the
+   suites failed only in Firefox and WebKit: their step used `fill`, which focuses the field by
+   script and then sends the text as a separate `insertText`; when the settle came in between,
+   Chromium's `insertText` still put the code into the field and the focus back on it, Firefox's
+   and WebKit's went to `<main>` (the headed probe, `insertText` with the focus on `<main>`: the
+   field filled in Chrome only). The old steps 100 times per browser: Firefox 22 failures, WebKit 1,
+   Chrome 0. Fixed in d42dd13 (`admin.js:206-218`): a focus inside the new page stays; after the
+   swap without an autofocus `<main>` still gets it. `admin_e2e` is now that user
+   (`admin_e2e.py:99-125`): the code typed with real key events once the page has settled, no
+   click into the field, then Enter. Against the old `admin.js` it fails in all three browsers
+   (focus on `main`, the field empty, no message); on the fix the suite passed 10 runs in each
+   browser (table below).
+2. **upload_manager in WebKit: "after the reload every upload started again at offset 0". A test
+   bug.** No upload restarted. The step reloaded once the saved queue showed an item uploading with
+   0 < progress < size, taken for "the server has acknowledged a chunk"
+   (`upload_manager_e2e.py:189-192` before 0cf6cd4). But `progress` is what the browser reports as
+   sent (`uploader.js:421`), stored at most once a second (`uploader.js:89`). Measured per PATCH
+   (MBPS=4, the Kurs folder, two runs per browser): Chrome and Firefox fire one upload progress
+   event per request, once the whole body is handed over, for a 54 KB clip and a 5 MiB chunk
+   alike; WebKit fires one per 8 KiB — 7 or 8 for a clip, all in the same millisecond, 593 to 640
+   for a chunk. So only in WebKit can the saved queue show a clip "partly sent" (32,768 of 53,790
+   bytes in one of the two runs) while its whole body is already out and the server stores it in
+   full. When that comes before the 20 MB video has started (in that run three clips were in
+   flight and the video was still queued), nothing is partial: after the reload the clips' tokens
+   answer 409 and they are done (`uploader.js:315`), and the others start at 0 because the server
+   holds nothing of them — "resumed 0, first offsets [0, …]" is the right outcome of that moment.
+   Phase 19 did not touch the resume key: the queue in localStorage
+   (`admin-upload-queue:v2:<user>`) matches files by tenant, folder, path, size and modification
+   time, and the tus URL comes from the video ID (tus-js-client fingerprints stay off); the same
+   failure was already in a log of 2026-12-12. Fixed in the test (0cf6cd4): the step reloads once
+   the server has confirmed one chunk of the 20 MB video and checks that the video's first PATCH
+   after the reload starts at or after that offset. `e2e/upload_reload_small_e2e.py` reproduces
+   the failing moment every time: a hook in the page keeps the uploader from hearing the answer
+   to each PATCH once its body is out, so the reload comes while the server holds three clips in
+   full, unknown to the browser, and a fourth has not started. The old step's numbers come out
+   (resumed 0, first offsets [0]) in every run, and what must happen is checked: the three are
+   not sent again (their token answers 409), the fourth is uploaded once from 0, nothing restarts
+   from zero, all four are done.
+3. **10 runs of each suite in each browser**, every run on a fresh isolated stack, from the two
+   fixes (before the apostrophe commit), no suspend during any run:
+
+   | Suite (checks per run) | Chrome | Firefox | WebKit |
+   |---|---|---|---|
+   | `admin` (18 in each browser) | 10 of 10 | 10 of 10 | 10 of 10 |
+   | `oqim` (Chrome 72, Firefox and WebKit 63) | 10 of 10 | 10 of 10 | 10 of 10 |
+   | `upload_manager` (14 in each browser) | 10 of 10 | 10 of 10 | 10 of 10 |
+   | `upload_reload_small` (9 in each browser; after the apostrophe commit) | 10 of 10 | 10 of 10 | 10 of 10 |
+   | `admin` with the 2FA step of e285b34, the code typed at once (18 in each browser) | 10 of 10 | 10 of 10 | 10 of 10 |
+
+4. **A large file resumes after a reload** (`e2e/upload_reload_big_e2e.py`, opt-in): a 2 GiB
+   file with the production chunk size (32 MiB); the page reloaded once the server had confirmed
+   30 % (671,088,640 bytes), the file chosen again in the widget. WebKit went on from 671,498,240
+   (the part of the cut chunk that had reached the server), Chrome from 690,208,768, Firefox from
+   704,643,072: one HEAD, no PATCH from 0, no second upload, and the stored upload has the
+   source's size and SHA-256 — 7 of 7 checks in each browser.
+5. **The final `make e2e-admin` run (2026-12-13, 23:47 to 00:11): 8 of 10 suites passed; neither
+   failure is in the product.**
+   - `finder`, scrolling 5,000 rows: p95 over the limit in all three browsers at once (Chrome
+     33.3 ms, Firefox 33.2, WebKit 60, against 16.7, 17.1 and 34 from `scroll_perf.py` on the same
+     tree). The suite ran from 23:47 to 23:52, while another project's tests on the same machine
+     started 39 Postgres containers, four at a time from 23:47:50 (750 to 870 journal lines a
+     minute from 23:47 to 23:49 and 655 at 23:51, under 30 a minute before). The rerun on the
+     same tree with the machine otherwise quiet (2026-12-14, no journal line from that project):
+     120 of 120, scrolling p95 Chrome 16.7 ms, Firefox 17.1, WebKit 36, with 0, 0 and 2 frames
+     over 50 ms (4, 47 and 291 in the failed run).
+   - `admin` in WebKit, "no console errors": "…/360p/seg_00000.m4s due to access control checks."
+     and the same for `720p/index.m3u8`, on the video page's Tracks tab. A test bug. Traced in the
+     page (every XHR, hls.js event and page lifecycle event on one clock): `pages()` left each video
+     page the moment it had loaded (`admin_e2e.py:203-206` before the fix), while its player was
+     still fetching playlists. WebKit cancels a page's loads as soon as a full navigation starts
+     (after `beforeunload`, about 15 ms before `pagehide`), with the page still running; hls.js
+     took the cancelled load for a network error and at once made a new request (in the trace, the
+     720p playlist after the cancelled 360p one); WebKit refused it in the page being left and
+     logged "XMLHttpRequest cannot load … due to access control checks." with the source
+     "javascript", which Playwright reports as a pageerror (split at the first colon, hence
+     "/localhost:9444/…"). Nobody sees it: the request never leaves the browser, the page is gone
+     about 15 ms later, and the panel's own navigation stops the player before the swap
+     (`stopPlayer`, `admin.js:159-166`, called on `htmx:beforeSwap`, `:181`). In Chrome the page
+     being left logs no hls.js error; in Firefox hls.js records one, and there is no console
+     error. Reproduced every time by holding the 360p playlist open while the test leaves (WebKit
+     10 of 10; Chrome and Firefox 0 of 5); left once no request is in flight, 0 of 10. Fixed in
+     the test (44f53f2): `settle_player` (`admin_e2e.py:76-84`) waits for network idle before the
+     test leaves a page with the player (`:191`, `:220`, `:247`); `admin` then passed 10 runs in
+     WebKit and 2 in Chrome and Firefox, 18 of 18 checks each, every run on a fresh stack.
+   - Found on the way, not fixed (the embed player, outside Phase 19): the embed counts every
+     hls.js error in its QoE beacon (`player.js:273-275`) and sends the beacon on `pagehide`
+     (`player.js:311`). A viewer who leaves a page in Safari or Firefox while a playlist or segment
+     is loading therefore reports one or two non-fatal `networkError`s that playback never had
+     (`media_qoe_errors_total`, the dashboard's errors-by-type panel; the alert counts fatal errors
+     only). Proposed as a follow-up: keep the errors of a page being left out of its last beacon.
+6. **Screenshots out of the history.** The branch was rewritten before it was pushed: the commit
+   with the 300 shots (41 MB) is gone, and git keeps `v4/README.md` and eight key scenes (Chrome,
+   desktop, light, WebP). The full set is the `admin-screenshots-v4` artifact of the
+   `admin-shots` workflow, `make e2e-shots` locally (ADR 0019 §10). A fresh clone of the final
+   branch, after `git gc --prune=now`: `size-pack` 261.95 MiB, 3,513 objects (the old branch:
+   300.99 MiB); a push sends 0.98 MiB for its 43 commits (the old branch: 40.03 MiB for 37).
+   The old branch is kept outside the repository as a bundle until the owner lets it go.
+7. **Uzbek apostrophes** (cd44393): in the Uzbek strings 236 apostrophes became U+02BB (oʻ, gʻ)
+   and 14 U+02BC (the tutuq belgisi and suffixes on foreign words: maʼlumot, eʼlon, qatʼiy,
+   taʼsir, Webhookʼlar, iPhoneʼda, APIʼsiga, Safariʼning); `TestUzbekApostrophes` keeps it so.
+8. **Follow-up**: sign-in limits per account and per IP (higher per IP, for schools and offices
+   behind NAT), on `docs/release-follow-ups` with the Phase 16–18 follow-ups.
+
+### Phase 19 — Done when (verified 2026-12-13)
+| Criterion | Evidence |
+|---|---|
+| Every page in the new design | `make e2e-shots`: 28 scenes (every page, the four Videos views, menu, quick look, collapsed sidebar, drawer, the video page's three tabs, upload queue and widget, sign-in and 2FA, 404) in Chrome, Firefox and WebKit, desktop and phone, light and dark — 300 shots, every check passed (2026-12-13: Chrome 405, Firefox 401, WebKit 401; about 4,530 texts per browser, lowest contrast 4.67:1, layout shift 0); eight key scenes in `docs/admin-screenshots/v4/`, the full set as the `admin-screenshots-v4` CI artifact; index with the mockup board per scene and the differences |
+| Behaviour kept; Go and every e2e pass in Chrome, Firefox and WebKit | `make test` (throwaway Postgres) all ok, `make lint` 0 issues. `make e2e-admin` on the final tree in Chrome, Firefox and WebKit (checks of the three together), 2026-12-14 on 44f53f2: all ten suites passed, 709 checks (finder 120, views 105, upload_manager 42, upload_reload_small 27, folder_upload 48, sidecar_upload 27, admin 54, test_links 61, oqim 198, brand 27). The run before it (2026-12-13, 23:47, the same product code) passed 8 of 10; its two failures were another project's load on the machine (finder) and a test bug in WebKit (admin, fixed in 44f53f2), review item 5. The first run's two failures were root-caused, not run again until green (review, above): the 2FA focus race (d42dd13) and the upload_manager reload trigger (0cf6cd4); then `admin`, `oqim` and `upload_manager` passed 10 runs in each browser, `upload_reload_small` 10 runs in each browser, and `admin` with the 2FA step as a user types it 10 runs in each browser (it fails in all three against the old `admin.js`). `e2e/run_lock_stack.sh` with `PLAYER_E2E=1` (`player.js` changed): `hls_lock_e2e` ok in all three, `player_e2e` ok on desktop Chrome, Firefox, WebKit, Pixel 7 and iPhone 15 |
+| No inline style or script, no external requests | Go: every page and every Videos view rendered and checked for `<script>` bodies, `on*=` handlers and `style=` (d389246); `oqim_e2e`: no request to another origin on any page in the three browsers; no console error, CSP violations included, in any of the 300 shots (apart from the stylesheet WebKit refuses for every Playwright screenshot, the test's own) |
+| Brand name and logo from config; TOTP issuer separate | `TestLoadBrand`, `TestImageType`, `TestBrandAndIssuer` (escaped name in titles, sidebar, sign-in; issuer default and `TOTP_ISSUER`); `brand_e2e` 27/27 with `BRAND_NAME="Sinov Markaz"` and a probe logo: neither "Oqim" nor "media-service" on the page |
+| Logo responses with the strict CSP (tested) | `TestBrandFileHeaders`; `brand_e2e` opens the probe SVG directly: neither its `<script>` nor its `onload` runs, while the same bytes without the policy do (control) — in all three |
+| "Oʻzbekiston, gʻalaba" without a fallback font in all three | `oqim_e2e` fonts: each character's advance and ink box against three fallbacks (with a control that they differ), Chromium also reports the font used; with U+02BB/U+02BC removed from the served subset the check fails in every browser |
+| Sidebar 232/76, state in `ui_prefs`, 400 ignored (tested) | `TestThemeAndSidebar`, `TestSidebarPrefStoredOnlyWhenCollapsed`; `oqim_e2e`: widths 232/76, the state survives a reload and another session, a 400 for the key leaves no error, no message and keeps `admin_sb` |
+| Variant A: blur and a plain fallback | `oqim_e2e`: the card blurs where `backdrop-filter` is supported and is solid under `prefers-reduced-transparency` (Chromium) |
+| Focus, reduced motion and AA | `oqim_e2e`: Tab through each page reaches 27–30 stops, each with a visible ring of at least 3:1; with `prefers-reduced-motion` nothing moves (34 animations or transitions without it). `oqim_shots.py`: AA contrast on every text of all 300 shots |
+| Frame-time limits met in all three; numbers recorded | `e2e/scroll_perf.py`, 5,000 videos, 3 × 300 frames per variant, 2026-12-13: p95 Chrome 16.7 ms and Firefox 17.1 ms in list and grid (limit 20), WebKit list 34 (limit 40) and grid 38 (limit 70); with the sidebar collapsed the same (WebKit 35 / 38); no frame over 50 ms in Chrome or Firefox, at most 2 of 900 in WebKit. The rejected fixed glow layer: WebKit grid p95 71, 853 of 900 frames over 50 ms. Every variant in the table in ADR 0019 |
+| Screenshots with an index in `docs/admin-screenshots/v4/` | `v4/README.md` and eight key scenes (Chrome, desktop, light, WebP); the full set is not in git (review): the `admin-shots` workflow uploads it for every pull request that changes the admin panel |
+| ADR 0019 | `docs/adr/0019-oqim-admin-design.md` |
