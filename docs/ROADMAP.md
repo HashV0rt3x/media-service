@@ -368,7 +368,7 @@ Hali navbatga qo'yilmagan; boshlashdan oldin raqam beriladi va reja tasdiqlanadi
 
 ## Qo'shimcha ishlar (follow-up, bosqichlarga kirmaydi)
 
-1–3-bandlar 16–18-bosqichlarni production'ga chiqarishda topildi (2026-12-13, image'lar `sha-108522f`), 4- va 5-bandlar — 19-bosqich ko'rib chiqishida. Har biri alohida kichik o'zgarish va 19-bosqichga kirmaydi; boshlashdan oldin reja tasdiqlanadi.
+1–3-bandlar 16–18-bosqichlarni production'ga chiqarishda topildi (2026-12-13, image'lar `sha-108522f`), 4–6-bandlar — 19-bosqich ko'rib chiqishida. Har biri alohida kichik o'zgarish va 19-bosqichga kirmaydi; boshlashdan oldin reja tasdiqlanadi.
 
 ### 1. Watchtower va migratsiyalar
 
@@ -414,6 +414,16 @@ Demo tenant'dagi "release-check 1080p (Phase 16-18)" (`ff408229-0567-4309-acb5-a
 **Holat:** `main` ning yangi kloni `git gc --prune=now` dan keyin `size-pack` 260,99 MiB (2026-12-14, `108522f`). Shundan 254 MiB — 10–17-bosqichlarda commit qilingan PNG skrinshotlar: 235 MiB i `docs/admin-screenshots/v2` va `v2-preview` da; 173 MiB i faqat tarixda (keyin almashtirilgan yoki o'chirilgan versiyalar), 81 MiB i hozir ham daraxtda. Kod va `testdata` videolari birgalikda ~7 MiB. 19-bosqich bu hajmga deyarli qo'shmaydi (push ~1 MiB): skrinshotlarning to'liq to'plami CI artifact'i, git'da faqat 8 ta asosiy sahna (WebP).
 
 **Qaror (egasi, 2026-12-14):** `main` tarixi hozir qayta yozilmaydi, faqat qayd etiladi. Keyinroq kerak bo'lsa — alohida reja bilan: qayta yozish force-push talab qiladi, barcha klonlar va ochiq branch'lar qaytadan olinadi yoki rebase qilinadi.
+
+### 6. Pleyer QoE: tark etilayotgan sahifaning xatolari
+
+**Muammo:** embed pleyer hls.js'ning har bir xatosini QoE beacon'iga yozadi (`web/embed/player.js`: hls.js `ERROR` handler'i `qoe.errors` ga qo'shadi) va beacon'ni `pagehide` da ham yuboradi. Safari (WebKit) yoki Firefox'da playlist yoki segment yuklanayotganda sahifani tark etgan tomoshabin ijroda bo'lmagan bitta-ikkita non-fatal `networkError` yuboradi: brauzer tark etilayotgan sahifaning yuklamalarini bekor qiladi, hls.js esa buni tarmoq xatosi deb biladi. Ular `media_qoe_errors_total` ni va dashboard'dagi "Player errors" panelini ifloslaydi; `PlayerFatalErrors` alert'i faqat fatal xatolarni sanaydi. 19-bosqich ko'rib chiqishida topildi.
+
+**Vazifa:** sahifa tark etilayotganda bekor qilingan yuklamalarning (status 0) xatolari oxirgi beacon'ga kirmaydi; haqiqiy tarmoq xatolari (masalan, segment 404 yoki 5xx) hozirgidek sanaladi.
+
+**Qachon:** 19-bosqich `main` ga merge qilinib, barqaror ishlagandan keyin; alohida kichik branch va PR'da, chunki o'zgarish barcha tenantlarning ommaviy embed pleyeriga tegadi (egasi, 2026-12-14).
+
+**Tayyor mezoni:** Chrome, Firefox va WebKit'da playlist ochiq ushlab turilganda sahifadan chiqqan tomoshabinning beacon'ida bunday xato yo'q (e2e, deterministik); haqiqiy tarmoq xatosi hamon sanaladi; `player_e2e` va `hls_lock_e2e` o'tadi.
 
 ---
 

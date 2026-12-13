@@ -137,7 +137,7 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
 ## Follow-ups (not part of a phase)
 
 Items 1–3 were found during the Phase 16–18 production release (2026-12-13, images
-`sha-108522f`), items 4 and 5 in the Phase 19 review. Each is a small separate change and not
+`sha-108522f`), items 4–6 in the Phase 19 review. Each is a small separate change and not
 part of Phase 19; its plan is approved first, as for a phase. The ROADMAP lists them under
 "Qo'shimcha ishlar".
 
@@ -201,6 +201,20 @@ part of Phase 19; its plan is approved first, as for a phase. The ROADMAP lists 
    nothing (its push is about 1 MiB): the full screenshot set is a CI artifact, git keeps eight
    key scenes in WebP. A rewrite, if wanted later, gets its own plan: it needs a force-push, and
    every clone and open branch is fetched again or rebased.
+6. **QoE beacon of a page being left** — open; after Phase 19 is merged and stable, on its own
+   small branch and PR, since it changes every tenant's public embed player (owner, 2026-12-14).
+   The embed counts every hls.js error in its QoE beacon (`web/embed/player.js`: the hls.js
+   `ERROR` handler pushes into `qoe.errors`) and also sends the beacon on `pagehide`. A viewer
+   who leaves a page in Safari or Firefox while a playlist or segment is loading reports one or
+   two non-fatal `networkError`s that playback never had: the browser cancels the loads of the
+   page being left, and hls.js takes that for a network error. They inflate
+   `media_qoe_errors_total` and the dashboard's "Player errors" panel; the `PlayerFatalErrors`
+   alert counts fatal errors only. Found in the Phase 19 review.
+   - Errors of loads cancelled while the page is being left (status 0) stay out of the last
+     beacon; real network errors (a segment 404 or 5xx) are counted as today.
+   - Done when: in Chrome, Firefox and WebKit a viewer who leaves while a playlist is held open
+     sends no such error (e2e, deterministic); a real network error is still counted;
+     `player_e2e` and `hls_lock_e2e` pass.
 
 ## Decisions log
 
