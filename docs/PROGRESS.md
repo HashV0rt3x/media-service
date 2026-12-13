@@ -136,9 +136,10 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
 
 ## Follow-ups (not part of a phase)
 
-Found during the Phase 16–18 production release (2026-12-13, images `sha-108522f`). Each is a
-small separate change and not part of Phase 19; its plan is approved first, as for a phase. The
-ROADMAP lists them under "Qo'shimcha ishlar".
+Items 1–3 were found during the Phase 16–18 production release (2026-12-13, images
+`sha-108522f`), item 4 in the Phase 19 review. Each is a small separate change and not part of
+Phase 19; its plan is approved first, as for a phase. The ROADMAP lists them under "Qo'shimcha
+ishlar".
 
 1. **Watchtower + migrations** — open. Watchtower recreates containers through the Docker API: it
    ignores `depends_on`, never runs the one-shot `migrate`, and the api `post-update` hook
@@ -174,6 +175,24 @@ ROADMAP lists them under "Qo'shimcha ishlar".
    (`ff408229-0567-4309-acb5-a4cbff67d495`, 101.6 MB source), uploaded on 2026-12-13 by the
    release check. Delete it when no longer needed: in the admin panel, or with
    `DELETE /v1/videos/ff408229-0567-4309-acb5-a4cbff67d495` and the Demo key.
+4. **Login limits per account and per IP** — open (Phase 19 review, 2026-12-13). Sign-in, the
+   2FA code and invite acceptance are limited per IP only (10 attempts, then one per 90 s,
+   successful ones counted too, in process memory). A school or office behind one NAT address
+   shares that bucket, and guesses at one account from many addresses are not limited per
+   account.
+   - Two limits together. Per account (lower-cased email; an unknown email counts the same way,
+     with the same answer and timing, so the limit does not reveal whether an account exists):
+     failed attempts only, a temporary block of minutes, never permanent; the 2FA code gets its
+     own per-account limit. Per IP: a higher limit, for schools and offices behind NAT; invite
+     acceptance stays on it (the token is random).
+   - Limits come from env, defaults are documented. 429 and `Retry-After` as today; the
+     `login.rate_limited` audit entry says which limit tripped (account or IP).
+   - To decide in the plan: keep the limits in process memory (N× with N api replicas) or move
+     them to Postgres.
+   - Done when: Go tests with a fake clock show many accounts from one IP passing up to the IP
+     limit, one account from many IPs stopping at the account limit, known and unknown emails
+     getting the same answer, a correct sign-in not counting against the account, and the 2FA
+     and invite paths; env variables and defaults are documented; an ADR is written.
 
 ## Decisions log
 

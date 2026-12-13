@@ -368,7 +368,7 @@ Hali navbatga qo'yilmagan; boshlashdan oldin raqam beriladi va reja tasdiqlanadi
 
 ## Qo'shimcha ishlar (follow-up, bosqichlarga kirmaydi)
 
-16–18-bosqichlarni production'ga chiqarishda topildi (2026-12-13, image'lar `sha-108522f`). Har biri alohida kichik o'zgarish va 19-bosqichga kirmaydi; boshlashdan oldin reja tasdiqlanadi.
+1–3-bandlar 16–18-bosqichlarni production'ga chiqarishda topildi (2026-12-13, image'lar `sha-108522f`), 4-band — 19-bosqich ko'rib chiqishida. Har biri alohida kichik o'zgarish va 19-bosqichga kirmaydi; boshlashdan oldin reja tasdiqlanadi.
 
 ### 1. Watchtower va migratsiyalar
 
@@ -393,6 +393,21 @@ Hali navbatga qo'yilmagan; boshlashdan oldin raqam beriladi va reja tasdiqlanadi
 ### 3. Reliz test videosini o'chirish
 
 Demo tenant'dagi "release-check 1080p (Phase 16-18)" (`ff408229-0567-4309-acb5-a4cbff67d495`, manbasi 101,6 MB) 2026-12-13 dagi reliz tekshiruvida yuklangan. Kerak bo'lmay qolganda o'chiriladi: admin panelda yoki Demo kaliti bilan `DELETE /v1/videos/ff408229-0567-4309-acb5-a4cbff67d495`.
+
+### 4. Kirish cheklovi: hisob va IP bo'yicha
+
+**Muammo:** kirish, 2FA kodi va taklifni qabul qilish faqat IP bo'yicha cheklangan: 10 ta urinish, keyin har 90 soniyada bittadan, muvaffaqiyatli urinishlar ham sanaladi (jarayon xotirasida). Bitta NAT ortidagi maktab yoki ofisda bir necha kishi parolni xato tersa, hamma kutib qoladi; ko'p IP'dan bitta hisobga qilingan urinishlar esa hisob bo'yicha cheklanmaydi.
+
+**Vazifalar:**
+- Ikki cheklov birga ishlaydi:
+  - hisob bo'yicha (kichik harfli e-mail; mavjud bo'lmagan e-mail ham xuddi shunday sanaladi, javob va vaqt bir xil — hisob borligi oshkor bo'lmaydi): faqat muvaffaqiyatsiz urinishlar sanaladi, blok vaqtinchalik (daqiqalar), doimiy emas; 2FA kodi uchun hisob bo'yicha alohida cheklov;
+  - IP bo'yicha yuqoriroq chegara — NAT ortidagi maktab va ofislar uchun; taklifni qabul qilish shu IP cheklovida qoladi (token tasodifiy).
+- Chegaralar env'dan sozlanadi, standart qiymatlar hujjatlashtiriladi.
+- 429 javobi va `Retry-After` hozirgidek; audit'dagi `login.rate_limited` yozuvida qaysi cheklov ishlagani (hisob yoki IP) ko'rinadi.
+- Rejada hal qilinadi: cheklovlar jarayon xotirasida qoladimi (bir nechta api nusxasida N×) yoki Postgres'ga ko'chadimi.
+- Testlar (soat almashtiriladi): bitta IP'dan ko'p hisob yuqori IP chegarasigacha o'tadi; ko'p IP'dan bitta hisob hisob chegarasida to'xtaydi; mavjud va mavjud bo'lmagan e-mail bir xil javob oladi; to'g'ri parol bilan kirish hisob hisoblagichini oshirmaydi; 2FA va taklif yo'llari.
+
+**Tayyor mezoni:** yuqoridagi testlar o'tadi; env o'zgaruvchilari va standart qiymatlar hujjatda; ADR yozilgan.
 
 ---
 
