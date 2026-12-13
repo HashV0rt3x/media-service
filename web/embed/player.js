@@ -3,6 +3,7 @@
 (function () {
   "use strict";
   var root = document.getElementById("player");
+  if (!root) return; // the admin panel loads this script for a #player that may be gone by now (a closed quick look)
   var video = root.querySelector("video");
   var msg = document.getElementById("msg");
   var fsBtn = document.getElementById("fs");
