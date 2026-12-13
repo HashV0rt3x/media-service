@@ -4,16 +4,16 @@ package admin
 var messagesPhase18 = map[string]map[string]string{ // #nosec G101 -- UI labels, not credentials
 	"uz": { // #nosec G101 -- UI labels, not credentials
 		"hlslock.title": "HLS havolalarini himoyalash",
-		"hlslock.help": "Yoqilsa, pleyer sahifalari (embed, moslik pleyeri, admin ko'rish) oladigan HLS havolalari faqat shu sahifadagi " +
+		"hlslock.help": "Yoqilsa, pleyer sahifalari (embed, moslik pleyeri, admin koʻrish) oladigan HLS havolalari faqat shu sahifadagi " +
 			"pleyerda ishlaydi: havolani brauzerda alohida ochish yoki boshqa saytda ishlatish 403 beradi. Mobil ilova, Smart TV va " +
-			"boshqa o'z pleyerlari uchun mijoz API kaliti bilan kind: \"app\" havolasini oladi. Bu havolani oddiy ulashishni to'xtatadi, " +
-			"qat'iy yuklab oluvchini emas — buning uchun DRM kerak.",
-		"hlslock.on": "HLS havolalarini faqat o'z pleyerimizga bog'lash (origin lock)",
-		"hlslock.hint": "Moslik API (Kinescope) javoblaridagi havolalar, jumladan doimiy hls_link, bu sozlamaga bog'liq emas. " +
-			"Faqat platforma administratori o'zgartiradi; har bir o'zgarish auditga yoziladi.",
+			"boshqa oʻz pleyerlari uchun mijoz API kaliti bilan kind: \"app\" havolasini oladi. Bu havolani oddiy ulashishni toʻxtatadi, " +
+			"qatʼiy yuklab oluvchini emas — buning uchun DRM kerak.",
+		"hlslock.on": "HLS havolalarini faqat oʻz pleyerimizga bogʻlash (origin lock)",
+		"hlslock.hint": "Moslik API (Kinescope) javoblaridagi havolalar, jumladan doimiy hls_link, bu sozlamaga bogʻliq emas. " +
+			"Faqat platforma administratori oʻzgartiradi; har bir oʻzgarish auditga yoziladi.",
 		"links.label_hls_app": "HLS ilova havolasi (master.m3u8): VLC yoki ilovada ochiladi, brauzer tabida 403 (origin lock yoqilgan)",
-		"hlslock.iphone": "Diqqat: iPhone'dagi Safari'ning o'z pleyeri (iOS 17.0 va eskilari, ba'zi ilova ichidagi brauzerlar) " +
-			"kerakli sarlavhalarni yubormasligi mumkin. Haqiqiy iPhone'da tekshirilmaguncha ishlab chiqarishda yoqmang.",
+		"hlslock.iphone": "Diqqat: iPhoneʼdagi Safariʼning oʻz pleyeri (iOS 17.0 va eskilari, baʼzi ilova ichidagi brauzerlar) " +
+			"kerakli sarlavhalarni yubormasligi mumkin. Haqiqiy iPhoneʼda tekshirilmaguncha ishlab chiqarishda yoqmang.",
 	},
 	"en": { // #nosec G101 -- UI labels, not credentials
 		"hlslock.title": "HLS link protection",

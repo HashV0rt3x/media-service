@@ -120,7 +120,7 @@ def columns_mouse(page):
     wait_cols(page, 3)
     col_item(page, page.locator(".fcols .fcol").first.get_attribute("aria-label"), "Xulosa").drag_to(col_item(page, "Kurs", "Hafta 2"))
     try:
-        wait_js(page, "/ko'chirildi|moved/.test(document.getElementById('finder-status').textContent)", timeout=10)
+        wait_js(page, "/koʻchirildi|moved/.test(document.getElementById('finder-status').textContent)", timeout=10)
         wait_rows(page)
         wait_cols(page, 3)
     except TimeoutError:

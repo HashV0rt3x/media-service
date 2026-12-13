@@ -117,7 +117,7 @@ def main():
               all(x in by["1-dars.mp4"]["where"] for x in ("Oʻzbekcha (SRT)", "Русский (SRT)", "Русский (audio)")), by["1-dars.mp4"]["where"])
         skipped = {n: by[n]["reason"] for n in ("3-dars.uz.srt", "izoh.srt", "1-dars.xx.srt", "readme.txt") if by.get(n, {}).get("status") == "skipped"}
         check("unmatched sidecars skipped with a reason", len(skipped) == 4 and "topilmadi" in skipped["3-dars.uz.srt"] and
-              "topilmadi" in skipped["izoh.srt"] and "Noma'lum" in skipped["1-dars.xx.srt"], json.dumps(skipped, ensure_ascii=False))
+              "topilmadi" in skipped["izoh.srt"] and "Nomaʼlum" in skipped["1-dars.xx.srt"], json.dumps(skipped, ensure_ascii=False))
         shot(f"sidecar-queue-{BROWSER}")
 
         end = time.time() + 120

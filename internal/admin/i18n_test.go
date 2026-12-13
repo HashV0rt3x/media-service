@@ -3,6 +3,7 @@ package admin
 import (
 	"io/fs"
 	"regexp"
+	"strings"
 	"testing"
 
 	adminassets "media-service/web/admin"
@@ -41,6 +42,23 @@ func TestI18nComplete(t *testing.T) {
 	for _, st := range []string{"created", "uploading", "uploaded", "processing", "ready", "failed"} {
 		if _, ok := messages["en"]["status."+st]; !ok {
 			t.Errorf("status.%s missing", st)
+		}
+	}
+}
+
+// Uzbek Latin writes oʻ and gʻ with U+02BB and the tutuq belgisi (maʼlumot, Webhookʼlar) with
+// U+02BC. An ASCII or typographic apostrophe is neither: screen readers and line breaking treat
+// it as punctuation, and the panel's fonts carry both letters.
+func TestUzbekApostrophes(t *testing.T) {
+	for k, v := range messages["uz"] {
+		r := []rune(v)
+		for i, c := range r {
+			switch {
+			case c == '\'' || c == '‘' || c == '’':
+				t.Errorf("uz %q has an apostrophe (%U), oʻ/gʻ take U+02BB, the tutuq U+02BC: %q", k, c, v)
+			case c == 'ʻ' && (i == 0 || !strings.ContainsRune("oOgG", r[i-1])):
+				t.Errorf("uz %q has U+02BB (ʻ) not after o or g, the tutuq takes U+02BC: %q", k, v)
+			}
 		}
 	}
 }
