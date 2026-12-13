@@ -2200,7 +2200,9 @@ apostrophes, and record the login-limit follow-up.
      (`player.js:311`). A viewer who leaves a page in Safari or Firefox while a playlist or segment
      is loading therefore reports one or two non-fatal `networkError`s that playback never had
      (`media_qoe_errors_total`, the dashboard's errors-by-type panel; the alert counts fatal errors
-     only). Proposed as a follow-up: keep the errors of a page being left out of its last beacon.
+     only). A follow-up keeps the errors of a page being left out of its last beacon; the owner
+     agreed (2026-12-14) to do it on its own small branch and PR once Phase 19 is merged and
+     stable, as it changes the public player.
 6. **Screenshots out of the history.** The branch was rewritten before it was pushed: the commit
    with the 300 shots (41 MB) is gone, and git keeps `v4/README.md` and eight key scenes (Chrome,
    desktop, light, WebP). The full set is the `admin-screenshots-v4` artifact of the
@@ -2208,11 +2210,18 @@ apostrophes, and record the login-limit follow-up.
    branch, after `git gc --prune=now`: `size-pack` 261.95 MiB, 3,513 objects (the old branch:
    300.99 MiB); a push sends 0.98 MiB for its 43 commits (the old branch: 40.03 MiB for 37).
    The old branch is kept outside the repository as a bundle until the owner lets it go.
+   `main` alone, measured the same way: 260.99 MiB, 254 MiB of it PNG screenshots committed in
+   Phases 10–17 (235 MiB in `docs/admin-screenshots/v2` and `v2-preview`; 173 MiB only in the
+   history); the owner chose not to rewrite `main` now (2026-12-14).
 7. **Uzbek apostrophes** (cd44393): in the Uzbek strings 236 apostrophes became U+02BB (oʻ, gʻ)
    and 14 U+02BC (the tutuq belgisi and suffixes on foreign words: maʼlumot, eʼlon, qatʼiy,
    taʼsir, Webhookʼlar, iPhoneʼda, APIʼsiga, Safariʼning); `TestUzbekApostrophes` keeps it so.
-8. **Follow-up**: sign-in limits per account and per IP (higher per IP, for schools and offices
-   behind NAT), on `docs/release-follow-ups` with the Phase 16–18 follow-ups.
+   The owner confirmed U+02BC for the tutuq belgisi (2026-12-14): it stays and is not "fixed"
+   into U+02BB later (ADR 0019, `TestUzbekApostrophes`).
+8. **Follow-ups**, on `docs/release-follow-ups` with the Phase 16–18 ones: sign-in limits per
+   account and per IP (higher per IP, for schools and offices behind NAT); `main`'s history size
+   (noted, no rewrite now); the QoE beacon of a page being left (after Phase 19 is merged and
+   stable).
 
 ### Phase 19 — Done when (verified 2026-12-13)
 | Criterion | Evidence |
