@@ -202,45 +202,50 @@
   });
   mobile.addEventListener("change", function () { if (!mobile.matches) setDrawer(false, true); });
 
-  // ---- collapsible desktop sidebar (remembered in a cookie so the server renders it) ---------
+  // ---- collapsible desktop sidebar: ui_prefs.sidebar_collapsed (Phase 19) ---------------------
+  // The previous release kept this in the admin_sb cookie; the server still reads it for one
+  // release. Once the preference is saved the cookie goes. A 400 means a server that does not
+  // know the key (rolled back to that release): then the cookie keeps the state, silently.
+  function legacySidebarCookie(value) {
+    document.cookie = "admin_sb=" + (value || "") + "; Path=/admin; SameSite=Strict; Max-Age=" + (value ? 31536000 : 0) +
+      (location.protocol === "https:" ? "; Secure" : "");
+  }
   document.addEventListener("click", function (e) {
     var toggle = e.target.closest("[data-sidebar-toggle]");
     if (!toggle) return;
     var collapsed = body.classList.toggle("sb-collapsed");
-    toggle.setAttribute("aria-pressed", collapsed ? "true" : "false");
-    document.cookie = "admin_sb=" + (collapsed ? "1" : "0") + "; Path=/admin; Max-Age=31536000; SameSite=Strict" +
-      (location.protocol === "https:" ? "; Secure" : "");
+    var label = toggle.getAttribute(collapsed ? "data-label-expand" : "data-label-collapse");
+    toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    toggle.setAttribute("aria-label", label);
+    toggle.setAttribute("title", label);
+    var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
+    fetch("/admin/account/prefs", {
+      method: "POST", credentials: "same-origin", body: JSON.stringify({ sidebar_collapsed: collapsed }),
+      headers: { "Content-Type": "application/json", "Accept": "application/json", "X-CSRF-Token": csrf }
+    }).then(function (r) {
+      if (r.ok) legacySidebarCookie("");
+      else if (r.status === 400) legacySidebarCookie(collapsed ? "1" : "0");
+    }).catch(function () { /* the page already switched; the next toggle saves it */ });
   });
 
-  // ---- light/dark theme (stored per user on the server) -------------------------------------
-  var darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
-  function effectiveTheme() {
-    var t = root.getAttribute("data-theme");
-    if (t === "light" || t === "dark") return t;
-    return darkMQ.matches ? "dark" : "light";
-  }
-  function syncThemeBtn() {
-    var btn = document.querySelector("form[data-theme-form] button[name=theme]");
-    if (btn) btn.value = effectiveTheme() === "dark" ? "light" : "dark";
-  }
-  darkMQ.addEventListener("change", syncThemeBtn);
-  onLoad(syncThemeBtn);
+  // ---- theme: System / Light / Dark on the Account page (stored per user on the server) ------
   document.addEventListener("submit", function (e) {
-    var themeForm = e.target.closest("form[data-theme-form]");
-    if (!themeForm) return;
+    var form = e.target.closest("form[data-theme-form]");
+    var btn = e.submitter;
+    if (!form || !btn || btn.name !== "theme") return; // without a chosen button the form posts normally
     e.preventDefault();
-    var next = themeForm.querySelector("button[name=theme]").value;
+    var next = btn.value;
     root.setAttribute("data-theme", next);
     var meta = document.querySelector('meta[name="color-scheme"]');
-    if (meta) meta.setAttribute("content", next);
-    syncThemeBtn();
+    if (meta) meta.setAttribute("content", next === "system" ? "light dark" : next);
+    form.querySelectorAll("button[name=theme]").forEach(function (b) { b.setAttribute("aria-pressed", b === btn ? "true" : "false"); });
     var data = new URLSearchParams();
     data.set("theme", next);
-    fetch(themeForm.action, {
+    fetch(form.action, {
       method: "POST", credentials: "same-origin",
-      headers: { "X-CSRF-Token": themeForm.elements._csrf.value, "X-Requested-With": "fetch",
+      headers: { "X-CSRF-Token": form.elements._csrf.value, "X-Requested-With": "fetch",
         "Content-Type": "application/x-www-form-urlencoded" },
       body: data
-    }).catch(function () { /* the page already switched; it is saved on the next toggle */ });
+    }).catch(function () { /* the page already switched; it is saved on the next choice */ });
   });
 })();

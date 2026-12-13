@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"media-service/internal/db"
 	"media-service/internal/logx"
@@ -18,20 +19,39 @@ import (
 // navItem is one sidebar entry. Hiding an entry is cosmetic only: every route enforces its own
 // permissions on the server.
 type navItem struct {
-	Key, Href, Icon string
-	Section         string // i18n key of the group heading
-	Perm            perm   // shown only with this permission
+	Key, Href string
+	Icon      string // Lucide line icon (templates/sprite.html)
+	Section   string // i18n key of the group heading
+	Perm      perm   // shown only with this permission
+}
+
+// navGroup is one titled group of the sidebar.
+type navGroup struct {
+	Section string
+	Items   []navItem
+}
+
+// groupNav splits the visible entries into their groups, in order.
+func groupNav(items []navItem) []navGroup {
+	var out []navGroup
+	for _, it := range items {
+		if n := len(out); n == 0 || out[n-1].Section != it.Section {
+			out = append(out, navGroup{Section: it.Section})
+		}
+		out[len(out)-1].Items = append(out[len(out)-1].Items, it)
+	}
+	return out
 }
 
 var navItems = []navItem{
-	{Key: "overview", Href: "/admin/", Icon: "overview", Section: "nav.sec_content", Perm: permViewContent},
-	{Key: "videos", Href: "/admin/videos", Icon: "videos", Section: "nav.sec_content", Perm: permViewContent},
+	{Key: "overview", Href: "/admin/", Icon: "layout-grid", Section: "nav.sec_content", Perm: permViewContent},
+	{Key: "videos", Href: "/admin/videos", Icon: "square-play", Section: "nav.sec_content", Perm: permViewContent},
 	{Key: "upload", Href: "/admin/upload", Icon: "upload", Section: "nav.sec_content", Perm: permUpload},
-	{Key: "tenants", Href: "/admin/tenants", Icon: "tenants", Section: "nav.sec_manage", Perm: permManageTenants},
+	{Key: "tenants", Href: "/admin/tenants", Icon: "building-2", Section: "nav.sec_manage", Perm: permManageTenants},
 	{Key: "users", Href: "/admin/users", Icon: "users", Section: "nav.sec_manage", Perm: permManageUsers},
-	{Key: "apikeys", Href: "/admin/apikeys", Icon: "apikeys", Section: "nav.sec_manage", Perm: permManageKeys},
-	{Key: "webhooks", Href: "/admin/webhooks", Icon: "webhooks", Section: "nav.sec_manage", Perm: permManageWebhooks},
-	{Key: "audit", Href: "/admin/audit", Icon: "audit", Section: "nav.sec_manage", Perm: permViewAudit},
+	{Key: "apikeys", Href: "/admin/apikeys", Icon: "key-round", Section: "nav.sec_manage", Perm: permManageKeys},
+	{Key: "webhooks", Href: "/admin/webhooks", Icon: "zap", Section: "nav.sec_manage", Perm: permManageWebhooks},
+	{Key: "audit", Href: "/admin/audit", Icon: "shield-check", Section: "nav.sec_manage", Perm: permViewAudit},
 }
 
 // ---- icons --------------------------------------------------------------------------------
@@ -96,8 +116,28 @@ func icon(name string) template.HTML {
 
 var themes = map[string]bool{"system": true, "light": true, "dark": true}
 
-// sidebarCookie remembers a collapsed desktop sidebar (a UI preference, not security data).
-const sidebarCookie = "admin_sb"
+// legacySidebarCookie remembered a collapsed sidebar before Phase 19 (now ui_prefs). It is still
+// read for one release, so nobody's sidebar flips open on the upgrade; remove it after that.
+const legacySidebarCookie = "admin_sb"
+
+// initials are the avatar letters of a user: the first letters of the first two words of the
+// name, or of the e-mail address without a name.
+func initials(name, email string) string {
+	words := strings.Fields(name)
+	if len(words) == 0 {
+		words = []string{email}
+	}
+	var out []rune
+	for _, w := range words[:min(len(words), 2)] {
+		for _, r := range w {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				out = append(out, unicode.ToUpper(r))
+				break
+			}
+		}
+	}
+	return string(out)
+}
 
 func themeOf(a *db.Admin) string {
 	if a != nil && themes[a.Theme] {

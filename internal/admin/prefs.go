@@ -41,6 +41,8 @@ type UIPrefs struct {
 	GridSize string // s | m | l | xl
 	// Expanded holds the folder ids (canonical UUIDs) the user left expanded, oldest first.
 	Expanded []string
+	// SidebarCollapsed: the desktop sidebar shows icons only (Phase 19).
+	SidebarCollapsed bool
 }
 
 func defaultPrefs() UIPrefs {
@@ -66,6 +68,9 @@ type storedPrefs struct {
 	Density  string   `json:"density,omitempty"`
 	GridSize string   `json:"grid_size,omitempty"`
 	Expanded []string `json:"expanded_folders,omitempty"`
+	// Stored only when true, so a rollback to a release without the key affects only users
+	// who collapsed the sidebar (that release rejects the whole document and uses defaults).
+	SidebarCollapsed bool `json:"sidebar_collapsed,omitempty"`
 }
 
 // prefsUpdate is the request body of POST /admin/account/prefs: any subset of the keys; expand
@@ -78,6 +83,8 @@ type prefsUpdate struct {
 	GridSize *string `json:"grid_size"`
 	Expand   *string `json:"expand"`
 	Collapse *string `json:"collapse"`
+
+	SidebarCollapsed *bool `json:"sidebar_collapsed"`
 }
 
 func strictDecode(data []byte, dst any) error {
@@ -169,6 +176,7 @@ func parsePrefs(data []byte) (UIPrefs, error) {
 		}
 		p.Expanded = append(p.Expanded, id)
 	}
+	p.SidebarCollapsed = s.SidebarCollapsed
 	return p, nil
 }
 
@@ -191,6 +199,7 @@ func encodePrefs(p UIPrefs) ([]byte, error) {
 		}
 		s.Expanded = append(s.Expanded, c)
 	}
+	s.SidebarCollapsed = p.SidebarCollapsed
 	b, err := json.Marshal(s)
 	if err != nil || len(b) > maxPrefsBytes {
 		return nil, errBadPrefs
@@ -246,6 +255,9 @@ func applyPrefs(p UIPrefs, body []byte) (UIPrefs, error) {
 		if n := len(p.Expanded); n > maxExpandedFolds {
 			p.Expanded = p.Expanded[n-maxExpandedFolds:]
 		}
+	}
+	if u.SidebarCollapsed != nil {
+		p.SidebarCollapsed = *u.SidebarCollapsed
 	}
 	return p, nil
 }

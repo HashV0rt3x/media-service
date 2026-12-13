@@ -918,8 +918,19 @@ func TestThemeAndSidebar(t *testing.T) {
 	if got, _ := e.q.GetAdmin(context.Background(), a.ID); got.Theme != "dark" {
 		t.Fatalf("stored theme %q", got.Theme)
 	}
-	if _, page := b.get("/admin/videos"); !strings.Contains(page, `data-theme="dark"`) || !strings.Contains(page, `name="theme" value="light"`) {
+	if _, page := b.get("/admin/videos"); !strings.Contains(page, `data-theme="dark"`) {
 		t.Fatal("dark theme not rendered")
+	}
+	// the Account page offers all three, the stored one pressed
+	if _, page := b.get("/admin/account"); !strings.Contains(page, `value="dark" aria-pressed="true"`) ||
+		!strings.Contains(page, `value="system" aria-pressed="false"`) || !strings.Contains(page, `value="light" aria-pressed="false"`) {
+		t.Fatal("theme choice not rendered on the Account page")
+	}
+	// "System" can be chosen again (the old toggle only flipped light and dark)
+	r, _ = b.do(http.MethodPost, "/admin/account/theme", url.Values{"theme": {"system"}},
+		map[string]string{"X-CSRF-Token": formCSRF(page), "X-Requested-With": "fetch", "Origin": e.srv.URL})
+	if got, _ := e.q.GetAdmin(context.Background(), a.ID); r.StatusCode != http.StatusNoContent || got.Theme != "system" {
+		t.Fatalf("back to system: %d, stored %q", r.StatusCode, got.Theme)
 	}
 	// form fallback (no JS): redirect back
 	if r, _ := b.post("/admin/account/theme", url.Values{"theme": {"light"}}); r.StatusCode != http.StatusSeeOther {
@@ -936,10 +947,43 @@ func TestThemeAndSidebar(t *testing.T) {
 	if got, _ := e.q.GetAdmin(context.Background(), other.ID); got.Theme != "system" {
 		t.Fatalf("other user's theme changed: %q", got.Theme)
 	}
-	// collapsed sidebar is rendered server-side from the cookie
-	b.cookies["admin_sb"] = &http.Cookie{Name: "admin_sb", Value: "1"}
-	if _, page := b.get("/admin/upload"); !strings.Contains(page, `class="app sb-collapsed"`) || !strings.Contains(page, `aria-pressed="true"`) {
+	// the collapsed sidebar: ui_prefs, rendered by the server, the same in a second session
+	collapsed := func(page string) bool {
+		return strings.Contains(page, `class="app sb-collapsed"`) && strings.Contains(page, `aria-expanded="false"`)
+	}
+	if _, page := b.get("/admin/upload"); collapsed(page) || !strings.Contains(page, `aria-expanded="true"`) {
+		t.Fatal("sidebar collapsed by default")
+	}
+	setSidebar := func(br *browser, body string) int {
+		_, page := br.get("/admin/")
+		return br.postJSON("/admin/account/prefs", body, formCSRF(page), map[string]string{"Origin": e.srv.URL})
+	}
+	if code := setSidebar(b, `{"sidebar_collapsed":true}`); code != http.StatusNoContent {
+		t.Fatalf("save sidebar: %d", code)
+	}
+	if _, page := b.get("/admin/upload"); !collapsed(page) {
 		t.Fatal("collapsed sidebar not rendered")
+	}
+	b2 := e.browser()
+	b2.login("theme@example.uz", testPassword)
+	if _, page := b2.get("/admin/videos"); !collapsed(page) {
+		t.Fatal("collapsed sidebar not rendered in a second session")
+	}
+	for _, bad := range []string{`{"sidebar_collapsed":"yes"}`, `{"sidebar_collapsed":1}`, `{"sidebar":true}`} {
+		if code := setSidebar(b, bad); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
+	if code := setSidebar(b, `{"sidebar_collapsed":false}`); code != http.StatusNoContent {
+		t.Fatalf("expand sidebar: %d", code)
+	}
+	if _, page := b.get("/admin/upload"); collapsed(page) {
+		t.Fatal("expanded sidebar rendered collapsed")
+	}
+	// the previous release's cookie still collapses it (read for one release)
+	b.cookies["admin_sb"] = &http.Cookie{Name: "admin_sb", Value: "1"}
+	if _, page := b.get("/admin/upload"); !collapsed(page) {
+		t.Fatal("legacy sidebar cookie ignored")
 	}
 	// anonymous: no theme change, login redirect
 	anon := e.browser()

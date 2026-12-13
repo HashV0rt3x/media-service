@@ -90,12 +90,10 @@ def theme(page):
 
 
 def set_theme(page, want):
-    page.goto(f"{BASE}/admin/")
-    for _ in range(3):
-        if theme(page) == want:
-            break
+    page.goto(f"{BASE}/admin/account")  # Phase 19: System / Light / Dark on the Account page
+    if theme(page) != want:
         with page.expect_response(lambda r: r.url.endswith("/admin/account/theme")):
-            page.click(".theme-btn")
+            page.click(f"form[data-theme-form] button[value='{want}']")
         page.reload()
     check(f"theme {want} saved per user", theme(page) == want)
 
@@ -373,11 +371,13 @@ def main():
             json.dump(state, open(STATE, "w"))
 
         page.goto(f"{BASE}/admin/")
-        page.click("[data-sidebar-toggle]")
+        with page.expect_response(lambda r: r.url.endswith("/admin/account/prefs")):
+            page.click("[data-sidebar-toggle]")
         page.reload()
         check("collapsed sidebar remembered", page.evaluate("() => document.body.classList.contains('sb-collapsed')"))
         shot(page, "desktop-dark-overview-collapsed", full=False)
-        page.click("[data-sidebar-toggle]")
+        with page.expect_response(lambda r: r.url.endswith("/admin/account/prefs")):
+            page.click("[data-sidebar-toggle]")
         page.goto(f"{BASE}/admin/lang?l=en")
         page.goto(f"{BASE}/admin/videos?tenant={tid}&folder={course}")
         shot(page, "desktop-dark-folder-en")

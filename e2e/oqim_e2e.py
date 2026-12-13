@@ -11,12 +11,19 @@ drew it. A control measures the three fallbacks alone, which must not all be equ
 character, so that a fallback would show (the two generics can draw ʻ with the same system font,
 and WebKit's ʼ there is within 0.05 px of Space Grotesk's in advance, not in ink).
 Chromium also reports the fonts that drew the text (CDP CSS.getPlatformFontsForNode).
+
+Sidebar: 232 px, 76 px collapsed; the state is ui_prefs.sidebar_collapsed, so it survives a
+reload and shows in a second browser context, and the previous release's admin_sb cookie is
+removed once it is saved. A 400 for the key (the server rolled back to the previous release) is
+ignored without an error and the cookie keeps the state instead. On a phone the bar opens the
+drawer with the full sidebar.
 No request leaves the panel's origin.
 """
 
 import json
 import sys
 import time
+import urllib.parse
 
 from playwright.sync_api import sync_playwright
 
@@ -97,6 +104,90 @@ def fonts(page):
                 check(f'{fam} {w} "{text}": Chromium draws it with the web font alone', ok, used)
 
 
+SIDEBAR = """() => {
+  const sb = document.getElementById('sidebar'), t = document.querySelector('[data-sidebar-toggle]');
+  return { width: Math.round(sb.getBoundingClientRect().width), collapsed: document.body.classList.contains('sb-collapsed'),
+    expanded: t.getAttribute('aria-expanded'), label: t.getAttribute('aria-label'),
+    cookie: document.cookie.split('; ').filter(c => c.startsWith('admin_sb=')).join(''),
+    focus: document.activeElement === t };
+}"""
+
+
+def toggle_sidebar(page, status=204):
+    with page.expect_response(lambda r: r.url.endswith("/admin/account/prefs") and r.request.method == "POST") as resp:
+        page.click("[data-sidebar-toggle]")
+    check(f"sidebar preference answered {status}", resp.value.status == status, resp.value.status)
+    page.wait_for_timeout(150)  # the cookie is set after the response
+    return page.evaluate(SIDEBAR)
+
+
+def sidebar(br, page, quiet):
+    page.goto(BASE + "/admin/videos")
+    s = page.evaluate(SIDEBAR)
+    check("sidebar: 232 px, expanded", s["width"] == 232 and not s["collapsed"] and s["expanded"] == "true", s)
+    s = toggle_sidebar(page)
+    check("sidebar: collapsed to 76 px, state and label follow, focus stays", s["width"] == 76 and s["collapsed"] and
+          s["expanded"] == "false" and s["label"] and s["focus"], s)
+    host = urllib.parse.urlsplit(BASE).hostname  # the previous release's cookie, as it set it
+    page.context.add_cookies([{"name": "admin_sb", "value": "0", "domain": host, "path": "/admin", "secure": True, "sameSite": "Strict"}])
+    s = toggle_sidebar(page)
+    s = toggle_sidebar(page)
+    check("sidebar: saved preference removes the old cookie", s["collapsed"] and not s["cookie"], s)
+    page.reload()
+    s = page.evaluate(SIDEBAR)
+    check("sidebar: collapsed after a reload (rendered by the server)", s["collapsed"] and s["width"] == 76, s)
+    other = br.new_context(viewport={"width": 1440, "height": 920}, ignore_https_errors=True, locale="uz-UZ")
+    p2 = login(other, EDITOR)
+    p2.goto(BASE + "/admin/upload")
+    s = p2.evaluate(SIDEBAR)
+    check("sidebar: collapsed in a second browser context", s["collapsed"] and s["width"] == 76, s)
+    other.close()
+    # rollback: the previous release answers 400 for the unknown key
+    page.route("**/admin/account/prefs", lambda route: route.fulfill(status=400, content_type="application/json", body='{"error":"invalid"}'))
+    quiet.append("/admin/account/prefs")  # the browser's own network log line for the 400 is expected
+    errs = []
+
+    def on_error(e):
+        errs.append(str(e))
+    shown = """() => [...document.querySelectorAll('.flash, [role="alert"], [role="status"]')]
+      .filter(e => e.getClientRects().length && e.textContent.trim()).map(e => e.textContent.trim())"""
+    before = page.evaluate(shown)
+    page.on("pageerror", on_error)
+    s = toggle_sidebar(page, 400)
+    page.remove_listener("pageerror", on_error)
+    after = page.evaluate(shown)
+    alerts = [m for m in after if m not in before]
+    check("sidebar: a 400 is ignored silently (no error, no message, the sidebar switched)",
+          not errs and not alerts and not s["collapsed"] and s["expanded"] == "true", {"errors": errs[:2], "alerts": alerts, "state": s})
+    check("sidebar: on a 400 the old cookie keeps the state", s["cookie"] == "admin_sb=0", s)
+    page.unroute("**/admin/account/prefs")
+    quiet.remove("/admin/account/prefs")
+    s = toggle_sidebar(page)
+    page.reload()
+    s = page.evaluate(SIDEBAR)
+    check("sidebar: saved again once the server knows the key", s["collapsed"] and not s["cookie"], s)
+    s = toggle_sidebar(page)
+    check("sidebar: expanded again", not s["collapsed"] and s["width"] == 232, s)
+
+
+def phone(br):
+    ctx = br.new_context(viewport={"width": 390, "height": 844}, ignore_https_errors=True, locale="uz-UZ", has_touch=True)
+    page = login(ctx, EDITOR)
+    page.goto(BASE + "/admin/videos")
+    bar = page.locator(".topbar")
+    check("phone: the bar with the menu button", bar.is_visible() and page.locator(".hamburger").is_visible() and not page.locator(".sb-toggle").is_visible())
+    page.click(".hamburger")
+    page.wait_for_function("document.body.classList.contains('drawer-open')")
+    page.wait_for_timeout(300)
+    labels = page.locator("#sidebar .sb-link .sb-label").evaluate_all("els => els.filter(e => e.getBoundingClientRect().width > 20).length")
+    focused = page.evaluate("document.activeElement.closest('#sidebar') !== null")
+    check("phone: the drawer shows the full sidebar and takes the focus", labels >= 3 and focused, {"labels": labels, "focus": focused})
+    page.keyboard.press("Escape")
+    page.wait_for_function("!document.body.classList.contains('drawer-open')")
+    check("phone: Escape closes the drawer", True)
+    ctx.close()
+
+
 def main():
     errors, foreign = [], []
     with sync_playwright() as p:
@@ -110,9 +201,22 @@ def main():
         ctx.on("request", on_request)
         page = ctx.new_page()
         cur = {"step": ""}
-        page.on("console", lambda m: m.type == "error" and errors.append(cur["step"] + ": " + m.text))
+        quiet = []  # URLs whose failed responses are expected (the browser logs them itself)
+
+        def on_console(m):
+            if m.type == "error" and not any(q in m.text or q in (m.location or {}).get("url", "") for q in quiet):
+                errors.append(cur["step"] + ": " + m.text)
+        page.on("console", on_console)
         page.on("pageerror", lambda e: errors.append(cur["step"] + ": " + str(e)))
-        steps = [("fonts", lambda: fonts(page)), ("signed in", lambda: login(ctx, EDITOR).goto(BASE + "/admin/videos"))]
+        state = {}
+
+        def signed_in():
+            state["page"] = login(ctx, EDITOR)
+            state["page"].on("console", on_console)
+            state["page"].on("pageerror", lambda e: errors.append(cur["step"] + ": " + str(e)))
+            state["page"].goto(BASE + "/admin/videos")
+        steps = [("fonts", lambda: fonts(page)), ("signed in", signed_in), ("sidebar", lambda: sidebar(br, state["page"], quiet)),
+                 ("phone", lambda: phone(br))]
         for name, fn in steps:
             cur["step"] = name
             try:

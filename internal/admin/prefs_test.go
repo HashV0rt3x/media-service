@@ -36,6 +36,10 @@ func TestApplyPrefs(t *testing.T) {
 		{"wrong type", `{"view":1}`, false, nil},
 		{"null value", `{"view":null}`, true, func(p UIPrefs) bool { return p.View == "list" }},
 		{"not a uuid", `{"expand":"../../etc"}`, false, nil},
+		{"sidebar collapsed", `{"sidebar_collapsed":true}`, true, func(p UIPrefs) bool { return p.SidebarCollapsed && p.View == "list" }},
+		{"sidebar expanded", `{"sidebar_collapsed":false}`, true, func(p UIPrefs) bool { return !p.SidebarCollapsed }},
+		{"sidebar as a string", `{"sidebar_collapsed":"true"}`, false, nil},
+		{"sidebar as a number", `{"sidebar_collapsed":1}`, false, nil},
 		{"array body", `[]`, false, nil},
 		{"two values", `{} {}`, false, nil},
 		{"too large", `{"view":"grid"` + strings.Repeat(" ", maxPrefsBytes) + `}`, false, nil},
@@ -91,6 +95,26 @@ func TestExpandedFoldersCapAndStorage(t *testing.T) {
 	}
 }
 
+// The sidebar key is stored only when the sidebar is collapsed: a rollback to a release that
+// rejects the key then only resets the preferences of users who collapsed it.
+func TestSidebarPrefStoredOnlyWhenCollapsed(t *testing.T) {
+	p, err := applyPrefs(defaultPrefs(), []byte(`{"sidebar_collapsed":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, _ := encodePrefs(p)
+	if string(enc) != `{"sidebar_collapsed":true}` {
+		t.Fatalf("stored %s", enc)
+	}
+	if back, err := parsePrefs(enc); err != nil || !back.SidebarCollapsed {
+		t.Fatalf("read back %+v, %v", back, err)
+	}
+	p, _ = applyPrefs(p, []byte(`{"sidebar_collapsed":false}`))
+	if enc, _ := encodePrefs(p); string(enc) != `{}` {
+		t.Fatalf("expanded sidebar stored as %s", enc)
+	}
+}
+
 func TestParsePrefsRejectsTamperedDocuments(t *testing.T) {
 	good, _ := encodePrefs(UIPrefs{View: "grid", Sort: "name", SortDir: "asc", Density: "comfortable", GridSize: "m"})
 	tooMany := storedPrefs{}
@@ -108,6 +132,7 @@ func TestParsePrefsRejectsTamperedDocuments(t *testing.T) {
 		{"empty object", `{}`, true},
 		{"unknown key", `{"x":1}`, false},
 		{"bad enum", `{"view":"<b>"}`, false},
+		{"sidebar not a bool", `{"sidebar_collapsed":"yes"}`, false},
 		{"bad folder", `{"expanded_folders":["not-base64!"]}`, false},
 		{"canonical uuid not accepted in storage", `{"expanded_folders":["` + uuidN(1) + `"]}`, false},
 		{"too many folders", string(many), false},

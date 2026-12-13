@@ -4,6 +4,21 @@
   <div><h1>{{t "account.title"}} <span class="badge role-{{.Role}}">{{t (print "role." .Role)}}</span></h1><p class="subtitle">{{$.Admin.Email}}{{if .TenantName}} · {{.TenantName}}{{end}}</p></div>
 </div>
 <div class="cols">
+<section class="card" aria-labelledby="interface-h">
+  <h2 id="interface-h">{{t "account.interface"}}</h2>
+  <div class="form">
+    <div class="field"><span class="field-label">{{t "lang.label"}}</span>{{template "lang-switch" $}}</div>
+    <form method="post" action="/admin/account/theme" class="field" data-theme-form hx-boost="false">
+      <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+      <span class="field-label" id="theme-label">{{t "theme.label"}}</span>
+      <div class="seg full" role="group" aria-labelledby="theme-label">
+        <button type="submit" name="theme" value="system" aria-pressed="{{if eq $.Theme "system"}}true{{else}}false{{end}}">{{t "theme.system"}}</button>
+        <button type="submit" name="theme" value="light" aria-pressed="{{if eq $.Theme "light"}}true{{else}}false{{end}}">{{t "theme.light"}}</button>
+        <button type="submit" name="theme" value="dark" aria-pressed="{{if eq $.Theme "dark"}}true{{else}}false{{end}}">{{t "theme.dark"}}</button>
+      </div>
+    </form>
+  </div>
+</section>
 <section class="card">
   <div class="card-head"><h2>{{t "account.2fa"}}</h2>{{if .TOTPEnabled}}<span class="badge badge-ready">{{t "account.2fa_on"}}</span>{{else if not .PendingKey}}<span class="badge">{{t "account.2fa_off"}}</span>{{end}}</div>
   {{if and .TOTPEnabled .Required}}

@@ -2,7 +2,8 @@
 """Vendors the admin UI icons — only the ones the UI uses. Re-run after changing the lists below
 and commit the generated files:
 
-    python3 -I web/admin/vendor_icons.py
+    python3 -I web/admin/vendor_icons.py           # both sets
+    python3 -I web/admin/vendor_icons.py lucide    # only the line icons
 
 * Microsoft Fluent Emoji 3D (MIT) → static/icons3d/<slug>-48.webp and -96.webp + LICENSE
   (source: github.com/microsoft/fluentui-emoji, 256×256 PNG, resized with ImageMagick).
@@ -12,6 +13,7 @@ and commit the generated files:
 Needs: curl, tar, ImageMagick (`magick`). Downloads go to a fresh temporary directory.
 """
 
+import hashlib
 import os
 import re
 import subprocess
@@ -42,15 +44,18 @@ FLUENT = {  # slug -> Fluent Emoji name
 }
 
 LUCIDE_VERSION = "1.84.0"
+LUCIDE_SHA256 = "919c3024fe989c4beef848756fb2bf09c40b29584b661487fe0f6248a35bd3cd"  # of the npm tarball
 LUCIDE = [
-    "menu", "x", "panel-left-close", "panel-left-open", "sun", "moon", "log-out", "upload", "search",
+    "menu", "x", "log-out", "upload", "search",
     "refresh-cw", "trash-2", "copy", "external-link", "chevron-right", "user", "languages", "folder-plus",
     "play", "pause", "rotate-ccw", "check", "triangle-alert", "circle-check", "file-video",
     # Phase 16: upload widget and Finder list
-    "minus", "chevron-down", "chevron-up", "folder", "folder-input", "ellipsis", "layout-grid", "list",
-    "pencil", "link", "arrow-up", "arrow-down", "eye", "file",
+    "minus", "chevron-up", "folder", "folder-input", "ellipsis", "layout-grid", "list",
+    "pencil", "link", "arrow-up", "arrow-down", "eye",
     # Phase 17: gallery view, card size
     "gallery-horizontal-end", "image", "columns-3", "rows-3",
+    # Phase 19: sidebar
+    "chevrons-left", "square-play", "building-2", "users", "key-round", "zap", "shield-check",
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,6 +88,10 @@ def fluent(tmp):
 def lucide(tmp):
     tgz = os.path.join(tmp, "lucide.tgz")
     run("curl", "-sSfL", "-o", tgz, f"https://registry.npmjs.org/lucide-static/-/lucide-static-{LUCIDE_VERSION}.tgz")
+    with open(tgz, "rb") as f:
+        got = hashlib.sha256(f.read()).hexdigest()
+    if got != LUCIDE_SHA256:
+        sys.exit(f"lucide-static {LUCIDE_VERSION}: sha256 {got}, want {LUCIDE_SHA256}")
     run("tar", "-xzf", tgz, "-C", tmp, "package/LICENSE", "package/icons")
     with open(os.path.join(tmp, "package", "LICENSE"), encoding="utf-8") as f:
         lic = f.read()
@@ -104,9 +113,14 @@ def lucide(tmp):
 
 
 def main():
+    parts = sys.argv[1:] or ["fluent", "lucide"]
+    if any(p not in ("fluent", "lucide") for p in parts):
+        sys.exit("usage: vendor_icons.py [fluent] [lucide]")
     with tempfile.TemporaryDirectory() as tmp:
-        fluent(tmp)
-        lucide(tmp)
+        if "fluent" in parts:
+            fluent(tmp)
+        if "lucide" in parts:
+            lucide(tmp)
     return 0
 
 

@@ -67,8 +67,8 @@ func TestTemplateIconsVendored(t *testing.T) {
 		return nil
 	})
 	for _, n := range navItems {
-		if !icons3d[n.Icon] {
-			t.Errorf("nav %s: icon %q is not vendored", n.Key, n.Icon)
+		if !lineIcons[n.Icon] {
+			t.Errorf("nav %s: icon %q is not in the sprite", n.Key, n.Icon)
 		}
 		if _, ok := messages["uz"]["nav."+n.Key]; !ok {
 			t.Errorf("nav %s has no label", n.Key)
@@ -78,5 +78,32 @@ func TestTemplateIconsVendored(t *testing.T) {
 		if _, err := fs.Stat(adminassets.Static, f); err != nil {
 			t.Errorf("licence file %s missing", f)
 		}
+	}
+}
+
+func TestInitials(t *testing.T) {
+	for _, tc := range []struct{ name, email, want string }{
+		{"Jaloliddin Axmedov", "x@example.uz", "JA"},
+		{"  admin   chrome  ", "", "AC"},
+		{"Oybek", "", "O"},
+		{"ali vali g'ani", "", "AV"},
+		{"шахноза каримова", "", "ШК"},
+		{"", "ops@example.uz", "O"},
+		{"'Ali' (test)", "", "AT"},
+		{"", "", ""},
+	} {
+		if got := initials(tc.name, tc.email); got != tc.want {
+			t.Errorf("initials(%q, %q) = %q, want %q", tc.name, tc.email, got, tc.want)
+		}
+	}
+}
+
+func TestGroupNav(t *testing.T) {
+	got := groupNav([]navItem{{Key: "a", Section: "s1"}, {Key: "b", Section: "s1"}, {Key: "c", Section: "s2"}})
+	if len(got) != 2 || got[0].Section != "s1" || len(got[0].Items) != 2 || got[1].Section != "s2" || got[1].Items[0].Key != "c" {
+		t.Fatalf("groups %+v", got)
+	}
+	if groupNav(nil) != nil {
+		t.Fatal("no items, no groups")
 	}
 }

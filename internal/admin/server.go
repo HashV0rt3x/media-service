@@ -336,6 +336,9 @@ type pageData struct {
 	Prefs            UIPrefs         // validated per-user UI preferences (never the raw JSON)
 }
 
+// NavGroups are the visible sidebar entries in their titled groups.
+func (pd pageData) NavGroups() []navGroup { return groupNav(pd.NavItems) }
+
 func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
 	pd := pageData{Lang: langFrom(r.Context()), Nav: nav, Title: titleKey, Version: adminassets.Version, Theme: "system",
 		Chunk: int64(s.Config.UploadChunkMB) << 20, Prefs: defaultPrefs(), Brand: s.brand.view()}
@@ -353,8 +356,11 @@ func (s *Server) base(r *http.Request, nav, titleKey string) pageData {
 			pd.Can = permNames(pd.Admin)
 		}
 	}
-	if c, err := r.Cookie(sidebarCookie); err == nil && c.Value == "1" {
-		pd.SidebarCollapsed = true
+	if pd.Admin != nil {
+		pd.SidebarCollapsed = pd.Prefs.SidebarCollapsed
+		if c, err := r.Cookie(legacySidebarCookie); err == nil && c.Value == "1" {
+			pd.SidebarCollapsed = true // set by the previous release; the script removes it once the preference is saved
+		}
 	}
 	if m := r.URL.Query().Get("msg"); flashKeys[m] {
 		pd.Msg = m

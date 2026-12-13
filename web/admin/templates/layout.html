@@ -30,43 +30,36 @@
 {{if .Admin}}
 <aside id="sidebar" class="sidebar" aria-label="{{t "nav.label"}}"><div class="sb-inner">
   <div class="sb-head">
-    <a class="brand" href="/admin/"><img class="brand-logo" src="{{.Brand.LogoURL}}" alt="" width="28" height="31"><span class="brand-text">{{.Brand.Name}}</span></a>
+    <a class="brand" href="/admin/"><img class="brand-logo" src="{{.Brand.LogoURL}}" alt="" width="30" height="34"><span class="brand-text">{{.Brand.Name}}</span></a>
     <button class="icon-btn sb-close" type="button" data-drawer-close aria-label="{{t "nav.close_menu"}}">{{icon "x"}}</button>
   </div>
   <nav class="sb-nav" aria-label="{{t "nav.label"}}">
-    {{$nav := .Nav}}{{$sec := ""}}
-    {{range .NavItems}}
-      {{if ne .Section $sec}}{{$sec = .Section}}<p class="sb-section">{{t .Section}}</p>{{end}}
-      <a class="sb-link" href="{{.Href}}" title="{{t (print "nav." .Key)}}"{{if eq .Key $nav}} aria-current="page"{{end}}>{{i3d .Icon 24}}<span class="sb-label">{{t (print "nav." .Key)}}</span></a>
-    {{end}}
+    {{$nav := .Nav}}
+    {{range .NavGroups}}<div class="sb-group">
+      <p class="sb-section">{{t .Section}}</p>
+      {{range .Items}}<a class="sb-link" href="{{.Href}}" title="{{t (print "nav." .Key)}}"{{if eq .Key $nav}} aria-current="page"{{end}}><span class="sb-tile">{{icon .Icon}}</span><span class="sb-label">{{t (print "nav." .Key)}}</span></a>
+      {{end}}
+    </div>{{end}}
   </nav>
   <div class="sb-foot">
-    <a class="sb-link" href="/admin/account" title="{{t "nav.account"}}"{{if eq .Nav "account"}} aria-current="page"{{end}}>{{i3d "account" 24}}<span class="sb-label sb-account"><span>{{t "nav.account"}}</span><small>{{.Admin.Email}}</small></span></a>
-    <button class="sb-link sb-collapse" type="button" data-sidebar-toggle aria-pressed="{{if .SidebarCollapsed}}true{{else}}false{{end}}" aria-label="{{t "nav.collapse"}}" title="{{t "nav.collapse"}}">{{icon "panel-left-close"}}<span class="sb-label">{{t "nav.collapse"}}</span></button>
+    <a class="sb-account" href="/admin/account" title="{{t "nav.account"}} · {{.Admin.Email}}"{{if eq .Nav "account"}} aria-current="page"{{end}}><span class="avatar" aria-hidden="true">{{initials .Admin.Name .Admin.Email}}</span><span class="sb-label sb-who"><span class="sr-only">{{t "nav.account"}}: </span><span class="sb-name">{{if .Admin.Name}}{{.Admin.Name}}{{else}}{{.Admin.Email}}{{end}}</span><small>{{t (print "role." .Admin.Role)}}</small></span></a>
+    <form method="post" action="/admin/logout" hx-boost="false" data-logout>
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      <button class="sb-link sb-logout" type="submit" title="{{t "nav.logout"}}"><span class="sb-tile">{{icon "log-out"}}</span><span class="sb-label">{{t "nav.logout"}}</span></button>
+    </form>
+    <button class="sb-toggle" type="button" data-sidebar-toggle aria-controls="sidebar" aria-expanded="{{if .SidebarCollapsed}}false{{else}}true{{end}}"
+      data-label-collapse="{{t "nav.collapse"}}" data-label-expand="{{t "nav.expand"}}"
+      aria-label="{{if .SidebarCollapsed}}{{t "nav.expand"}}{{else}}{{t "nav.collapse"}}{{end}}" title="{{if .SidebarCollapsed}}{{t "nav.expand"}}{{else}}{{t "nav.collapse"}}{{end}}">{{icon "chevrons-left"}}<span class="sb-label">{{t "nav.collapse_short"}}</span></button>
   </div>
 </div></aside>
 <div class="backdrop" data-drawer-close hidden></div>
 {{end}}
 <div class="main-col" id="main-col">
+{{/* phones: a compact bar with the menu button; signed out: the brand and the language */}}
 <header class="topbar">
   {{if .Admin}}<button class="icon-btn hamburger" type="button" data-drawer-open aria-controls="sidebar" aria-expanded="false" aria-label="{{t "nav.open_menu"}}">{{icon "menu"}}</button>{{end}}
-  <a class="brand brand-top" href="/admin/"><img class="brand-logo" src="{{.Brand.LogoURL}}" alt="" width="28" height="31"><span class="brand-text">{{.Brand.Name}}</span></a>
-  <div class="topbar-right">
-    <nav class="seg" aria-label="{{t "lang.label"}}">
-      <a href="/admin/lang?l=uz" lang="uz" hx-boost="false"{{if eq .Lang "uz"}} aria-current="true"{{end}}>UZ</a>
-      <a href="/admin/lang?l=en" lang="en" hx-boost="false"{{if eq .Lang "en"}} aria-current="true"{{end}}>EN</a>
-    </nav>
-    {{if .Admin}}
-    <form method="post" action="/admin/account/theme" class="inline" data-theme-form hx-boost="false">
-      <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <button class="icon-btn theme-btn" type="submit" name="theme" value="{{if eq .Theme "dark"}}light{{else}}dark{{end}}" aria-label="{{t "theme.toggle"}}" title="{{t "theme.toggle"}}">{{icon "moon"}}{{icon "sun"}}</button>
-    </form>
-    <form method="post" action="/admin/logout" class="inline" hx-boost="false" data-logout>
-      <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <button class="btn btn-ghost" type="submit" aria-label="{{t "nav.logout"}}" title="{{t "nav.logout"}}">{{icon "log-out"}}<span class="hide-sm">{{t "nav.logout"}}</span></button>
-    </form>
-    {{end}}
-  </div>
+  <a class="brand brand-top" href="/admin/"><img class="brand-logo" src="{{.Brand.LogoURL}}" alt="" width="30" height="34"><span class="brand-text">{{.Brand.Name}}</span></a>
+  {{if not .Admin}}{{template "lang-switch" .}}{{end}}
 </header>
 <main id="main" class="content" tabindex="-1">
   {{if .Msg}}<div class="flash {{if .MsgErr}}flash-err{{else}}flash-ok{{end}}" role="status">{{if .MsgErr}}{{icon "triangle-alert"}}{{else}}{{icon "circle-check"}}{{end}}<span>{{t .Msg}}</span></div>{{end}}
@@ -76,3 +69,8 @@
 {{if and .Admin .Can.upload}}{{template "upload-widget" .}}{{end}}
 </body>
 </html>{{end}}
+
+{{define "lang-switch"}}<nav class="seg lang-switch" aria-label="{{t "lang.label"}}">
+  <a href="/admin/lang?l=uz" lang="uz" hx-boost="false"{{if eq .Lang "uz"}} aria-current="true"{{end}}>O'zbekcha</a>
+  <a href="/admin/lang?l=en" lang="en" hx-boost="false"{{if eq .Lang "en"}} aria-current="true"{{end}}>English</a>
+</nav>{{end}}
