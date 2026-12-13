@@ -1,7 +1,7 @@
-"""Folder upload e2e (Phase 12 Part 3), one browser per run:
+"""Folder upload e2e (Phase 12 Part 3), one browser per run, against the isolated stack:
 
-  ADMIN_EMAIL=… ADMIN_PASSWORD=… E2E_BROWSER=chrome|firefox|webkit E2E_FIXTURE=/fixture \
-  [E2E_SHOTS=/shots] python3 e2e/folder_upload_e2e.py
+  python3 -I e2e/make_folder_fixture.py ~/.cache/media-e2e-admin/fixture   # once
+  WORKER=1 e2e/run_admin_stack.sh e2e/folder_upload_e2e.py   # without WORKER=1: no transcoding
 
 The fixture is made by e2e/make_folder_fixture.py (nested "Kurs" folder: 21 videos, 6 other files).
 Steps: create a destination folder in the UI → choose the whole "Kurs" directory with the folder
@@ -9,19 +9,21 @@ picker → the 2nd chunk of the 20 MB video is refused and the page is reloaded 
 queue shows it waiting → the same folder is chosen again → it resumes at a non-zero offset (tus)
 and nothing else is uploaded twice → the folder tree, titles (= file names without extension) and
 skipped non-video files are checked through the admin UI → a duplicate name asks skip / replace /
-keep both. WebKit runs against https://localhost:8443 (it refuses Secure cookies on http).
+keep both.
 """
 
 import json
 import os
+import re
 import sys
 import time
 
 from playwright.sync_api import sync_playwright
 
+from v3_preview_shots import serve_media
+
 BROWSER = os.environ.get("E2E_BROWSER", "chrome")
-BASE = os.environ.get("MEDIA_BASE_URL") or ("https://localhost:8443" if BROWSER == "webkit" else "http://localhost:8000")
-BASE = BASE.rstrip("/")
+BASE = os.environ["MEDIA_BASE_URL"].rstrip("/")
 EMAIL, PASSWORD = os.environ["ADMIN_EMAIL"], os.environ["ADMIN_PASSWORD"]
 FIXTURE = os.path.join(os.environ.get("E2E_FIXTURE", "/fixture"), "Kurs")
 SHOTS = os.environ.get("E2E_SHOTS", "")
@@ -96,6 +98,8 @@ def main():
         bt = {"chrome": p.chromium, "firefox": p.firefox, "webkit": p.webkit}[BROWSER]
         browser = bt.launch(channel="chrome") if BROWSER == "chrome" else bt.launch()
         ctx = browser.new_context(viewport={"width": 1366, "height": 900}, ignore_https_errors=True, locale="uz-UZ")
+        if WORKER:  # transcoded videos have posters and players; the stack has no nginx to serve them
+            ctx.route(re.compile(r"^https://[^/]+/hls/"), serve_media)
         page = ctx.new_page()
         def on_console(m):
             if m.type != "error":

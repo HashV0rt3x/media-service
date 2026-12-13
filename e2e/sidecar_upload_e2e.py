@@ -1,7 +1,8 @@
-"""Folder upload with subtitle/audio sidecars (Phase 13), one browser per run:
+"""Folder upload with subtitle/audio sidecars (Phase 13), one browser per run, against the
+isolated stack:
 
-  ADMIN_EMAIL=… ADMIN_PASSWORD=… E2E_BROWSER=chrome|firefox|webkit E2E_FIXTURE=/fixture \
-  [E2E_SHOTS=/shots] python3 e2e/sidecar_upload_e2e.py
+  python3 -I e2e/make_sidecar_fixture.py ~/.cache/media-e2e-admin/fixture   # once
+  WORKER=1 e2e/run_admin_stack.sh e2e/sidecar_upload_e2e.py   # without WORKER=1: no transcoding
 
 The fixture is made by e2e/make_sidecar_fixture.py ("Tillar": 1-dars.mp4 with .uz.srt (UTF-8),
 .ru.srt (Windows-1251) and .ru.m4a; 2-dars.mp4 with .uz.vtt and a code-less 2-dars.srt (attached
@@ -14,13 +15,16 @@ tracks tab of each video lists the attached subtitles and audio language.
 
 import json
 import os
+import re
 import sys
 import time
 
 from playwright.sync_api import sync_playwright
 
+from v3_preview_shots import serve_media
+
 BROWSER = os.environ.get("E2E_BROWSER", "chrome")
-BASE = (os.environ.get("MEDIA_BASE_URL") or ("https://localhost:8443" if BROWSER == "webkit" else "http://localhost:8000")).rstrip("/")
+BASE = os.environ["MEDIA_BASE_URL"].rstrip("/")
 EMAIL, PASSWORD = os.environ["ADMIN_EMAIL"], os.environ["ADMIN_PASSWORD"]
 FIXTURE = os.path.join(os.environ.get("E2E_FIXTURE", "/fixture"), "Tillar")
 SHOTS = os.environ.get("E2E_SHOTS", "")
@@ -53,6 +57,8 @@ def main():
         bt = {"chrome": p.chromium, "firefox": p.firefox, "webkit": p.webkit}[BROWSER]
         browser = bt.launch(channel="chrome") if BROWSER == "chrome" else bt.launch()
         ctx = browser.new_context(viewport={"width": 1366, "height": 900}, ignore_https_errors=True, locale="uz-UZ")
+        if WORKER:  # transcoded videos have posters and players; the stack has no nginx to serve them
+            ctx.route(re.compile(r"^https://[^/]+/hls/"), serve_media)
         page = ctx.new_page()
 
         def on_console(m):
