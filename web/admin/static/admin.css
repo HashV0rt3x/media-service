@@ -693,7 +693,6 @@ dialog h2 { margin-top: 0; }
 @media (max-width: 720px) {
   .table-card:has(.table.stack) { overflow: visible; background: none; border: 0; box-shadow: none; }
   .table.stack td.actions-cell { justify-content: flex-end; }
-  .page-actions .wide-only { display: none; } /* a second icon-only "+" would be ambiguous; its form is on the page */
   .table.audit-table.stack tr { display: flex; flex-direction: column; } /* the action first */
   .table.audit-table.stack td.title-cell { order: -1; }
 }
