@@ -17,7 +17,8 @@ The tenant admin admin-<b>@example.com
    status chips on Videos filter the list through htmx, without loading the page;
 4. opens every page of the role (one h1 each); English chosen on Account turns the panel
    English; on a phone no page scrolls sideways.
-No console errors, no request leaves the panel's origin.
+No console errors, no request leaves the panel's origin; a page with the preview player is left
+only once no request is in flight (settle_player).
 Interrupted and resumed uploads: e2e/upload_manager_e2e.py and e2e/folder_upload_e2e.py.
 """
 
@@ -70,6 +71,17 @@ def watch(page, errors, foreign):
     page.on("request", on_request)
     page.on("dialog", lambda d: d.accept())
     return page
+
+
+def settle_player(page):
+    """Wait, before the test leaves a page with the preview player, until no request is in flight.
+    WebKit cancels a page's loads as soon as a full navigation starts, while the page still runs;
+    hls.js answers a cancelled playlist at once with the other rendition, and WebKit refuses that
+    request: "XMLHttpRequest cannot load … due to access control checks.", which Playwright reports
+    as a pageerror of the page being left. Nobody sees it, and the panel's own navigation stops
+    the player before the swap (admin.js, htmx:beforeSwap)."""
+    if page.locator("#player").count():
+        page.wait_for_load_state("networkidle")
 
 
 def password_step(page):
@@ -176,6 +188,7 @@ def video_page(page, vid):
     check("video page: the preview plays with the admin watermark", cur > 1.5 and wm == "admin:" + USER, f"t={cur:.1f} wm={wm}")
     page.evaluate("() => document.querySelector('#player video').pause()")
     shot(page, "video")
+    settle_player(page)
 
 
 def overview_and_filter(page, vid):
@@ -204,6 +217,7 @@ def pages(page, vid):
         page.goto(BASE + p)
         if page.locator("main h1").count() != 1:
             bad.append(p)
+        settle_player(page)
     check("every page of the tenant admin has one h1", not bad, bad)
 
     page.goto(BASE + "/admin/account")
@@ -230,6 +244,7 @@ def phone(br, ctx, vid, errors, foreign):
         over = mp.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
         if over > 1:
             wide[p] = over
+        settle_player(mp)
     check("phone: no page scrolls sideways", not wide, wide)
     shot(mp, "video-phone")
     m.close()
