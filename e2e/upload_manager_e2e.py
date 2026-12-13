@@ -9,10 +9,11 @@ proxy throttles the link (MBPS) so the uploads take long enough to move around t
    panel pages through boosted links and goes back, back, forward. The page is never reloaded
    (a window marker survives), the widget is the same DOM node, bytes keep moving, the title
    shows the progress, and every upload finishes.
-2. Reload: a second upload is interrupted by a reload. The widget says "N ta yuklash uzildi";
-   choosing the same folder in the widget resumes each interrupted upload from the server's
-   offset (its first PATCH after the reload carries Upload-Offset > 0) and nothing is uploaded
-   twice.
+2. Reload: a second upload is interrupted by a reload once the server has stored at least one
+   chunk of the 20 MB video. The widget says "N ta yuklash uzildi"; choosing the same folder in
+   the widget continues the video from the server's offset (its first PATCH after the reload
+   starts at or after the offset the server had confirmed), clips the server already holds in
+   full finish without being sent again, and nothing is uploaded twice.
 3. Revocation: during a third upload the same session is signed out from another tab. The
    uploads stop with the "permission withdrawn" message and a sign-in link; nothing is lost
    silently.
@@ -32,6 +33,7 @@ PASSWORD = os.environ["ADMIN_PASSWORD"]
 FIXTURE = os.path.join(os.environ.get("E2E_FIXTURE", "/fixture"), "Kurs")
 SHOTS = os.environ.get("E2E_SHOTS", "")
 EDITOR = f"editor-{BROWSER}@example.com"
+CHUNK = int(os.environ.get("CHUNK_BYTES", str(5 << 20)))  # the stack's tus chunk (UPLOAD_CHUNK_MB)
 
 results = {"browser": BROWSER, "checks": {}, "metrics": {}}
 SHOT_CSP = "Refused to apply a stylesheet because its hash"  # WebKit: logged by every Playwright screenshot
@@ -184,12 +186,26 @@ def main():
         # ---- 2. reload resumes from the server offset ------------------------------------------
         step["name"] = "reload"
         try:
+            mark = len(patches)
             start_upload(page, new_folder(page, f"Reload {BROWSER}"))
             wait_js(page, "document.querySelectorAll('[data-upw-list] li').length > 0", 30)
-            # reload once the server has acknowledged at least one chunk of an unfinished file (the
-            # queue saves the acknowledged offset), so the resume has an offset to start from
-            wait_js(page, """(() => { const k = Object.keys(localStorage).find(k => k.startsWith('admin-upload-queue:v2'));
-                return JSON.parse(localStorage.getItem(k) || '[]').some(i => i.status === 'uploading' && i.progress > 0 && i.progress < i.size); })()""", 120)
+            # Reload once the server has stored at least one chunk of the 20 MB video: the client
+            # sends a PATCH from offset >= one chunk only after the server confirmed that offset,
+            # and two more chunks are still to come. The old trigger (any file with 0 < bytes sent
+            # < size) also fired on the 54 KB clips: their whole body was already on its way, the
+            # server stored it, and after the reload nothing was left to resume (their token
+            # answers 409, finished) — in WebKit, which reports a small body's progress in steps,
+            # that failed the check below now and then.
+            end = time.time() + 300
+            big = None
+            while big is None and time.time() < end:
+                big = next(((u, off) for u, off in patches[mark:] if off >= CHUNK), None)
+                if big is None:
+                    page.wait_for_timeout(100)  # Playwright delivers the request events meanwhile
+            if big is None:
+                raise TimeoutError("no PATCH from offset >= one chunk within 300 s")
+            big_url = big[0]
+            stored = max(off for u, off in patches[mark:] if u == big_url)  # the server has at least this
             before = len(patches)
             page.reload()
             page.wait_for_selector("#upload-widget")
@@ -206,8 +222,8 @@ def main():
             first = {}
             for url, off in after:
                 first.setdefault(url, off)
-            resumed = [u for u, off in first.items() if off > 0]
-            check("reload: interrupted uploads resume from the server offset", len(resumed) >= 1, {"resumed": len(resumed), "first_offsets": sorted(first.values())[-5:]})
+            check("reload: the 20 MB video continues from the server's offset", first.get(big_url, -1) >= stored > 0,
+                  {"stored_before_reload": stored, "first_patch_after": first.get(big_url)})
             check("reload: everything finished, nothing failed", st.get("done") == 2 * total and not st.get("failed"), st)
             uploads_per_url = {}
             for url, off in patches:
