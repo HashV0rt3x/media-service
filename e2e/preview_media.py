@@ -7,7 +7,8 @@ PREVIEW_HLS=all), and a hover-preview frame sheet of 20 frames (the worker's lay
 videos.sprite_version / sprite_count.
 
 Env: MEDIA_ROOT (the stack's media dir), PG_CONTAINER (the stack's Postgres container).
-Needs: podman, ffmpeg with drawtext and libopenh264 (or swap in libx264), the Liberation Sans font.
+Needs: podman, ffmpeg with drawtext and libx264 or libopenh264, the Liberation Sans font (Fedora's
+liberation-sans-fonts or Debian's and Ubuntu's fonts-liberation).
 """
 
 import hashlib
@@ -18,7 +19,12 @@ import tempfile
 
 MEDIA = os.environ["MEDIA_ROOT"]
 PG = os.environ["PG_CONTAINER"]
-FONT = "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Bold.ttf"
+FONT = next((p for p in ("/usr/share/fonts/liberation-sans-fonts/LiberationSans-Bold.ttf",  # Fedora
+                         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf")  # Debian, Ubuntu
+             if os.path.exists(p)), None) or sys.exit("preview_media: no LiberationSans-Bold.ttf")
+# Fedora's ffmpeg has libopenh264, Debian's and Ubuntu's libx264
+H264 = "libx264" if " libx264 " in subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], check=True,
+                                                 capture_output=True, text=True).stdout else "libopenh264"
 # gradient pairs (dark enough for white text: every pair keeps white at >= 4.5:1)
 PALETTE = [("0x0a3d91", "0x0a64e0"), ("0x5b21b6", "0x7c3aed"), ("0x0f5e4a", "0x0d9488"), ("0x9a3412", "0xea580c"),
            ("0x831843", "0xdb2777"), ("0x1e3a5f", "0x0369a1"), ("0x3f3f46", "0x52525b"), ("0x14532d", "0x16a34a")]
@@ -60,7 +66,7 @@ def poster(vid, title, course, tmp):
 def hls(d):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", "25", "-i", os.path.join(d, "poster.jpg"),
                     "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "6", "-vf", "scale=1280:720,format=yuv420p",
-                    "-c:v", "libopenh264", "-b:v", "1500k", "-g", "50", "-c:a", "aac", "-b:a", "64k",
+                    "-c:v", H264, "-b:v", "1500k", "-g", "50", "-c:a", "aac", "-b:a", "64k",
                     "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4",
                     "-hls_fmp4_init_filename", "init.mp4", "-hls_segment_filename", os.path.join(d, "seg_%03d.m4s"),
                     "-master_pl_name", "master.m3u8", os.path.join(d, "index.m3u8")], check=True)
