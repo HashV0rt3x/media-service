@@ -27,6 +27,7 @@
   --text-2:        light-dark(#334155, #cbd5e1);
   --muted:         light-dark(#475569, #a3b1c6);
   --primary:       light-dark(#1d4ed8, #8fb0ff);   /* links, accent text and lines */
+  --primary-page:  light-dark(#1e40af, #8fb0ff);   /* accent text straight on the page: 4.5:1 over a glow */
   --on-primary:    light-dark(#ffffff, #0b1020);   /* text on a solid --primary */
   --focus:         light-dark(#2563eb, #a5c0ff);
   --icon:          light-dark(#5b87f5, #8fb0ff);   /* icons that carry meaning (3:1) */
@@ -525,7 +526,7 @@ html.auth body::before { background:
 .tabs a { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 42px; padding: 0 14px; margin-bottom: -1px; color: var(--muted);
   font-weight: 500; text-decoration: none; border-bottom: 2px solid transparent; white-space: nowrap; }
 .tabs a:hover { color: var(--text); }
-.tabs a[aria-current="page"] { color: var(--primary); font-weight: 600; border-bottom-color: var(--primary); }
+.tabs a[aria-current="page"] { color: var(--primary-page); font-weight: 600; border-bottom-color: var(--primary); }
 .tabs .count { min-width: 20px; padding: 0 6px; border-radius: var(--pill); background: var(--neutral-bg); color: var(--text-2);
   font-size: 12px; line-height: 18px; font-weight: 600; text-align: center; }
 /* video page: audio languages and subtitles */
