@@ -1,26 +1,65 @@
 {{define "content"}}
 {{with .Data}}
-<p class="crumbs"><a href="/admin/videos">{{t "nav.videos"}}</a>{{if $.Can.tenants}}{{icon "chevron-right"}}<span>{{.TenantName}}</span>{{end}}</p>
+{{$vid := .Video.ID}}{{$tenant := .Video.TenantID}}
 <div class="page-head">
-  <div>
-    <h1>{{or .Video.Title "—"}} <span class="badge badge-{{.Video.Status}}">{{t (print "status." .Video.Status)}}</span>{{if .Video.Partial}} <span class="badge">{{t "status.partial"}}</span>{{end}}{{if .Video.DeletedAt}} <span class="badge badge-failed">{{t "status.deleted"}}</span>{{end}}</h1>
-    <p class="subtitle mono small">{{.Video.ID}}</p>
+  <div class="page-title">
+    <nav class="crumbs" aria-label="{{t "video.path"}}">
+      <a href="/admin/videos">{{t "nav.videos"}}</a>
+      {{if $.Can.tenants}}{{icon "chevron-right"}}<a href="/admin/videos?tenant={{$tenant}}">{{.TenantName}}</a>{{end}}
+      {{range .Folders}}{{icon "chevron-right"}}<a href="/admin/videos?tenant={{$tenant}}&amp;folder={{.ID}}">{{.Name}}</a>{{end}}
+    </nav>
+    <h1>{{or .Video.Title "—"}}</h1>
   </div>
   {{if $.Can.edit}}<div class="page-actions">
-    {{if .CanRetry}}<form method="post" action="/admin/videos/{{.Video.ID}}/retry" hx-post="/admin/videos/{{.Video.ID}}/retry" hx-confirm="{{t "video.retry_confirm"}}" class="inline">
+    {{if .CanRetry}}<form method="post" action="/admin/videos/{{$vid}}/retry" hx-post="/admin/videos/{{$vid}}/retry" hx-confirm="{{t "video.retry_confirm"}}" class="inline">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn" type="submit">{{icon "rotate-ccw"}}<span>{{t "video.retry"}}</span></button></form>{{end}}
-    {{if not .Video.DeletedAt}}<form method="post" action="/admin/videos/{{.Video.ID}}/delete" hx-post="/admin/videos/{{.Video.ID}}/delete" hx-confirm="{{t "video.delete_confirm"}}" class="inline">
+    {{if not .Video.DeletedAt}}<form method="post" action="/admin/videos/{{$vid}}/delete" hx-post="/admin/videos/{{$vid}}/delete" hx-confirm="{{t "video.delete_confirm"}}" class="inline">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}"><button class="btn btn-danger" type="submit">{{icon "trash-2"}}<span>{{t "common.delete"}}</span></button></form>{{end}}
   </div>{{end}}
 </div>
 
-<nav class="tabs" aria-label="{{t "video.sections"}}">
-  <a href="/admin/videos/{{.Video.ID}}"{{if ne .Tab "tracks"}} aria-current="page"{{end}}>{{t "video.tab_overview"}}</a>
-  <a href="/admin/videos/{{.Video.ID}}?tab=tracks" id="tab-tracks"{{if eq .Tab "tracks"}} aria-current="page"{{end}}>{{icon "languages"}}<span>{{t "video.tab_tracks"}}</span>{{if .Tracks.Count}} <span class="count">{{.Tracks.Count}}</span>{{end}}</a>
-</nav>
+{{if .Video.FailureReason}}<div class="flash flash-err">{{icon "triangle-alert"}}<span><strong>{{t "video.failure"}}:</strong> {{derefs .Video.FailureReason}}</span></div>{{end}}
 
+{{/* .vd: the player, the tabs and their panel on the left, the details on the right; on narrow
+     screens one column in source order (player, details, tabs, panel) */}}
+<div class="vd">
+  <div class="vd-player">
+    {{if .HLSPath}}
+    <div id="player" class="admin-player" data-src="{{.HLSPath}}" data-poster="{{.PosterPath}}" data-viewer="{{.Viewer}}" data-video="{{$vid}}" data-refresh="/admin/videos/{{$vid}}/hls-link" data-expires-in="{{.ExpiresIn}}">
+      <video controls playsinline webkit-playsinline preload="metadata" controlslist="nodownload nofullscreen" disablepictureinpicture></video>
+      <button id="fs" class="fs-btn" type="button" aria-label="Full screen" hidden>&#x26F6;</button>
+      <div id="msg" class="msg" role="alert" hidden></div>
+    </div>
+    <p class="hint">{{t "video.preview_help"}}</p>
+    {{else}}<div class="vd-still">{{icon "file-video"}}<p>{{t "video.no_preview"}}</p></div>{{end}}
+  </div>
+
+  <aside class="vd-side card" aria-labelledby="details-title">
+    <h2 id="details-title">{{t "video.details"}}</h2>
+    <dl class="vd-kv">
+      <div><dt>{{t "col.status"}}</dt><dd class="vd-status"><span class="badge badge-{{.Video.Status}}">{{t (print "status." .Video.Status)}}</span>{{if .Video.Partial}} <span class="badge">{{t "status.partial"}}</span>{{end}}{{if .Video.DeletedAt}} <span class="badge badge-failed">{{t "status.deleted"}}</span>{{end}}</dd></div>
+      <div><dt>{{t "video.qualities"}}</dt><dd>{{or .Qualities "—"}}</dd></div>
+      <div><dt>{{t "col.duration"}}</dt><dd>{{dur .Video.DurationSeconds}}</dd></div>
+      <div><dt>{{t "video.resolution"}}</dt><dd>{{if .Video.Width}}{{derefi .Video.Width}}×{{derefi .Video.Height}}{{else}}—{{end}}</dd></div>
+      <div><dt>{{t "video.source"}}</dt><dd>{{bytesp .Video.SourceSizeBytes}}{{if not .SourceOK}} <span class="badge">{{t "video.source_gone"}}</span>{{end}}</dd></div>
+      <div><dt>{{t "col.folder"}}</dt><dd>{{with .Folder}}<a href="/admin/videos?tenant={{$tenant}}&amp;folder={{.ID}}">{{.Name}}</a>{{else}}<a href="/admin/videos?tenant={{$tenant}}">{{t "folders.root"}}</a>{{end}}</dd></div>
+      <div><dt>{{t "col.tenant"}}</dt><dd>{{if $.Can.tenants}}<a href="/admin/tenants/{{$tenant}}">{{.TenantName}}</a>{{else}}{{.TenantName}}{{end}}</dd></div>
+      <div><dt>{{t "col.created"}}</dt><dd>{{ts .Video.CreatedAt}}</dd></div>
+      <div><dt>{{t "video.ready_at"}}</dt><dd>{{tsp .Video.ReadyAt}}</dd></div>
+      <div><dt>{{t "col.updated"}}</dt><dd>{{ts .Video.UpdatedAt}}</dd></div>
+      {{if .Video.DeletedAt}}<div><dt>{{t "status.deleted"}}</dt><dd>{{tsp .Video.DeletedAt}}</dd></div>{{end}}
+      <div class="vd-id"><dt>ID</dt><dd class="mono">{{$vid}}</dd></div>
+    </dl>
+  </aside>
+
+  <nav class="tabs vd-tabs" aria-label="{{t "video.sections"}}">
+    <a href="/admin/videos/{{$vid}}"{{if eq .Tab ""}} aria-current="page"{{end}}>{{t "video.tab_overview"}}</a>
+    <a href="/admin/videos/{{$vid}}?tab=tracks" id="tab-tracks"{{if eq .Tab "tracks"}} aria-current="page"{{end}}>{{t "video.tab_tracks"}}{{if .Tracks.Count}} <span class="count">{{.Tracks.Count}}</span>{{end}}</a>
+    {{if $.Can.links}}<a href="/admin/videos/{{$vid}}?tab=embed" id="tab-embed"{{if eq .Tab "embed"}} aria-current="page"{{end}}>{{t "video.tab_embed"}}</a>{{end}}
+  </nav>
+
+  <div class="vd-body">
 {{if eq .Tab "tracks"}}
-{{$vid := .Video.ID}}{{$tenant := .Video.TenantID}}
 {{with .Tracks}}
 {{if .Error}}<div class="flash flash-err" role="alert" id="track-error">{{icon "triangle-alert"}}<span>{{.Error}}</span></div>{{end}}
 {{$langs := .Languages}}
@@ -47,7 +86,7 @@
   {{if .Legacy}}<div class="flash">{{icon "triangle-alert"}}<span>{{t "tracks.legacy"}}</span></div>{{end}}
   {{if .Audio}}<ul class="track-list">{{range .Audio}}
     <li class="track" data-track="{{.ID}}" data-language="{{.Language}}">
-      <div class="track-name"><strong>{{.Label}}</strong><span class="muted small">{{langname .Language}} · <code>{{.Language}}</code></span></div>
+      <div class="track-name"><span class="track-code">{{.Language}}</span><strong>{{.Label}}</strong><span class="muted small">{{langname .Language}}</span></div>
       <div class="track-meta">
         {{if .IsDefault}}<span class="badge badge-ready">{{t "tracks.default"}}</span>{{end}}
         <span class="badge badge-{{.Status}}">{{t (print "tracks.st_" .Status)}}</span>
@@ -97,7 +136,7 @@
   </div>
   {{if .Subtitles}}<ul class="track-list">{{range .Subtitles}}
     <li class="track" data-track="{{.ID}}" data-language="{{.Language}}">
-      <div class="track-name"><strong>{{.Label}}</strong><span class="muted small">{{langname .Language}} · <code>{{.Language}}</code></span></div>
+      <div class="track-name"><span class="track-code">{{.Language}}</span><strong>{{.Label}}</strong><span class="muted small">{{langname .Language}}</span></div>
       <div class="track-meta">
         {{if .IsDefault}}<span class="badge badge-ready">{{t "tracks.default"}}</span>{{end}}
         {{if .IsForced}}<span class="badge badge-uploaded">{{t "tracks.forced_badge"}}</span>{{end}}
@@ -140,42 +179,13 @@
 <p class="hint tracks-note">{{t "tracks.no_retranscode"}}</p>
 {{end}}
 
-{{else}}
-{{if .Video.FailureReason}}<div class="flash flash-err">{{icon "triangle-alert"}}<span><strong>{{t "video.failure"}}:</strong> {{derefs .Video.FailureReason}}</span></div>{{end}}
-
-<div class="cols">
-  <section class="card">
-    {{if .HLSPath}}
-    <div id="player" class="admin-player" data-src="{{.HLSPath}}" data-poster="{{.PosterPath}}" data-viewer="{{.Viewer}}" data-video="{{.Video.ID}}" data-refresh="/admin/videos/{{.Video.ID}}/hls-link" data-expires-in="{{.ExpiresIn}}">
-      <video controls playsinline webkit-playsinline preload="metadata" controlslist="nodownload nofullscreen" disablepictureinpicture></video>
-      <button id="fs" class="fs-btn" type="button" aria-label="Full screen" hidden>&#x26F6;</button>
-      <div id="msg" class="msg" role="alert" hidden></div>
-    </div>
-    <p class="hint">{{t "video.preview_help"}}</p>
-    {{else}}<div class="empty">{{i3d "videos" 48}}<p>{{t "video.no_preview"}}</p></div>{{end}}
-  </section>
-  <section class="card">
-    <h2>{{t "video.details"}}</h2>
-    <dl class="kv">
-      <dt>ID</dt><dd class="mono">{{.Video.ID}}</dd>
-      <dt>{{t "col.tenant"}}</dt><dd>{{if $.Can.tenants}}<a href="/admin/tenants/{{.Video.TenantID}}">{{.TenantName}}</a>{{else}}{{.TenantName}}{{end}}</dd>
-      <dt>{{t "col.duration"}}</dt><dd>{{dur .Video.DurationSeconds}}</dd>
-      <dt>{{t "video.resolution"}}</dt><dd>{{if .Video.Width}}{{derefi .Video.Width}}×{{derefi .Video.Height}}{{else}}—{{end}}</dd>
-      <dt>{{t "video.source"}}</dt><dd>{{bytesp .Video.SourceSizeBytes}} {{if not .SourceOK}}<span class="badge">{{t "video.source_gone"}}</span>{{end}}</dd>
-      <dt>{{t "col.created"}}</dt><dd>{{ts .Video.CreatedAt}}</dd>
-      <dt>{{t "video.ready_at"}}</dt><dd>{{tsp .Video.ReadyAt}}</dd>
-      <dt>{{t "col.updated"}}</dt><dd>{{ts .Video.UpdatedAt}}</dd>
-      {{if .Video.DeletedAt}}<dt>{{t "status.deleted"}}</dt><dd>{{tsp .Video.DeletedAt}}</dd>{{end}}
-    </dl>
-  </section>
-</div>
-
-{{if and $.Can.links .Playable}}
+{{else if eq .Tab "embed"}}
+{{if .Playable}}
 {{$link := .TestLink}}
 <section class="card" id="test-links" aria-labelledby="tl-title">
   <h2 id="tl-title">{{t "links.title"}}</h2>
   <p class="hint">{{t "links.help"}}</p>
-  <form hx-boost="false" method="post" action="/admin/videos/{{.Video.ID}}/test-link" class="tl-form" id="tl-form"
+  <form hx-boost="false" method="post" action="/admin/videos/{{$vid}}/test-link" class="tl-form" id="tl-form"
     data-msg-working="{{t "links.working"}}" data-msg-copied="{{t "links.copied"}}" data-msg-copy-failed="{{t "links.copy_failed"}}"
     data-msg-error="{{t "upload.error"}}" data-label-embed="{{t "links.label_embed"}}" data-label-hls="{{t "links.label_hls"}}" data-label-hls-app="{{t "links.label_hls_app"}}">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
@@ -195,8 +205,12 @@
     <p class="small"><span class="muted">{{t "links.expires"}}</span> <time id="tl-exp"{{if $link.URL}} datetime="{{$link.ExpiresAt.Format "2006-01-02T15:04:05Z07:00"}}"{{end}}>{{$link.ExpiresText}}</time> <span class="muted">{{t "links.tz"}}</span></p>
   </div>
 </section>
-{{end}}
+{{else}}<section class="card" aria-labelledby="tl-title">
+  <h2 id="tl-title">{{t "links.title"}}</h2>
+  <p class="muted">{{t "links.not_ready"}}</p>
+</section>{{end}}
 
+{{else}}
 <section class="card">
   <h2>{{t "video.renditions"}}</h2>
   <div class="table-wrap"><table class="table stack">
@@ -233,5 +247,7 @@
   {{if .Metadata}}<pre class="code">{{.Metadata}}</pre>{{else}}<p class="muted">{{t "common.none"}}</p>{{end}}
 </section>
 {{end}}
+  </div>
+</div>
 {{end}}
 {{end}}

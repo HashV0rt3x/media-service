@@ -71,17 +71,28 @@ func TestTestLinks(t *testing.T) {
 	base := f.e.srv.URL // PUBLIC_BASE_URL unset in this env: the request origin
 
 	t.Run("box only for roles with the permission and ready videos", func(t *testing.T) {
+		// The box lives on the Embed tab (Phase 19); viewers have no such tab and get the overview.
 		for role, want := range map[string]bool{"viewer-a": false, "editor-a": true, "admin-a": true, "platform": true} {
 			page := mustPage(f.browsers[role], "/admin/videos/"+f.videoA.ID)
+			if strings.Contains(page, `id="test-links"`) || strings.Contains(page, `id="tab-embed"`) != want {
+				t.Errorf("%s: overview has the box or a wrong Embed tab (want tab=%v)", role, want)
+			}
+			page = mustPage(f.browsers[role], "/admin/videos/"+f.videoA.ID+"?tab=embed")
 			if got := strings.Contains(page, `id="test-links"`); got != want {
 				t.Errorf("%s: box shown=%v, want %v", role, got, want)
+			}
+			if tab := strings.Contains(page, `id="tab-embed" aria-current="page"`); tab != want {
+				t.Errorf("%s: Embed tab current=%v, want %v", role, tab, want)
+			}
+			if !want && !strings.Contains(page, `<a href="/admin/videos/`+f.videoA.ID+`" aria-current="page">`) {
+				t.Errorf("%s: ?tab=embed does not fall back to the overview", role)
 			}
 		}
 		notReady, err := f.e.q.FindVideosByTitle(ctx, db.FindVideosByTitleParams{TenantID: f.tA.ID, FolderID: &f.folderA.ID, Title: "in-folder-of-alpha"})
 		if err != nil || len(notReady) != 1 {
 			t.Fatalf("folder video: %v %d", err, len(notReady))
 		}
-		if page := mustPage(f.browsers["editor-a"], "/admin/videos/"+notReady[0]); strings.Contains(page, `id="test-links"`) {
+		if page := mustPage(f.browsers["editor-a"], "/admin/videos/"+notReady[0]+"?tab=embed"); strings.Contains(page, `id="test-links"`) || strings.Contains(page, `id="tl-form"`) {
 			t.Error("box shown for a video that is not ready")
 		}
 	})
@@ -251,7 +262,7 @@ func TestTestLinks(t *testing.T) {
 		b := f.browsers["editor-a"]
 		form := url.Values{"kind": {"hls"}, "ttl": {"3600"}, "_csrf": {formCSRF(mustPage(b, "/admin/account"))}}
 		r, page := b.do(http.MethodPost, "/admin/videos/"+f.videoA.ID+"/test-link", form, nil)
-		if r.StatusCode != http.StatusOK || !strings.Contains(page, `id="tl-url"`) ||
+		if r.StatusCode != http.StatusOK || !strings.Contains(page, `id="tl-url"`) || !strings.Contains(page, `id="tab-embed" aria-current="page"`) ||
 			!strings.Contains(page, `value="`+base+"/hls/") || !strings.Contains(page, `<option value="3600" selected>`) {
 			t.Fatalf("%d: %.300s", r.StatusCode, page)
 		}

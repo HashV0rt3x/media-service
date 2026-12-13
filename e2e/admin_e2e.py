@@ -215,7 +215,7 @@ def main():
         deadline = time.time() + 180
         while True:
             page.goto(f"{BASE}/admin/videos/{vid}")
-            if page.locator("h1 .badge-ready").count() and not page.locator("h1 .badge", has_text="qisman").count() or time.time() > deadline:
+            if page.locator(".vd-status .badge-ready").count() and not page.locator(".vd-status .badge", has_text="qisman").count() or time.time() > deadline:
                 break
             page.wait_for_timeout(3000)
         renditions = page.locator("section:has(h2:has-text('renditions')) tbody tr, section:has(h2:has-text('Sifatlar')) tbody tr").count()

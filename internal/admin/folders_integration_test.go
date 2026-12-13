@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"media-service/internal/db"
+	"media-service/internal/video"
 )
 
 func folderByName(t *testing.T, e *env, tenantID string, parent *string, name string) db.Folder {
@@ -62,6 +63,28 @@ func TestFolders(t *testing.T) {
 	}
 	if r, _ := ed.post("/admin/folders/"+course.ID+"/move", url.Values{"parent_id": {course.ID}}); !strings.Contains(loc(r), "err.folder_cycle") {
 		t.Fatalf("into itself: %s", loc(r))
+	}
+
+	// the video page shows the folder path above the title and the folder in the details
+	inWeek, _, err := e.videos.CreateIn(ctx, video.CreateParams{TenantID: f.tA.ID, FolderID: &week.ID, Title: "path check"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	courseLink := `<a href="/admin/videos?tenant=` + f.tA.ID + `&amp;folder=` + course.ID + `">Course</a>`
+	weekLink := `<a href="/admin/videos?tenant=` + f.tA.ID + `&amp;folder=` + week.ID + `">Week 01</a>`
+	vp := mustPage(ed, "/admin/videos/"+inWeek.ID)
+	crumbs := vp[strings.Index(vp, `<nav class="crumbs"`):strings.Index(vp, "<h1")]
+	if c, w := strings.Index(crumbs, courseLink), strings.Index(crumbs, weekLink); c < 0 || w < c {
+		t.Errorf("folder path: %s", crumbs)
+	}
+	if !strings.Contains(vp[strings.Index(vp, `class="vd-kv"`):], weekLink) {
+		t.Error("details do not link the folder")
+	}
+	// platform admins also get the tenant in the path
+	vp = mustPage(f.browsers["platform"], "/admin/videos/"+inWeek.ID)
+	crumbs = vp[strings.Index(vp, `<nav class="crumbs"`):strings.Index(vp, "<h1")]
+	if t1, c := strings.Index(crumbs, `<a href="/admin/videos?tenant=`+f.tA.ID+`">`+f.tA.Name+`</a>`), strings.Index(crumbs, courseLink); t1 < 0 || c < t1 {
+		t.Errorf("platform folder path: %s", crumbs)
 	}
 
 	// folder upload: nested paths, idempotent, depth limit

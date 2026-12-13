@@ -73,10 +73,13 @@ def main():
         page.wait_for_url(f"{BASE}/admin/**")
 
         page.goto(f"{BASE}/admin/videos?status=ready")
-        href = page.locator("#results a.row-link[href^='/admin/videos/']").first.get_attribute("href")
+        href = page.locator("#results [data-status=ready][data-href^='/admin/videos/']").first.get_attribute("data-href")
         vid = href.rsplit("/", 1)[-1]
         page.goto(f"{BASE}{href}")
-        check("test links box on a ready video", page.locator("#test-links").count() == 1)
+        check("no test links box on the overview tab", page.locator("#test-links").count() == 0)
+        page.click("#tab-embed")  # the box lives on the Embed tab (Phase 19)
+        page.wait_for_url(f"**/admin/videos/{vid}?tab=embed")
+        check("test links box on the Embed tab of a ready video", page.locator("#test-links").count() == 1)
         check("5 min / 1 h / 24 h only", page.locator("#tl-ttl option").evaluate_all("os => os.map(o => o.value)") == ["300", "3600", "86400"])
         check("result hidden before the first click", page.locator("#tl-result").is_hidden())
 

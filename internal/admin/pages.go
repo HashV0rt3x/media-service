@@ -554,9 +554,29 @@ type videoView struct {
 	SourceOK   bool
 	Playable   bool     // ready and not deleted: preview and test links
 	TestLink   testLink // just generated (no-JavaScript form submit); URL empty otherwise
-	Tab        string   // "" (overview) or "tracks"
+	Tab        string   // "" (overview), "tracks" or "embed" (test links; editors only)
 	Tracks     *tracksView
-	LinkTTLs   []testLinkTTL // choices of the test-link lifetime
+	LinkTTLs   []testLinkTTL           // choices of the test-link lifetime
+	Folders    []db.FolderAncestorsRow // the video's folder and its parents, root first; empty at the root
+}
+
+// Folder is the folder the video is in (nil at the root).
+func (v videoView) Folder() *db.FolderAncestorsRow {
+	if len(v.Folders) == 0 {
+		return nil
+	}
+	return &v.Folders[len(v.Folders)-1]
+}
+
+// Qualities lists the ready renditions, lowest first ("360p · 720p"); "" when none is ready.
+func (v videoView) Qualities() string {
+	var names []string
+	for _, r := range v.Renditions {
+		if r.Status == "ready" {
+			names = append(names, r.Name)
+		}
+	}
+	return strings.Join(names, " · ")
 }
 
 func (s *Server) videoPage(w http.ResponseWriter, r *http.Request) {
@@ -571,8 +591,8 @@ func (s *Server) videoPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opts := videoOpts{}
-	if r.URL.Query().Get("tab") == "tracks" {
-		opts.Tab = "tracks"
+	if t := r.URL.Query().Get("tab"); t == "tracks" || t == "embed" {
+		opts.Tab = t
 	}
 	s.renderVideo(w, r, vid, opts)
 }
@@ -580,7 +600,7 @@ func (s *Server) videoPage(w http.ResponseWriter, r *http.Request) {
 // videoOpts selects what the video page shows besides the video itself.
 type videoOpts struct {
 	Link     *testLink // a just generated test link (no-JavaScript path of createTestLink)
-	Tab      string    // "" (overview) or "tracks"
+	Tab      string    // "" (overview), "tracks" or "embed"
 	TrackErr string    // error of a track action, shown on the tracks tab
 	Status   int       // HTTP status (default 200)
 }
@@ -592,8 +612,17 @@ func (s *Server) renderVideo(w http.ResponseWriter, r *http.Request, vid db.Vide
 	id := vid.ID
 	var err error
 	v := videoView{Video: vid, LinkTTLs: testLinkTTLs, Tab: o.Tab}
+	if v.Tab == "embed" && !can(s.actor(r), permTestLinks) {
+		v.Tab = "" // viewers have no Embed tab
+	}
 	if o.Link != nil {
 		v.TestLink = *o.Link
+	}
+	if vid.FolderID != nil {
+		if v.Folders, err = s.q.FolderAncestors(ctx, *vid.FolderID); err != nil {
+			s.internal(w, r, err)
+			return
+		}
 	}
 	if v.Tracks, err = s.loadTracks(r, vid); err != nil {
 		s.internal(w, r, err)
