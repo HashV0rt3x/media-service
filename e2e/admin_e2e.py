@@ -5,10 +5,10 @@ one browser per run, with a transcoding worker:
   WORKER=1 SEED_SQL=e2e/admin_seed.sql e2e/run_admin_stack.sh e2e/admin_e2e.py
 
 The tenant admin admin-<b>@example.com
-1. signs in with the password, turns 2FA on on the Account page (the code field keeps the focus
-   when htmx settles the page, so a code typed right after "Enable" is kept), signs out from the
-   sidebar and signs in with password and code (the code step shows no sidebar); the session
-   cookie is __Host-, HttpOnly, Secure and SameSite=Strict;
+1. signs in with the password, turns 2FA on on the Account page like a user who trusts the
+   autofocus (after "Yoqish" the code is typed at once with real key events, no click into the
+   field, then Enter), signs out from the sidebar and signs in with password and code (the code
+   step shows no sidebar); the session cookie is __Host-, HttpOnly, Secure and SameSite=Strict;
 2. uploads the fixture's 720p video (Kurs/katta-video.mp4) on the Upload page; the worker
    transcodes it, and its page shows it ready (not partial) with the 360p and 720p renditions,
    the completed transcode job and the ffprobe metadata; the preview plays with the admin
@@ -28,7 +28,7 @@ import sys
 import time
 import urllib.parse
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
 
 from finder_e2e import BASE, BROWSER, PASSWORD, SHOT_CSP, check, results, wait_js
 from oqim_e2e import totp
@@ -85,27 +85,32 @@ def sign_in(ctx, page):
     check("password sign-in (no 2FA yet)", path_of(page.url) == "/admin/", page.url)
 
     page.goto(BASE + "/admin/account")
-    # The race that left this step without its message (the old steps, fill and click, 100 times:
-    # Firefox 22, WebKit 1, Chrome 0), made deterministic: the code field is focused before htmx
-    # settles the page (20 ms after the swap) and the code is typed after it. The settle used to
-    # move the focus to <main>, so the digits went there and the form, its required field empty,
-    # was never sent. Chrome's insertText puts the focus back and hid it; the focus check shows
-    # it in every browser.
-    page.evaluate("""() => {
-      document.addEventListener('htmx:afterSwap', () => {
-        const f = document.querySelector("form[action='/admin/account/2fa/confirm'] input[name=code]");
-        if (f) f.focus(); }, { once: true });
-      document.addEventListener('htmx:afterSettle', () => { window.__settled = true; }, { once: true }); }""")
+    # The user the page invites: "Yoqish", then the code typed at once into the field that has
+    # the autofocus, then Enter. Real key events once htmx has settled the page; no click into
+    # the field, no fill or insertText. Until d42dd13 the settle (20 ms after the swap) moved the
+    # focus from the field to <main> in every browser: the keys went to <main>, Enter did nothing
+    # and no message came. (The old step's fill raced the settle instead, and only Chrome's
+    # insertText still reached the field: Firefox and WebKit failed now and then.)
+    page.evaluate("document.addEventListener('htmx:afterSettle', () => { window.__settled = true; }, { once: true })")
     page.click("form[action='/admin/account/2fa/start'] button")
     secret = re.sub(r"\s+", "", page.text_content("#totp-key"))
     wait_js(page, "window.__settled === true", 10)
     focus = page.evaluate("() => document.activeElement.name || document.activeElement.id || document.activeElement.tagName")
-    check("2FA: the code field keeps the focus once the page has settled", focus == "code", focus)
+    check("2FA: the code field has the focus once the page has settled", focus == "code", focus)
     code, used = totp(secret)
-    page.keyboard.insert_text(code)
-    page.click("form[action='/admin/account/2fa/confirm'] button")
-    page.wait_for_selector(".flash", timeout=10000)
-    check("2FA turned on on Account", page.locator(".flash-ok").count() == 1, page.text_content(".flash"))
+    page.keyboard.type(code, delay=30)
+    page.keyboard.press("Enter")
+    try:
+        page.wait_for_selector(".flash", timeout=10000)
+    except PlaywrightTimeout:
+        pass
+    ok = page.locator(".flash-ok").count() == 1
+    seen = page.evaluate("""() => { const f = document.querySelector("form[action='/admin/account/2fa/confirm'] input[name=code]");
+      const m = document.querySelector('.flash'); return { message: m && !m.closest('[hidden]') ? m.textContent.trim() : null,
+      field: f ? f.value : null, focus: document.activeElement.name || document.activeElement.id || document.activeElement.tagName }; }""")
+    if not check("2FA turned on on Account (code typed at once, Enter)", ok, seen):
+        print(json.dumps(results, indent=1))
+        sys.exit(1)  # every later step signs in with the code
 
     page.click("#sidebar form[data-logout] button")
     page.wait_for_url("**/admin/login?msg=ok.logged_out")
