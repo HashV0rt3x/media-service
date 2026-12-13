@@ -158,7 +158,7 @@ def main():
             st0 = widget(page)
             visited = []
             for href in ["/admin/videos", "/admin/", "/admin/account", "/admin/upload", "/admin/videos"]:
-                page.click(f"a.sb-link[href='{href}']")
+                page.click(f".sidebar a[href='{href}']")  # the account link is the sidebar's account block
                 page.wait_for_load_state()
                 time.sleep(1.2)
                 visited.append((href, page.title(), page.evaluate("window.__marker"), page.evaluate("document.getElementById('upload-widget').__node")))

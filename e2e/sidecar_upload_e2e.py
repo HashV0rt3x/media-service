@@ -24,6 +24,8 @@ BASE = (os.environ.get("MEDIA_BASE_URL") or ("https://localhost:8443" if BROWSER
 EMAIL, PASSWORD = os.environ["ADMIN_EMAIL"], os.environ["ADMIN_PASSWORD"]
 FIXTURE = os.path.join(os.environ.get("E2E_FIXTURE", "/fixture"), "Tillar")
 SHOTS = os.environ.get("E2E_SHOTS", "")
+TENANT = os.environ.get("E2E_TENANT", "Demo")
+WORKER = os.environ.get("E2E_WORKER", "1") == "1"  # e2e/run_admin_stack.sh runs no worker (E2E_WORKER=0)
 
 results = {"browser": BROWSER, "checks": {}}
 
@@ -78,15 +80,15 @@ def main():
         page.click("button[type=submit]")
         page.wait_for_url(f"{BASE}/admin/**")
         page.goto(f"{BASE}/admin/videos")
-        tid = page.locator("select[name=tenant] option", has_text="Demo").first.get_attribute("value")
+        tid = page.locator("select[name=tenant] option", has_text=TENANT).first.get_attribute("value")
 
         dest = f"tillar-{BROWSER}-{int(time.time())}"
         page.goto(f"{BASE}/admin/videos?tenant={tid}")
         page.locator("details.pop").first.locator("summary").click()
         page.fill("form[action='/admin/folders'] input[name=name]", dest)
         page.click("form[action='/admin/folders'] button[type=submit]")
-        page.wait_for_load_state()
-        dest_id = page.locator(".folder-grid a", has_text=dest).get_attribute("href").split("folder=")[1]
+        page.wait_for_selector(f'#finder .fr-folder[data-name="{dest}"]')
+        dest_id = page.get_attribute(f'#finder .fr-folder[data-name="{dest}"]', "data-id")
         page.goto(f"{BASE}/admin/videos?tenant={tid}&folder={dest_id}")
         page.click(f".page-actions a[href*='/admin/upload'][href*='folder={dest_id}']")
         page.wait_for_url("**/admin/upload?**")
@@ -135,11 +137,14 @@ def main():
             page.goto(f"{BASE}/admin/videos/{vid1}?tab=tracks")
             langs = page.locator("#audio-tracks .track").evaluate_all(
                 "ls => ls.map(l => l.dataset.language + ':' + l.querySelector('.badge:not(.badge-ready), .badge-ready').textContent.trim())")
-            if any(x.startswith("ru:") for x in langs) and page.locator("#audio-tracks .track[data-language=ru] .badge-ready").count():
+            if any(x.startswith("ru:") for x in langs) and (not WORKER or page.locator("#audio-tracks .track[data-language=ru] .badge-ready").count()):
                 audio_ok = True
                 break
             page.wait_for_timeout(3000)
-        check("1-dars: the ru.m4a became a ready audio language", audio_ok, str(langs))
+        if WORKER:
+            check("1-dars: the ru.m4a became a ready audio language", audio_ok, str(langs))
+        else:  # nothing transcodes here: the language is attached and waits for the worker
+            check("1-dars: the ru.m4a is attached as an audio language", audio_ok, str(langs))
         shot(f"sidecar-tracks-tab-{BROWSER}")
         page.goto(f"{BASE}/admin/videos/{vid2}?tab=tracks")
         subs2 = page.locator("#subtitle-tracks .track").evaluate_all("ls => ls.map(l => l.dataset.language).sort()")
