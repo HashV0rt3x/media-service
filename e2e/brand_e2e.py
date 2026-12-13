@@ -12,6 +12,7 @@ navigate, which shows the probe would notice.
 
 import json
 import os
+import re
 import sys
 import time
 
@@ -38,7 +39,9 @@ def main():
         wordmark = page.evaluate("""() => { const t = document.querySelector('.brand-text');
             return t ? [t.textContent, getComputedStyle(t).textTransform] : null; }""")
         check("wordmark is the brand, lowercased by CSS", wordmark == [NAME, "lowercase"], wordmark)
-        check("subtitle names the brand", NAME + " boshqaruv paneli" in page.inner_text("main"))
+        text = page.inner_text("body")
+        stale = [n for n in ("Oqim", "media-service") if re.search(r"(?i)(?<![\w-])" + re.escape(n) + r"(?![\w-])", text)]
+        check("neither the default brand nor the old product name is on the page", not stale, stale)
         logo = page.evaluate("""() => { const i = document.querySelector('img.brand-logo');
             return i ? [i.getAttribute('src'), i.complete && i.naturalWidth > 0] : null; }""")
         check("logo loads from /admin/brand/logo", logo is not None and logo[0].startswith("/admin/brand/logo?v=") and logo[1], logo)
