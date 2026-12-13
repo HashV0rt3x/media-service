@@ -447,44 +447,63 @@ html.auth body::before { background:
 .otp.js input:focus + .otp-boxes .cur:empty::after { content: ""; width: 2px; height: 24px; border-radius: 1px; background: #fff; animation: otp-caret 1s steps(1) infinite; }
 @keyframes otp-caret { 50% { opacity: 0; } }
 
-/* ---- upload -------------------------------------------------------------------------------- */
-.dropzone { display: grid; justify-items: center; gap: var(--sp-2); margin-top: var(--sp-5); padding: var(--sp-6) var(--sp-4); text-align: center; cursor: pointer;
-  border: 2px dashed var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-2); transition: border-color var(--dur), background-color var(--dur); }
+/* ---- upload: the drop zone and the queue on the left; where the files go and how subtitle and
+   audio files attach on the right; one column on narrow screens ------------------------------ */
+.upl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 20px; align-items: start; }
+.upl-main, .upl-side { display: grid; gap: var(--sp-4); min-width: 0; }
+.upl .card { margin: 0; padding: 18px; }
+@media (max-width: 1100px) { .upl { grid-template-columns: minmax(0, 1fr); } }
+.dropzone { display: grid; justify-items: center; gap: 14px; padding: 40px var(--sp-5); text-align: center; cursor: pointer;
+  border: 2px dashed light-dark(#93b4f7, rgba(143, 176, 255, .45)); border-radius: var(--radius-2xl);
+  background: light-dark(#eef4ff, rgba(37, 99, 235, .10)); transition: border-color var(--dur), background-color var(--dur); }
 .dropzone:hover, .dropzone.over { border-color: var(--primary); }
-.dropzone.over { border-style: solid; background: color-mix(in srgb, var(--primary) 6%, var(--surface-2)); }
-.drop-main { font-weight: 600; font-size: 16px; line-height: 24px; margin: var(--sp-2) 0 0; color: var(--text); }
-.dropzone p { margin: 0; max-width: 36rem; }
-.drop-btn { margin-top: var(--sp-2); pointer-events: none; }
-.uploads { list-style: none; padding: 0; margin: var(--sp-4) 0 0; display: grid; gap: var(--sp-2); }
-.uploads li { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--sp-3) var(--sp-4); background: var(--surface); }
-.uploads li[data-result="ok"] { border-left: 4px solid var(--ok); }
-.uploads li[data-result="error"] { border-left: 4px solid var(--danger); }
-.uploads progress { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 6px; border: 0; border-radius: var(--pill); overflow: hidden;
-  margin-top: var(--sp-2); background: var(--surface-2); color: var(--primary); }
-.uploads progress::-webkit-progress-bar { background: var(--surface-2); }
+.dropzone.over { border-style: solid; background: light-dark(#dfe9ff, rgba(37, 99, 235, .18)); }
+.dropzone p { margin: 0; max-width: 460px; }
+.drop-tile { display: grid; place-items: center; width: 64px; height: 64px; border-radius: var(--radius-2xl); background: var(--btn-solid); color: #fff; }
+.drop-tile .i { width: 30px; height: 30px; stroke-width: 2.2; }
+.drop-main { font: 600 22px/28px var(--font-display); letter-spacing: -.01em; color: var(--text); }
+.drop-help { color: var(--muted); line-height: 21px; }
+.drop-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.drop-actions .btn { min-height: 42px; padding: 0 18px; font-weight: 600; }
+#pick-folder { border-color: light-dark(#93b4f7, rgba(143, 176, 255, .45)); color: var(--primary); }
+#upload-tenant, #upload-target { display: contents; }
+.upl-side .form { gap: var(--sp-3); }
+.dest-path { margin: var(--sp-3) 0 0; font-size: 13px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
+.upl-example { margin: 0 0 var(--sp-3); padding: var(--sp-3); border-radius: var(--radius); background: light-dark(#0f172a, var(--stage-bg));
+  color: #e2e8f0; font: 13px/22px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.upl-example + .small { margin: 0 0 var(--sp-3); }
+/* the queue */
+.queue-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.queue-summary { margin: 0 0 var(--sp-2); font-weight: 600; }
+#queue-overall { margin-bottom: var(--sp-1); }
+.queue-stats { margin: 0 0 var(--sp-3); }
+#waiting-note { margin: var(--sp-3) 0 0; }
+/* a queue row, on the page and in the widget: name and where it goes, size and state; the bar;
+   speed and time left; the reason and the row's actions */
+.uploads { list-style: none; padding: 0; margin: var(--sp-3) 0 0; }
+.uploads li { padding: 10px 0; border-top: 1px solid var(--line); }
+.uploads progress { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden;
+  margin-top: 6px; background: var(--seg-bg); color: var(--primary); }
+.uploads progress::-webkit-progress-bar { background: var(--seg-bg); }
 .uploads progress::-webkit-progress-value { background: currentColor; }
 .uploads progress::-moz-progress-bar { background: currentColor; }
-.up-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.uploads li[data-status="done"] progress { color: var(--ok); }
+.uploads li[data-status="failed"] progress { color: var(--danger); }
+.up-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-1) var(--sp-2); flex-wrap: wrap; }
 .up-name { min-width: 0; overflow-wrap: anywhere; }
-.up-right { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.up-name strong { font-weight: 500; }
+.up-path { font-size: 12px; }
+.up-right { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
 .up-foot { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-1); }
 .up-foot:empty { display: none; }
 .up-stats, .queue-stats { font-variant-numeric: tabular-nums; }
 .up-stats { margin-top: var(--sp-1); }
 .up-stats:empty, .queue-stats:empty { display: none; }
-.uploads li[data-status="done"] { border-left: 4px solid var(--ok); }
-.uploads li[data-status="failed"] { border-left: 4px solid var(--danger); }
-.uploads li[data-status="skipped"] { opacity: .75; }
-.st-done { color: var(--ok); } .st-failed { color: var(--danger); } .st-uploading, .st-creating { color: var(--primary); }
-.st-waiting, .st-duplicate, .st-paused { color: var(--warn); } .st-skipped { color: var(--muted); } .st-matched { color: var(--info); }
-.drop-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-2); }
-.queue-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
-.dest-path { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); overflow-wrap: anywhere; }
-#upload-tenant, #upload-target { display: contents; }
-.queue-summary { margin: 0 0 var(--sp-2); font-weight: 600; }
-#queue-overall { margin-bottom: var(--sp-1); }
-.queue-stats { margin: 0 0 var(--sp-3); }
-#waiting-note { margin: var(--sp-3) 0 0; }
+/* the state pill: the tint and text of its hue, as the video states (queued stays neutral) */
+.up-status.st-done { color: var(--ok); background: var(--ok-bg); }
+.up-status.st-failed { color: var(--danger-strong); background: var(--danger-bg); }
+.up-status.st-creating, .up-status.st-uploading, .up-status.st-matched { color: var(--info); background: var(--info-bg); }
+.up-status.st-paused, .up-status.st-waiting, .up-status.st-duplicate, .up-status.st-skipped { color: var(--warn); background: var(--warn-bg); }
 /* ---- video page: the player, the tabs and their panel on the left, the details on the right;
    one column on narrow screens in source order (player, details, tabs, panel) ---------------- */
 .vd { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); grid-template-rows: auto auto 1fr;
@@ -652,46 +671,59 @@ dialog h2 { margin-top: 0; }
 }
 
 /* ---- upload manager widget (Phase 16) -------------------------------------------------------
-   Floating bottom-right, kept across boosted page changes (hx-preserve). Three modes:
-   collapsed (pill "3/21 · 42%"), expanded (list), minimized (ring only). Solid: it floats over
-   content that scrolls, so no blur (ADR 0019). */
-.upw { position: fixed; right: var(--sp-4); bottom: var(--sp-4); z-index: 60; width: min(420px, calc(100vw - 2 * var(--sp-4)));
-  display: flex; flex-direction: column-reverse; gap: var(--sp-2); pointer-events: none; }
-.upw > * { pointer-events: auto; }
-.upw-bar { display: flex; align-items: center; gap: var(--sp-1); align-self: flex-end; max-width: 100%;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--pill); box-shadow: var(--raised-shadow); padding: var(--sp-1); }
-.upw-main { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; background: none; border: 0; color: var(--text); font: inherit;
-  padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-1); border-radius: var(--pill); cursor: pointer; text-align: left; }
-.upw-main:hover { background: var(--surface-2); }
-.upw-ring { position: relative; width: 36px; height: 36px; flex: none; display: grid; place-items: center; color: var(--primary); }
-.upw-ring svg { position: absolute; inset: 0; width: 36px; height: 36px; transform: rotate(-90deg); }
-.upw-ring circle { fill: none; stroke-width: 3.5; }
-.upw-ring-bg { stroke: var(--surface-2); }
+   Floating bottom-right, kept across boosted page changes (hx-preserve). One card: the ring,
+   "3 / 21 uploaded · 42%" and speed and time left on top, the list under them when expanded;
+   collapsed shows the top row only, minimized the ring only. Solid: it floats over content that
+   scrolls, so no blur (ADR 0019). */
+.upw { position: fixed; right: var(--sp-5); bottom: var(--sp-5); z-index: 60; width: min(340px, calc(100vw - 2 * var(--sp-5)));
+  display: flex; flex-direction: column; gap: var(--sp-3); padding: 14px var(--sp-4);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xl); box-shadow: var(--raised-shadow); }
+.upw-bar { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.upw-main { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0; background: none; border: 0;
+  border-radius: var(--radius-md); color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.upw-main:hover .upw-chev { background: var(--surface-2); }
+.upw-ring { position: relative; width: 32px; height: 32px; flex: none; display: grid; place-items: center; color: var(--primary); }
+.upw-ring > svg:not(.i) { position: absolute; inset: 0; width: 32px; height: 32px; transform: rotate(-90deg); }
+.upw-ring circle { fill: none; stroke-width: 4; }
+.upw-ring-bg { stroke: var(--border); }
 .upw-ring-fg { stroke: currentColor; stroke-dasharray: 100; stroke-dashoffset: 100; stroke-linecap: round; transition: stroke-dashoffset var(--dur) var(--ease); }
+.upw-ring > .i { display: none; width: 14px; height: 14px; }
 .upw-has-error .upw-ring { color: var(--danger); }
-.upw-label { display: flex; flex-direction: column; min-width: 0; line-height: 18px; }
-.upw-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.upw-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.upw-label { display: flex; flex-direction: column; min-width: 0; }
+.upw-count { font-size: 14px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.upw-sub { font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .upw-sub:empty { display: none; }
-.upw-chev { color: var(--muted); display: inline-flex; transition: transform var(--dur) var(--ease); }
-.upw[data-mode="expanded"] .upw-chev { transform: rotate(180deg); }
-.upw-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--raised-shadow);
-  padding: var(--sp-3); max-height: min(60vh, 560px); overflow: auto; overscroll-behavior: contain; }
-.upw-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
-.upw-actions { display: flex; gap: var(--sp-1); flex: none; }
+.upw-chev { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-left: auto; border: 1px solid var(--border);
+  border-radius: var(--radius-md); background: var(--surface); color: var(--text); transition: background-color var(--dur); }
+.upw-chev .i { transition: transform var(--dur) var(--ease); }
+.upw[data-mode="expanded"] .upw-chev .i { transform: rotate(180deg); }
+/* the list scrolls inside the card; 4 px around it keep the focus rings of its edge controls */
+.upw-panel { max-height: min(55vh, 480px); overflow: auto; overscroll-behavior: contain; margin: -4px; padding: 4px; }
+.upw-head { display: grid; gap: var(--sp-2); }
+.upw-actions { display: flex; gap: var(--sp-1); }
 .upw-actions .icon-btn { width: 32px; height: 32px; }
 .upw-danger { color: var(--danger); }
-.upw-summary { margin: 0; min-width: 0; }
-.upw-list .up-foot .btn { padding-block: 2px; }
-.upw-list { margin: 0; }
-.upw-list li { padding: var(--sp-2) var(--sp-3); }
+.upw-summary { margin: 0; }
+/* compact rows: the name and state on one line (the full name is on the upload page), the size
+   only in the progress line under the bar */
+.upw-list { margin: var(--sp-2) 0 0; }
+.upw-list li { padding: var(--sp-2) 0; }
+.upw-list li:last-child { padding-bottom: 0; }
+.upw-list .up-head { flex-wrap: nowrap; }
+.upw-list .up-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upw-list .up-size { display: none; }
+.upw-list progress { height: 5px; }
+.upw-list .up-stats { font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.upw-list .up-foot .btn { min-height: 26px; padding: 0 var(--sp-2); font-size: 12px; }
 .upw-notice { margin-bottom: var(--sp-3); border-left: 4px solid var(--warn); }
 .upw-notice .i { color: var(--warn); }
 .upw-notice p { margin: 0 0 var(--sp-2); }
 .upw-notice-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-/* minimized: only the ring */
+/* minimized: a round card with the ring (and the upload icon in it, as nothing else names it) */
+.upw[data-mode="minimized"] { width: auto; padding: 6px; border-radius: var(--pill); }
 .upw[data-mode="minimized"] .upw-label, .upw[data-mode="minimized"] .upw-chev, .upw[data-mode="minimized"] .upw-min-btn { display: none; }
-.upw[data-mode="minimized"] .upw-main { padding: var(--sp-1); }
+.upw[data-mode="minimized"] .upw-main { padding: 2px; border-radius: var(--pill); }
+.upw[data-mode="minimized"] .upw-ring > .i { display: block; }
 @media (max-width: 720px) {
   .upw { right: var(--sp-2); bottom: var(--sp-2); width: calc(100vw - 2 * var(--sp-2)); }
   .upw-panel { max-height: 55vh; }

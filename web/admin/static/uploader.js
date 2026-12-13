@@ -730,7 +730,7 @@
     W.dataset.state = JSON.stringify({ done: s.done, total: s.total, skipped: s.skipped, failed: s.failed, waiting: s.waiting, active: s.active, halted: !!halted });
     W.querySelector(".upw-count").textContent = s.total ? fmt(M.msgCount, { done: s.done, total: s.total, pct: s.pct }) : M.msgAllDone;
     var sub = "";
-    if (s.active && s.bps > 0) sub = humanBytes(s.bps) + "/s · ~" + clock((s.bytes - s.sent) / s.bps);
+    if (s.active && s.bps > 0) sub = humanBytes(s.bps) + "/s · " + fmt(M.msgEta, { eta: clock((s.bytes - s.sent) / s.bps) });
     else if (s.active) sub = M.msgStalled;
     else if (s.pending === 0 && s.total) sub = M.msgAllDone;
     else if (halted) sub = M.msgStPaused;

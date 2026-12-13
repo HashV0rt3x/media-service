@@ -1,68 +1,79 @@
 {{define "content"}}
 {{with .Data}}
 <div class="page-head">
-  <div>
+  <div class="page-title">
+    <p class="crumbs">{{.TenantName}}</p>
     <h1>{{t "nav.upload"}}</h1>
-    <p class="subtitle">{{t "upload.subtitle"}}</p>
   </div>
 </div>
-<div id="upload-app"
+{{/* .upl: the drop zone and the queue on the left; where the files go and how subtitle and audio
+     files attach on the right; one column on narrow screens. The drop zone itself is not a control
+     (it holds the two buttons, which are the keyboard way in); a click on its empty area opens the
+     file picker too. */}}
+<div id="upload-app" class="upl"
   data-tenant="{{.TenantID}}"
   data-msg-summary="{{t "upload.summary"}}" data-msg-waiting-note="{{t "upload.waiting_note"}}" data-msg-progress="{{t "upload.progress"}}"
   data-lang-names="{{.LangNames}}">
-<section class="card">
-  <div class="card-head">
-    <h2>{{t "upload.destination"}}</h2>
-    <a class="btn btn-sm" id="dest-open" href="/admin/videos?tenant={{.TenantID}}{{if .FolderID}}&amp;folder={{.FolderID}}{{end}}">{{icon "external-link"}}<span>{{t "upload.open_folder"}}</span></a>
-  </div>
-  <p class="dest-path" id="dest-path" data-tenant-name="{{.TenantName}}">{{i3d "folder-open" 24}}<span><span class="muted">{{t "upload.dest_now"}}</span> <strong id="dest-text">{{.TenantName}}{{range .Crumbs}} / {{.Name}}{{end}}</strong></span></p>
-  <div class="form grid2">
-    {{$tid := .TenantID}}
-    {{if $.Can.tenants}}
-    <form method="get" action="/admin/upload" id="upload-tenant">
-      <label>{{t "col.tenant"}}<select name="tenant" data-autosubmit>{{range .Tenants}}<option value="{{.ID}}"{{if eq .ID $tid}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-      <noscript><button class="btn btn-sm" type="submit">{{t "common.filter"}}</button></noscript>
-    </form>
-    {{end}}
-    <form method="get" action="/admin/upload" id="upload-target">
-      <input type="hidden" name="tenant" value="{{.TenantID}}">
-      {{$fid := .FolderID}}
-      <label>{{t "upload.dest_folder"}}<select name="folder" id="target-folder"><option value="">{{t "folders.root_option"}}</option>{{range .Folders}}<option value="{{.ID}}"{{if eq .ID $fid}} selected{{end}}>{{.Path}}</option>{{end}}</select><span class="hint">{{t "upload.folder_hint"}}</span></label>
-      <noscript><button class="btn btn-sm" type="submit">{{t "common.filter"}}</button></noscript>
-    </form>
-    <label>{{t "upload.sub_lang"}}<select id="sub-lang"></select><span class="hint">{{t "upload.sub_lang_hint"}}</span></label>
-  </div>
-  <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-describedby="drop-help">
-    {{i3d "dropzone" 48}}
+<div class="upl-main">
+  <div id="dropzone" class="dropzone">
+    <span class="drop-tile" aria-hidden="true">{{icon "upload"}}</span>
     <p class="drop-main">{{t "upload.drop"}}</p>
-    <p id="drop-help" class="small muted">{{t "upload.drop_help"}}</p>
+    <p id="drop-help" class="drop-help">{{t "upload.drop_help"}}</p>
     <div class="drop-actions">
-      <button class="btn btn-primary" type="button" id="pick-files">{{icon "upload"}}<span>{{t "upload.choose"}}</span></button>
+      <button class="btn btn-primary" type="button" id="pick-files" aria-describedby="drop-help">{{icon "upload"}}<span>{{t "upload.choose"}}</span></button>
       <button class="btn" type="button" id="pick-folder">{{icon "folder-plus"}}<span>{{t "upload.choose_folder"}}</span></button>
     </div>
-    <p class="small muted formats">{{t "upload.formats"}}</p>
-    <p class="small muted formats">{{t "upload.sidecars"}}</p>
+    <p class="small muted">{{t "upload.formats"}}</p>
     <input id="file-input" type="file" multiple accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.mpg,.mpeg,.ts,.mts,.m2ts,.3gp,.wmv,.flv,.ogv,.srt,.vtt,.m4a,.mp3,.aac,.wav,.ogg,.opus,.flac,.mka" hidden>
     <input id="dir-input" type="file" webkitdirectory multiple hidden>
   </div>
-</section>
-<section class="card" id="queue" hidden>
-  <div class="card-head">
-    <h2>{{t "upload.queue"}}</h2>
-    <div class="queue-actions">
-      <button class="btn btn-sm" type="button" data-q="pause">{{icon "pause"}}<span>{{t "upload.pause_all"}}</span></button>
-      <button class="btn btn-sm" type="button" data-q="resume">{{icon "play"}}<span>{{t "upload.resume_all"}}</span></button>
-      <button class="btn btn-sm" type="button" data-q="retry">{{icon "rotate-ccw"}}<span>{{t "upload.retry_failed"}}</span></button>
-      <button class="btn btn-sm btn-danger" type="button" data-q="cancel">{{icon "x"}}<span>{{t "upload.cancel_all"}}</span></button>
-      <button class="btn btn-sm btn-ghost" type="button" data-q="clear">{{icon "check"}}<span>{{t "upload.clear_done"}}</span></button>
+  <section class="card" id="queue" aria-labelledby="queue-title" hidden>
+    <div class="card-head">
+      <h2 id="queue-title">{{t "upload.queue"}}</h2>
+      <div class="queue-actions">
+        <button class="btn btn-sm" type="button" data-q="pause">{{icon "pause"}}<span>{{t "upload.pause_all"}}</span></button>
+        <button class="btn btn-sm" type="button" data-q="resume">{{icon "play"}}<span>{{t "upload.resume_all"}}</span></button>
+        <button class="btn btn-sm" type="button" data-q="retry">{{icon "rotate-ccw"}}<span>{{t "upload.retry_failed"}}</span></button>
+        <button class="btn btn-sm btn-danger" type="button" data-q="cancel">{{icon "x"}}<span>{{t "upload.cancel_all"}}</span></button>
+        <button class="btn btn-sm btn-ghost" type="button" data-q="clear">{{icon "check"}}<span>{{t "upload.clear_done"}}</span></button>
+      </div>
     </div>
-  </div>
-  <p class="queue-summary" id="queue-summary" aria-live="polite"></p>
-  <progress class="bar" id="queue-overall" max="100" value="0" aria-label="{{t "upload.overall"}}"></progress>
-  <p class="queue-stats muted small" id="queue-stats"></p>
-  <div class="flash" id="waiting-note" hidden>{{icon "triangle-alert"}}<span></span></div>
-  <ul id="queue-list" class="uploads"></ul>
-</section>
+    <p class="queue-summary" id="queue-summary" aria-live="polite"></p>
+    <progress class="bar" id="queue-overall" max="100" value="0" aria-label="{{t "upload.overall"}}"></progress>
+    <p class="queue-stats muted small" id="queue-stats"></p>
+    <div class="flash" id="waiting-note" hidden>{{icon "triangle-alert"}}<span></span></div>
+    <ul id="queue-list" class="uploads"></ul>
+  </section>
+</div>
+<aside class="upl-side">
+  <section class="card" aria-labelledby="dest-title">
+    <h2 id="dest-title">{{t "upload.destination"}}</h2>
+    <div class="form">
+      {{$tid := .TenantID}}
+      {{if $.Can.tenants}}
+      <form method="get" action="/admin/upload" id="upload-tenant">
+        <label>{{t "col.tenant"}}<select name="tenant" data-autosubmit>{{range .Tenants}}<option value="{{.ID}}"{{if eq .ID $tid}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+        <noscript><button class="btn btn-sm" type="submit">{{t "common.filter"}}</button></noscript>
+      </form>
+      {{end}}
+      <form method="get" action="/admin/upload" id="upload-target">
+        <input type="hidden" name="tenant" value="{{.TenantID}}">
+        {{$fid := .FolderID}}
+        <label>{{t "upload.dest_folder"}}<select name="folder" id="target-folder"><option value="">{{t "folders.root_option"}}</option>{{range .Folders}}<option value="{{.ID}}"{{if eq .ID $fid}} selected{{end}}>{{.Path}}</option>{{end}}</select><span class="hint">{{t "upload.folder_hint"}}</span></label>
+        <noscript><button class="btn btn-sm" type="submit">{{t "common.filter"}}</button></noscript>
+      </form>
+    </div>
+    <p class="dest-path" id="dest-path" data-tenant-name="{{.TenantName}}">{{t "upload.dest_now"}} <a id="dest-open" href="/admin/videos?tenant={{.TenantID}}{{if .FolderID}}&amp;folder={{.FolderID}}{{end}}" title="{{t "upload.open_folder"}}"><strong id="dest-text">{{.TenantName}}{{range .Crumbs}} / {{.Name}}{{end}}</strong></a></p>
+  </section>
+  <section class="card" aria-labelledby="sidecar-title">
+    <h2 id="sidecar-title">{{t "upload.sidecar_title"}}</h2>
+    <pre class="upl-example">{{t "upload.sidecar_example"}}</pre>
+    <p class="small muted">{{t "upload.sidecars"}}</p>
+    <div class="form">
+      <label>{{t "upload.sub_lang"}}<select id="sub-lang"></select><span class="hint">{{t "upload.sub_lang_hint"}}</span></label>
+    </div>
+  </section>
+</aside>
 </div>
 {{end}}
 {{end}}

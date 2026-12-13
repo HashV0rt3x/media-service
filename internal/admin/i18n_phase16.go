@@ -4,7 +4,7 @@ package admin
 var messagesPhase16 = map[string]map[string]string{ // #nosec G101 -- UI labels, not credentials
 	"uz": { // #nosec G101 -- UI labels, not credentials
 		"upw.region": "Yuklash menejeri", "upw.title": "Yuklashlar",
-		"upw.count": "{done}/{total} · {pct}%", "upw.expand": "Yuklashlar ro'yxatini ochish", "upw.collapse": "Ro'yxatni yig'ish",
+		"upw.count": "{done} / {total} yuklandi · {pct}%", "upw.expand": "Yuklashlar ro'yxatini ochish", "upw.collapse": "Ro'yxatni yig'ish",
 		"upw.minimize": "Kichraytirish", "upw.restore": "Yuklashlar oynasini ochish",
 		"upw.interrupted":  "{n} ta yuklash uzildi — davom ettirish uchun xuddi shu fayllarni tanlang",
 		"upw.choose_files": "Fayllarni tanlash", "upw.choose_folder": "Papkani tanlash",
@@ -32,7 +32,7 @@ var messagesPhase16 = map[string]map[string]string{ // #nosec G101 -- UI labels,
 	},
 	"en": { // #nosec G101 -- UI labels, not credentials
 		"upw.region": "Upload manager", "upw.title": "Uploads",
-		"upw.count": "{done}/{total} · {pct}%", "upw.expand": "Show the upload list", "upw.collapse": "Hide the upload list",
+		"upw.count": "{done} / {total} uploaded · {pct}%", "upw.expand": "Show the upload list", "upw.collapse": "Hide the upload list",
 		"upw.minimize": "Minimize", "upw.restore": "Show uploads",
 		"upw.interrupted":  "{n} uploads were interrupted — choose the same files to continue",
 		"upw.choose_files": "Choose files", "upw.choose_folder": "Choose folder",

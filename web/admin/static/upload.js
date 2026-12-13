@@ -66,10 +66,9 @@
     document.getElementById("pick-folder").addEventListener("click", function (e) { e.stopPropagation(); dirInput.click(); });
     fileInput.addEventListener("change", function () { fromInput(fileInput); });
     dirInput.addEventListener("change", function () { fromInput(dirInput); });
-    zone.addEventListener("click", function (e) { if (e.target === zone || e.target.closest(".drop-main, .i3d")) fileInput.click(); });
-    zone.addEventListener("keydown", function (e) {
-      if ((e.key === "Enter" || e.key === " ") && e.target === zone) { e.preventDefault(); fileInput.click(); }
-    });
+    // the zone is not a control (its buttons are the keyboard way in): a click on its empty area,
+    // the tile or the heading opens the file picker too
+    zone.addEventListener("click", function (e) { if (e.target === zone || e.target.closest(".drop-main, .drop-tile")) fileInput.click(); });
     ["dragenter", "dragover"].forEach(function (ev) { zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.add("over"); }); });
     ["dragleave", "drop"].forEach(function (ev) { zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.remove("over"); }); });
     zone.addEventListener("drop", function (e) { window.uploadDrop.entries(e.dataTransfer).then(addEntries); });
