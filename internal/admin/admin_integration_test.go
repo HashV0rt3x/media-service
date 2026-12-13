@@ -843,6 +843,7 @@ func TestPagesEndToEnd(t *testing.T) {
 		t.Fatal("htmx partial")
 	}
 	_, page = b.get("/admin/videos/" + v.ID)
+	noInlineCode(t, "video page", page)
 	if !strings.Contains(page, "not a readable media file (test)") || !strings.Contains(page, "/retry") {
 		t.Fatal("detail page lacks failure reason or retry")
 	}
@@ -879,11 +880,29 @@ func TestPagesEndToEnd(t *testing.T) {
 		t.Fatalf("resend: %+v", ds)
 	}
 
-	// Every page renders.
-	for _, p := range []string{"/admin/", "/admin/tenants", "/admin/apikeys", "/admin/videos", "/admin/upload", "/admin/webhooks", "/admin/audit", "/admin/account"} {
-		if r, _ := b.get(p); r.StatusCode != 200 {
+	// Every page renders, without inline code the CSP would block (checked on the pages above too).
+	for _, p := range []string{"/admin/", "/admin/tenants", "/admin/tenants/" + tid, "/admin/apikeys", "/admin/upload",
+		"/admin/webhooks", "/admin/webhooks/" + ep.ID, "/admin/audit", "/admin/account", "/admin/users"} {
+		r, page := b.get(p)
+		if r.StatusCode != 200 {
 			t.Errorf("%s: %d", p, r.StatusCode)
 		}
+		noInlineCode(t, p, page)
+	}
+	for _, view := range []string{"list", "grid", "gallery", "columns"} {
+		if got := b.postJSON("/admin/account/prefs", `{"view":"`+view+`"}`, b.csrf(), nil); got != http.StatusNoContent {
+			t.Fatalf("view %s: %d", view, got)
+		}
+		r, page := b.get("/admin/videos")
+		if r.StatusCode != 200 || !regexp.MustCompile(`data-view="`+view+`"[^>]*aria-pressed="true"`).MatchString(page) {
+			t.Errorf("videos, %s view: %d", view, r.StatusCode)
+		}
+		noInlineCode(t, "/admin/videos ("+view+")", page)
+	}
+	if r, page := b.get("/admin/videos/00000000-0000-4000-8000-000000000000"); r.StatusCode != http.StatusNotFound {
+		t.Errorf("missing video: %d", r.StatusCode)
+	} else {
+		noInlineCode(t, "error page", page)
 	}
 	// Audit log has every action, filterable.
 	acts := e.auditActions()
@@ -904,6 +923,17 @@ func TestPagesEndToEnd(t *testing.T) {
 	b.do(http.MethodGet, "/admin/lang?l=en", nil, nil)
 	if _, page = b.get("/admin/"); !strings.Contains(page, "Overview") {
 		t.Fatal("language switch")
+	}
+}
+
+// inlineCode is what the admin CSP (script-src 'self', no 'unsafe-inline') would block or what
+// the pages must not carry anyway: an inline script, an event handler or a style attribute.
+var inlineCode = regexp.MustCompile(`(?i)<script(?:\s[^>]*)?>\s*[^<\s]|\son[a-z]+\s*=|\sstyle\s*=`)
+
+func noInlineCode(t *testing.T, name, page string) {
+	t.Helper()
+	if m := inlineCode.FindString(page); m != "" {
+		t.Errorf("%s: inline code %q", name, m)
 	}
 }
 
