@@ -25,7 +25,7 @@ EMAIL, PASSWORD = os.environ["ADMIN_EMAIL"], os.environ["ADMIN_PASSWORD"]
 FIXTURE = os.path.join(os.environ.get("E2E_FIXTURE", "/fixture"), "Tillar")
 SHOTS = os.environ.get("E2E_SHOTS", "")
 TENANT = os.environ.get("E2E_TENANT", "Demo")
-WORKER = os.environ.get("E2E_WORKER", "1") == "1"  # e2e/run_admin_stack.sh runs no worker (E2E_WORKER=0)
+WORKER = os.environ.get("E2E_WORKER", "1") == "1"  # e2e/run_admin_stack.sh: a worker only with WORKER=1
 
 results = {"browser": BROWSER, "checks": {}}
 

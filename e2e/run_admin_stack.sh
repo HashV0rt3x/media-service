@@ -8,12 +8,15 @@
 #   SEED_SQL=e2e/finder_seed.sql e2e/run_admin_stack.sh e2e/finder_e2e.py
 #   SEED_SQL=e2e/v3_preview_seed.sql SEED_CMD="python3 e2e/preview_media.py" e2e/run_admin_stack.sh e2e/v3_preview_shots.py
 #   HOLD=1 e2e/run_admin_stack.sh                                # just run the stack (Ctrl-C ends)
+#   WORKER=1 e2e/run_admin_stack.sh e2e/admin_e2e.py             # also run a transcoding worker
 #
 # Seeds per browser b: tenant "E2E-<b>" with tenant_admin admin-<b>@example.com, tenant_editor
 # editor-<b>@example.com and tenant_viewer viewer-<b>@example.com (password $ADMIN_PASSWORD, like
 # the platform admin e2e@example.com). The script gets MEDIA_BASE_URL, ADMIN_EMAIL,
-# ADMIN_PASSWORD, E2E_BROWSER, E2E_TENANT, E2E_FIXTURE=/fixture, E2E_SHOTS=/shots, MEDIA_DIR=/media.
-# Needs: go, podman, openssl, python3, ffmpeg (fixtures); image localhost/media-e2e:latest.
+# ADMIN_PASSWORD, E2E_BROWSER, E2E_TENANT, E2E_FIXTURE=/fixture, E2E_SHOTS=/shots, MEDIA_DIR=/media
+# and E2E_WORKER (1 with WORKER=1: uploads get transcoded; there is no nginx, so a script that plays
+# a video serves /hls/ itself from MEDIA_DIR).
+# Needs: go, podman, openssl, python3, ffmpeg (fixtures and the worker); image localhost/media-e2e:latest.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
@@ -25,18 +28,21 @@ CHUNK_MB=${CHUNK_MB:-5}
 PG_PORT=${PG_PORT:-55441}
 API_PORT=${API_PORT:-18081}
 PROXY_PORT=${PROXY_PORT:-9444}
+WORKER=${WORKER:-0}
+WORKER_METRICS_PORT=${WORKER_METRICS_PORT:-19091}
 SHOTS=${SHOTS:-$WORK/shots}
 PG=ms-e2e-admin-pg
-mkdir -p "$WORK"/{bin,media,fixture} "$SHOTS"
+mkdir -p "$WORK"/{bin,media,fixture,work} "$SHOTS"
 
 cleanup() {
   [[ -n "${API_PID:-}" ]] && kill "$API_PID" 2>/dev/null || true
+  [[ -n "${WORKER_PID:-}" ]] && kill "$WORKER_PID" 2>/dev/null || true
   [[ -n "${PROXY_PID:-}" ]] && kill "$PROXY_PID" 2>/dev/null || true
   podman rm -f "$PG" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-go build -o "$WORK/bin/" ./cmd/api ./cmd/mediactl
+go build -o "$WORK/bin/" ./cmd/api ./cmd/mediactl ./cmd/worker
 
 podman rm -f "$PG" >/dev/null 2>&1 || true
 podman run -d --rm --name "$PG" -e POSTGRES_PASSWORD=e2e -p 127.0.0.1:$PG_PORT:5432 docker.io/library/postgres:17-alpine >/dev/null
@@ -49,7 +55,7 @@ export MEDIA_ROOT=$WORK/media HTTP_ADDR=127.0.0.1:$API_PORT TRUST_PROXY_HEADERS=
 export SECURE_LINK_SECRET=$(openssl rand -hex 32) TOKEN_SECRET=$(openssl rand -hex 24) WEBHOOK_ENCRYPTION_KEY=$(openssl rand -hex 32)
 export ADMIN_ENABLED=true ADMIN_REQUIRE_2FA=false PUBLIC_BASE_URL=https://localhost:$PROXY_PORT
 export MAX_UPLOAD_BYTES=$((8 << 30)) UPLOAD_CHUNK_MB=$CHUNK_MB PUBLIC_RATE_LIMIT_RPS=500 PUBLIC_RATE_LIMIT_BURST=2000
-rm -rf "$WORK/media"/*
+rm -rf "$WORK/media"/* "$WORK/work"/*
 "$WORK/bin/mediactl" migrate up >/dev/null
 ADMIN_EMAIL=e2e@example.com
 ADMIN_PASSWORD=${ADMIN_PASSWORD:-$(openssl rand -hex 12)}
@@ -71,6 +77,12 @@ if [[ -n "${SEED_CMD:-}" ]]; then PG_CONTAINER=$PG bash -c "$SEED_CMD"; fi
 API_PID=$!
 for _ in $(seq 30); do curl -fsS "http://127.0.0.1:$API_PORT/healthz" >/dev/null 2>&1 && break; sleep 0.5; done
 kill -0 "$API_PID" 2>/dev/null || { echo "api did not start:"; cat "$WORK/api.log"; exit 1; }
+if [[ $WORKER == 1 ]]; then
+  METRICS_ADDR=127.0.0.1:$WORKER_METRICS_PORT WORK_DIR=$WORK/work "$WORK/bin/worker" >"$WORK/worker.log" 2>&1 &
+  WORKER_PID=$!
+  for _ in $(seq 30); do curl -fsS "http://127.0.0.1:$WORKER_METRICS_PORT/healthz" >/dev/null 2>&1 && break; sleep 0.5; done
+  kill -0 "$WORKER_PID" 2>/dev/null || { echo "worker did not start:"; cat "$WORK/worker.log"; exit 1; }
+fi
 
 [[ -f $WORK/cert.pem ]] || openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=localhost \
   -keyout "$WORK/key.pem" -out "$WORK/cert.pem" >/dev/null 2>&1
@@ -94,7 +106,7 @@ for b in $BROWSERS; do
     -v "$ROOT/e2e:/e2e:ro,z" -v "$WORK/fixture:/fixture:ro,z" -v "$WORK/media:/media:ro,z" -v "$SHOTS:/shots:z" \
     -e E2E_BROWSER="$b" -e E2E_TENANT="E2E-$b" -e MEDIA_BASE_URL="https://localhost:$PROXY_PORT" \
     -e E2E_FIXTURE=/fixture -e E2E_SHOTS=/shots -e MEDIA_DIR=/media -e CHUNK_BYTES=$((CHUNK_MB << 20)) \
-    -e ADMIN_EMAIL="$ADMIN_EMAIL" -e ADMIN_PASSWORD="$ADMIN_PASSWORD" -e E2E_ARGS="${E2E_ARGS:-}" -e E2E_WORKER=0 \
+    -e ADMIN_EMAIL="$ADMIN_EMAIL" -e ADMIN_PASSWORD="$ADMIN_PASSWORD" -e E2E_ARGS="${E2E_ARGS:-}" -e E2E_WORKER="$WORKER" \
     localhost/media-e2e:latest python3 "/e2e/$(basename "$SCRIPT")" >"$WORK/result-$b.json" || rc=1
 done
 exit $rc

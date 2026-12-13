@@ -215,7 +215,7 @@ def main():
         check("duplicate: skip → nothing added", titles.count("2-dars Xavfsizlik") == 1 and len(titles) == 4, str(titles))
 
         # the uploaded files are real videos: the first lesson folder finishes transcoding
-        # (only where a worker runs: e2e/run_admin_stack.sh has none and sets E2E_WORKER=0)
+        # (only where a worker runs: e2e/run_admin_stack.sh sets E2E_WORKER=0 unless WORKER=1)
         end = time.time() + (300 if WORKER else 0)
         states = []
         while time.time() < end:
