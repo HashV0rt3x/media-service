@@ -5,9 +5,10 @@ one browser per run, with a transcoding worker:
   WORKER=1 SEED_SQL=e2e/admin_seed.sql e2e/run_admin_stack.sh e2e/admin_e2e.py
 
 The tenant admin admin-<b>@example.com
-1. signs in with the password, turns 2FA on on the Account page, signs out from the sidebar and
-   signs in with password and code (the code step shows no sidebar); the session cookie is
-   __Host-, HttpOnly, Secure and SameSite=Strict;
+1. signs in with the password, turns 2FA on on the Account page (the code field keeps the focus
+   when htmx settles the page, so a code typed right after "Enable" is kept), signs out from the
+   sidebar and signs in with password and code (the code step shows no sidebar); the session
+   cookie is __Host-, HttpOnly, Secure and SameSite=Strict;
 2. uploads the fixture's 720p video (Kurs/katta-video.mp4) on the Upload page; the worker
    transcodes it, and its page shows it ready (not partial) with the 360p and 720p renditions,
    the completed transcode job and the ffprobe metadata; the preview plays with the admin
@@ -84,12 +85,26 @@ def sign_in(ctx, page):
     check("password sign-in (no 2FA yet)", path_of(page.url) == "/admin/", page.url)
 
     page.goto(BASE + "/admin/account")
+    # The race that left this step without its message (the old steps, fill and click, 100 times:
+    # Firefox 22, WebKit 1, Chrome 0), made deterministic: the code field is focused before htmx
+    # settles the page (20 ms after the swap) and the code is typed after it. The settle used to
+    # move the focus to <main>, so the digits went there and the form, its required field empty,
+    # was never sent. Chrome's insertText puts the focus back and hid it; the focus check shows
+    # it in every browser.
+    page.evaluate("""() => {
+      document.addEventListener('htmx:afterSwap', () => {
+        const f = document.querySelector("form[action='/admin/account/2fa/confirm'] input[name=code]");
+        if (f) f.focus(); }, { once: true });
+      document.addEventListener('htmx:afterSettle', () => { window.__settled = true; }, { once: true }); }""")
     page.click("form[action='/admin/account/2fa/start'] button")
     secret = re.sub(r"\s+", "", page.text_content("#totp-key"))
+    wait_js(page, "window.__settled === true", 10)
+    focus = page.evaluate("() => document.activeElement.name || document.activeElement.id || document.activeElement.tagName")
+    check("2FA: the code field keeps the focus once the page has settled", focus == "code", focus)
     code, used = totp(secret)
-    page.fill("form[action='/admin/account/2fa/confirm'] input[name=code]", code)
+    page.keyboard.insert_text(code)
     page.click("form[action='/admin/account/2fa/confirm'] button")
-    page.wait_for_selector(".flash")
+    page.wait_for_selector(".flash", timeout=10000)
     check("2FA turned on on Account", page.locator(".flash-ok").count() == 1, page.text_content(".flash"))
 
     page.click("#sidebar form[data-logout] button")

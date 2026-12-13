@@ -200,12 +200,22 @@
   document.addEventListener("htmx:afterSettle", function (e) {
     if (!swappingPage || (e.detail && e.detail.target !== body && restoring === null)) return;
     swappingPage = false;
-    if (restoring !== null) { window.scrollTo(0, restoring); restoring = null; }
+    var restored = restoring !== null;
+    if (restored) { window.scrollTo(0, restoring); restoring = null; }
     else if (!location.hash) window.scrollTo(0, 0);
-    // Move focus to the new page's content (keyboard and screen reader users start there; the
-    // new <title> is announced with it). preventScroll: the position was set above.
-    var main = document.getElementById("main");
-    if (main) main.focus({ preventScroll: true });
+    var main = document.getElementById("main"), active = document.activeElement;
+    if (!main) return;
+    // The focus is already inside the new page: htmx has just focused its [autofocus] field, or
+    // the user got there first (the settle comes 20 ms after the swap) and may be typing. Taking
+    // the focus away now sends the next keys to <main>: the 2FA code typed right after "Enable"
+    // was lost that way and the form, its field empty, was never sent. Keep it, in view.
+    if (active && active !== main && main.contains(active)) {
+      if (!restored) active.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    // Otherwise move focus to the new page's content (keyboard and screen reader users start
+    // there; the new <title> is announced with it). preventScroll: the position was set above.
+    main.focus({ preventScroll: true });
   });
 
   // ---- mobile drawer -------------------------------------------------------------------------
