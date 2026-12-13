@@ -8,7 +8,7 @@
       {{range .Parents}}{{icon "chevron-right"}}<a href="/admin/videos?tenant={{$.Data.F.Tenant}}&amp;folder={{.ID}}" data-drop-folder="{{.ID}}" data-tenant="{{$.Data.F.Tenant}}">{{.Name}}</a>{{end}}
     </nav>{{end}}
     <h1>{{if .Folder}}{{.Folder.Name}}{{else}}{{t "nav.videos"}}{{end}}</h1>
-    {{if not .Folder}}<p class="subtitle">{{if .Browsing}}{{.TenantName}}{{else}}{{t "videos.subtitle"}}{{end}}</p>{{end}}
+    {{if not .Folder}}<p class="subtitle">{{or .TenantName (t "videos.subtitle")}}</p>{{end}}
   </div>
   <div class="page-actions">
     {{/* part of the filter form below (form=): typing filters the list like any filter */}}

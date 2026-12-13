@@ -453,6 +453,19 @@ func TestIDORCrossTenant(t *testing.T) {
 	if _, page := a.get("/admin/users"); strings.Contains(page, "platform@example.uz") {
 		t.Error("tenant admin sees platform admins")
 	}
+	// The Videos header names what a search covers: a tenant user's own tenant; for a platform
+	// admin every tenant, or the one in the tenant filter.
+	for _, c := range []struct {
+		who, path, want string
+	}{
+		{"admin-a", "/admin/videos?q=video", "alpha"},
+		{"platform", "/admin/videos?q=video", "Barcha tenantlarning videolari"},
+		{"platform", "/admin/videos?q=video&tenant=" + f.tB.ID, "bravo"},
+	} {
+		if _, page := f.browsers[c.who].get(c.path); !strings.Contains(page, `<p class="subtitle">`+c.want+`</p>`) {
+			t.Errorf("%s %s: header %q, want %q", c.who, c.path, grep(page, `class="subtitle"`), c.want)
+		}
+	}
 	// Grafana shows every tenant's metrics: platform admins only
 	if _, page := a.get("/admin/"); strings.Contains(page, "grafana.local") {
 		t.Error("tenant admin sees Grafana links")

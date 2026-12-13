@@ -370,6 +370,9 @@ func (s *Server) finderView(r *http.Request, f videoFilter) (videosView, *db.Fol
 		tid := ""
 		if validID(f.Tenant) {
 			tid, v.TenantID = f.Tenant, f.Tenant
+			if t, err := s.q.GetTenant(ctx, f.Tenant); err == nil {
+				v.TenantName = t.Name // the header names the one tenant searched (always a tenant user's own)
+			}
 		}
 		var id *string
 		if fd != nil {
