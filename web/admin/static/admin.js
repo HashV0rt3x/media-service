@@ -16,15 +16,45 @@
     else document.addEventListener("DOMContentLoaded", function () { fn(document.body); });
   }
 
+  // [data-copy="#id"] copies the element's text. The button's label says what happened and
+  // #copy-status announces it; when the browser refuses, the text is selected for Ctrl+C.
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-copy]");
     if (!btn) return;
     var el = document.querySelector(btn.getAttribute("data-copy"));
     if (!el) return;
     var text = el.matches("input, textarea") ? el.value : el.textContent.replace(/\s+/g, el.id === "totp-key" ? "" : " ").trim();
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(function () { btn.classList.add("copied"); });
+    var status = document.getElementById("copy-status");
+    var label = btn.querySelector("span") || btn;
+    if (!btn.dataset.label) btn.dataset.label = label.textContent;
+    var done = function (ok) {
+      btn.classList.toggle("copied", ok);
+      btn.classList.toggle("copy-failed", !ok);
+      var msg = status ? status.dataset[ok ? "msgCopied" : "msgFailed"] : "";
+      label.textContent = msg || btn.dataset.label;
+      if (status) {
+        status.textContent = "";
+        status.textContent = ok ? msg : status.dataset.msgFailedHelp;
+      }
+      if (ok) return;
+      if (el.matches("input, textarea")) {
+        el.focus();
+        el.select();
+      } else {
+        var range = document.createRange();
+        range.selectNodeContents(el);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    };
+    var write;
+    try {
+      write = navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("no clipboard"));
+    } catch (err) {
+      write = Promise.reject(err);
     }
+    write.then(function () { done(true); }, function () { done(false); });
   });
   // <select data-autosubmit> submits its (GET) form on change.
   document.addEventListener("change", function (e) {

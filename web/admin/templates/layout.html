@@ -69,6 +69,8 @@
   {{if .Msg}}<div class="flash {{if .MsgErr}}flash-err{{else}}flash-ok{{end}}" role="status">{{if .MsgErr}}{{icon "triangle-alert"}}{{else}}{{icon "circle-check"}}{{end}}<span>{{t .Msg}}</span></div>{{end}}
   {{template "content" .}}
 </main>
+{{/* what a copy button did, for screen readers (the button shows it too): admin.js */}}
+<p id="copy-status" class="sr-only" role="status" data-msg-copied="{{t "common.copied"}}" data-msg-failed="{{t "common.copy_failed"}}" data-msg-failed-help="{{t "common.copy_failed_help"}}"></p>
 {{if not .Admin}}<footer class="auth-foot">{{template "lang-switch" .}}</footer>{{end}}
 </div>
 {{if and .Admin .Can.upload}}{{template "upload-widget" .}}{{end}}

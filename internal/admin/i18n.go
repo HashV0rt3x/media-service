@@ -109,7 +109,8 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"ok.2fa_off": "Ikki bosqichli tasdiqlash oʻchirildi.", "ok.logged_out": "Tizimdan chiqdingiz.",
 
 		"common.none": "Hech narsa yoʻq.", "common.all": "Hammasi", "common.create": "Yaratish", "common.save": "Saqlash",
-		"common.delete": "Oʻchirish", "common.copy": "Nusxalash", "common.filter": "Filtrlash", "common.search": "Qidirish",
+		"common.delete": "Oʻchirish", "common.copy": "Nusxalash", "common.copied": "Nusxalandi", "common.copy_failed": "Nusxalab boʻlmadi",
+		"common.filter": "Filtrlash", "common.search": "Qidirish", "common.copy_failed_help": "Nusxalab boʻlmadi: matn belgilandi, Ctrl+C yoki ⌘C bilan nusxalang.",
 		"common.from": "Dan", "common.to": "Gacha", "common.older": "Eskiroqlar",
 
 		"col.status": "Holat", "col.state": "Holat",
@@ -305,7 +306,8 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"ok.2fa_off": "Two-factor authentication disabled.", "ok.logged_out": "You are signed out.",
 
 		"common.none": "Nothing here.", "common.all": "All", "common.create": "Create", "common.save": "Save",
-		"common.delete": "Delete", "common.copy": "Copy", "common.filter": "Filter", "common.search": "Search",
+		"common.delete": "Delete", "common.copy": "Copy", "common.copied": "Copied", "common.copy_failed": "Couldn't copy",
+		"common.filter": "Filter", "common.search": "Search", "common.copy_failed_help": "Couldn't copy: the text is selected, press Ctrl+C or ⌘C.",
 		"common.from": "From", "common.to": "To", "common.older": "Older",
 
 		"col.status": "Status", "col.state": "State",

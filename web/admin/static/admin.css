@@ -361,6 +361,7 @@ progress.bar-processing, progress.bar-uploading, progress.bar-uploaded { color: 
 .copy-row { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-top: var(--sp-2); }
 .secret { padding: var(--sp-2) var(--sp-3); background: var(--field); border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); word-break: break-all; user-select: all; }
 .btn.copied { border-color: var(--ok); color: var(--ok); }
+.btn.copy-failed { border-color: var(--danger); color: var(--danger); }
 .steps { padding-left: var(--sp-5); margin: 0 0 var(--sp-4); } .steps li { margin-bottom: var(--sp-3); }
 /* transparency checkerboard behind the tenant logo (functional, not decoration) */
 .logo-preview { max-height: 48px; max-width: 200px; vertical-align: middle; border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -616,7 +617,9 @@ dialog h2 { margin-top: 0; }
 .secret-box .secret { flex: 1 1 320px; padding: 10px 12px; border: 0; border-radius: var(--radius); background: light-dark(#0f172a, var(--stage-bg)); color: #e2e8f0; }
 .secret-box .btn { border-color: transparent; background: light-dark(#065f46, #047857); color: #fff; font-weight: 600; }
 .secret-box .btn:hover { background: light-dark(#064e3b, #065f46); }
-.secret-box .btn.copied { color: #fff; }
+/* after a click the button turns light, so the change shows; the label says what happened */
+.secret-box .btn.copied { border-color: #065f46; background: light-dark(#ffffff, #d1fae5); color: #065f46; }
+.secret-box .btn.copy-failed { border-color: #991b1b; background: light-dark(#ffffff, #fee2e2); color: #991b1b; }
 /* API keys: the two kinds of key, revoked rows muted, the allowed sites as chips */
 .page-filter { margin-bottom: var(--sp-4); }
 .badge.key-api { color: var(--info); background: var(--info-bg); }

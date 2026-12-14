@@ -26,6 +26,8 @@ Keyboard focus: Tab from the top of four pages (light and dark) reaches the skip
 every stop is on screen with a ring of 2 px or more at 3:1 against what is around it (WebKit
 uses Alt+Tab: its Tab skips links). Reduced motion: nothing transitions or animates on Overview
 and Videos and a stat card does not lift; without the preference the panel moves (the control).
+A new API key's copy button: copied, the label and its live region say so, the button changes
+(AA in light and dark); refused, they say so and the key is selected for Ctrl+C.
 No request leaves the panel's origin.
 """
 
@@ -437,6 +439,52 @@ def reduced_motion(page):
     page.emulate_media(reduced_motion="no-preference")
 
 
+COPY_STATE = """() => {
+  const b = document.querySelector('.secret-box [data-copy="#new-key"]'), cs = getComputedStyle(b);
+  const rgb = v => v.match(/[\\d.]+/g).slice(0, 3).map(Number);
+  const lum = c => { const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const x = lum(rgb(cs.color)), y = lum(rgb(cs.backgroundColor));
+  return { label: b.textContent.trim(), cls: b.className, bg: cs.backgroundColor, status: document.getElementById('copy-status').textContent,
+           selected: String(getSelection()).trim(), copied: window.__copied || [], ratio: Math.round((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) * 100) / 100 };
+}"""
+
+
+def secret_copy(br, watch):
+    """A new API key (shown once): the copy button shows and announces what happened, both ways."""
+    ctx = br.new_context(viewport={"width": 1440, "height": 920}, ignore_https_errors=True, locale="uz-UZ")
+    page = watch(login(ctx, f"admin-{BROWSER}@example.com"))
+    page.goto(BASE + "/admin/apikeys")
+    page.fill("#new-key-form input[name=name]", f"nusxa-{BROWSER}")
+    page.click("#new-key-form button[type=submit]")
+    page.wait_for_selector(".secret-box #new-key")
+    key = page.text_content("#new-key").strip()
+    rest = page.evaluate(COPY_STATE)
+    # the page's own clipboard calls, answered here: the browsers' clipboard permissions differ
+    page.evaluate("""() => { window.__copied = [];
+        navigator.clipboard.writeText = t => { window.__copied.push(t); return Promise.resolve(); }; }""")
+    page.click('.secret-box [data-copy="#new-key"]')
+    wait_js(page, "document.getElementById('copy-status').textContent !== ''", timeout=5)
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme)
+        time.sleep(0.35)  # the theme's transitions end
+        got = page.evaluate(COPY_STATE)
+        copied = got.pop("copied") == [key]  # the key itself stays out of the log
+        check(f"copy: the key is copied, the button says so and changes ({scheme})",
+              copied and got["label"] == got["status"] == "Nusxalandi" and "copied" in got["cls"]
+              and got["bg"] != rest["bg"] and got["ratio"] >= 4.5, {"rest": rest["bg"], "copied": copied, **got})
+    page.emulate_media(color_scheme="light")
+    time.sleep(0.35)
+    page.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException('denied', 'NotAllowedError')); }")
+    page.click('.secret-box [data-copy="#new-key"]')
+    wait_js(page, "/belgilandi/.test(document.getElementById('copy-status').textContent)", timeout=5)
+    got = page.evaluate(COPY_STATE)
+    got.pop("copied")
+    selected = got.pop("selected") == key
+    check("copy refused: the button says so, the key is selected for Ctrl+C",
+          got["label"] == "Nusxalab boʻlmadi" and "copy-failed" in got["cls"] and selected and got["ratio"] >= 4.5, {"selected": selected, **got})
+    ctx.close()
+
+
 def main():
     errors, foreign = [], []
     with sync_playwright() as p:
@@ -470,7 +518,8 @@ def main():
             return pg
         steps = [("fonts", lambda: fonts(page)), ("signed in", signed_in), ("sidebar", lambda: sidebar(br, state["page"], quiet)),
                  ("phone", lambda: phone(br)), ("focus", lambda: focus(state["page"])),
-                 ("reduced motion", lambda: reduced_motion(state["page"])), ("sign-in", lambda: signin(br, watch, quiet))]
+                 ("reduced motion", lambda: reduced_motion(state["page"])), ("copy", lambda: secret_copy(br, watch)),
+                 ("sign-in", lambda: signin(br, watch, quiet))]
         for name, fn in steps:
             cur["step"] = name
             try:
