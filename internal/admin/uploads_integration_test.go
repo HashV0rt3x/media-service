@@ -441,3 +441,26 @@ func TestSessionKeepalive(t *testing.T) {
 		}
 	})
 }
+
+// TestUploadCreateInternalError: when the database fails while the video is created, the answer
+// says only "internal error" (the error, with its SQL details, goes to the log); a refusal by the
+// tenant's limits still says why.
+func TestUploadCreateInternalError(t *testing.T) {
+	f := newFixture(t)
+	ed := f.browsers["editor-a"]
+	tok := formCSRF(mustPage(ed, "/admin/account"))
+	create := func(size int64) (int, string) {
+		r, body := ed.do(http.MethodPost, "/admin/upload/create", url.Values{"filename": {"x.mp4"}, "size": {strconv.FormatInt(size, 10)}},
+			map[string]string{"X-CSRF-Token": tok})
+		return r.StatusCode, body
+	}
+	if code, body := create(2 << 30); code != http.StatusBadRequest || !strings.Contains(body, "exceeds the maximum allowed size") {
+		t.Fatalf("over the tenant's limit: %d %s", code, body)
+	}
+	if _, err := f.e.pool.Exec(context.Background(), `ALTER TABLE videos ADD CONSTRAINT test_refuse_new_videos CHECK (false) NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := create(10); code != http.StatusInternalServerError || strings.TrimSpace(body) != `{"error":"internal error"}` {
+		t.Fatalf("database failure: %d %s", code, body)
+	}
+}

@@ -937,13 +937,12 @@ func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "duplicate", "duplicate": true, "title": title})
 		return
 	}
+	if errors.Is(err, video.ErrTooLarge) || errors.Is(err, video.ErrQuotaExceeded) || errors.Is(err, video.ErrInvalidArgument) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()}) // the tenant's limits, said as they are
+		return
+	}
 	if err != nil {
-		code := http.StatusBadRequest
-		if !errors.Is(err, video.ErrTooLarge) && !errors.Is(err, video.ErrQuotaExceeded) && !errors.Is(err, video.ErrInvalidArgument) {
-			code = http.StatusInternalServerError
-			logx.From(r.Context()).Error("admin upload create", "err", err)
-		}
-		writeJSON(w, code, map[string]string{"error": err.Error()})
+		s.internalJSON(w, r, err) // logged here; the answer carries no SQL, table or constraint names
 		return
 	}
 	s.uploadCreated(w, r, tid, v.ID, v.Title, size, folderID, replaced, false)
