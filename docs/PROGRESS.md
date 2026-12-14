@@ -2223,6 +2223,46 @@ apostrophes, and record the login-limit follow-up.
    (noted, no rewrite now); the QoE beacon of a page being left (after Phase 19 is merged and
    stable).
 
+### Independent review (2026-12-14)
+A read-only review of `main...feat/oqim-admin-ui` at 79f1146 (security, upload and Finder,
+player, accessibility and Uzbek text, tests): no merge blockers. The owner chose eight items to
+fix before the merge, each with a test, one commit each:
+
+| # | Fix | Commit | Test (fails without the fix) |
+|---|---|---|---|
+| 1 | The top level is a drop target again while browsing (the path above the heading at the top level too) | 7508758 | `TestFinderRootDropTarget`; `finder_e2e`, `views_e2e` drag onto it (tree, columns) |
+| 2 | A throttled sign-in audits only an address sign-in would read (≤ 254 bytes) | 11b1338 | `TestLoginRateLimitPerIP`: a 1 MiB "e-mail" |
+| 3 | A selected column item's state keeps its pill colours (was 1.1–1.2:1) | 7f580df | `views_e2e`: 7.15:1 in light and dark, three browsers |
+| 4 | Copy buttons show and announce copied / refused; refused selects the text | 2d8e98e, 4154b99 | `oqim_e2e`: label, `#copy-status`, key, selection; 7.68 / 6.78 / 8.31:1 |
+| 10 | A repeated e2e check keeps every result (`e2e/e2e_results.record`) | 1c5926f | `e2e/e2e_results_test.py`, run by `make test` |
+| 16 | The invite form keeps a well-formed token after a refusal that leaves the link valid | 5da178f | `TestInvites` retries with the token from the form |
+| 19 | Turning 2FA off: the IP's attempt budget, the account lockout, a code works once | 94b868f | `TestDisable2FAGuarded` |
+| 20 | A failed upload create answers "internal error"; the log keeps the error | 5cb06a2 | `TestUploadCreateInternalError` |
+
+`make test` with the throwaway Postgres: 613 tests passed, 2 skipped (`deploy/nginx`, which need
+`TEST_NGINX_IMAGE`; CI's nginx job runs them), 0 failed; `make lint` 0 issues; both before every
+commit. `make e2e-admin` in Chrome, Firefox and WebKit:
+- First run (5cb06a2): 8 of 10 suites. Both failures were test bugs, root-caused with a
+  deterministic repro on an isolated stack (Firefox):
+  - `oqim`, WebKit: the new copy step signed in from the proxy's address, the 12th sign-in from
+    it over the three browsers, over the budget of 10 (`login.rate_limited` in the audit log).
+    Ten refused sign-ins, then the step: the old one fails 3 of 3, with its own `X-Real-IP` it
+    passes 3 of 3 (d5db9a5).
+  - `sidecar_upload`, Firefox: "downloadable font: download failed … status=2152398850": the
+    tracks tab's language lists (Azərbaycanca, Қазақша) need the latin-ext and cyrillic-ext
+    subsets, Firefox asks for them after the load event, and the suite's next `page.goto` cut the
+    download. Latin-ext held and the tab left as soon as Firefox asks: the same error 5 of 5;
+    `goto()` waiting for `document.fonts.load()`, the font 1.5 s late: no error 5 of 5 (87e387d).
+- Final run (87e387d): all ten suites, 730 checks (finder 123, views 114, upload_manager 42,
+  upload_reload_small 27, folder_upload 48, sidecar_upload 27, admin 54, test_links 61, oqim 207,
+  brand 27). In it the refused copy was measured during the button's colour transition (the
+  copied green in all three); fixed in 4154b99, then `oqim` again: 207 of 207, 8.31:1 measured.
+
+After the merge, in this order (owner, 2026-12-14): the player PR (native HLS token renewal
+retried with backoff, `player.js:199-215`, and the QoE beacon of a page being left); a follow-up
+PR with review items 5, 6, 7, 8, 9, 11, 12, 13, 15, 17; the nice-to-haves (14, 21–25) into
+ROADMAP.
+
 ### Phase 19 — Done when (verified 2026-12-13)
 | Criterion | Evidence |
 |---|---|
