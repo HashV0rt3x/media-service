@@ -245,6 +245,35 @@ func TestFinderList(t *testing.T) {
 	}
 }
 
+// TestFinderRootDropTarget: the path above the heading, whose first link is the drop target for
+// the top level, is there in every view while browsing, at the top level too; a search has none.
+func TestFinderRootDropTarget(t *testing.T) {
+	f := newFinderFixture(t)
+	course := f.folder(f.tA, nil, "Course")
+	f.video(f.tA, &course.ID, "in course")
+	root := `<a href="/admin/videos?tenant=` + f.tA.ID + `" data-drop-folder="" data-tenant="` + f.tA.ID + `">`
+	crumbs := func(page string) string {
+		i := strings.Index(page, `<nav class="crumbs"`)
+		if i < 0 {
+			return ""
+		}
+		return page[i : i+strings.Index(page[i:], "</nav>")]
+	}
+	for _, view := range []string{"list", "grid", "gallery", "columns"} {
+		if st, _ := f.editor.jsonDo("/admin/account/prefs", `{"view":"`+view+`"}`, f.csrfEd); st != http.StatusNoContent && st != http.StatusOK {
+			t.Fatalf("prefs %s: %d", view, st)
+		}
+		for _, path := range []string{"/admin/videos?tenant=" + f.tA.ID, "/admin/videos?tenant=" + f.tA.ID + "&folder=" + course.ID} {
+			if _, page := f.editor.get(path); !strings.Contains(crumbs(page), root) {
+				t.Errorf("%s (%s): no top-level drop target in %q", path, view, crumbs(page))
+			}
+		}
+		if _, page := f.editor.get("/admin/videos?tenant=" + f.tA.ID + "&q=course"); crumbs(page) != "" {
+			t.Errorf("search (%s) shows a folder path", view)
+		}
+	}
+}
+
 // TestFinderMove: drag-and-drop and the move dialog. Every item is checked before anything moves.
 func TestFinderMove(t *testing.T) {
 	f := newFinderFixture(t)

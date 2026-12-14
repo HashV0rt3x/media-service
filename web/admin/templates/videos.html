@@ -3,7 +3,7 @@
 {{$f := .F}}
 <div class="page-head vhead">
   <div class="page-title">
-    {{if .Folder}}<nav class="crumbs" aria-label="{{t "finder.label"}}">
+    {{if .Browsing}}<nav class="crumbs" aria-label="{{t "finder.label"}}">
       <a href="/admin/videos?tenant={{.F.Tenant}}" data-drop-folder="" data-tenant="{{.F.Tenant}}">{{t "folders.root"}}{{if $.Can.tenants}} · {{.TenantName}}{{end}}</a>
       {{range .Parents}}{{icon "chevron-right"}}<a href="/admin/videos?tenant={{$.Data.F.Tenant}}&amp;folder={{.ID}}" data-drop-folder="{{.ID}}" data-tenant="{{$.Data.F.Tenant}}">{{.Name}}</a>{{end}}
     </nav>{{end}}

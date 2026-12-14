@@ -165,6 +165,13 @@ def mouse_only(page):
     time.sleep(0.5)
     page.wait_for_load_state("networkidle")
     check("no drop into own child", row(page, "Lab").get_attribute("data-parent") == hid)
+    # back to the top level: the first link of the path above the heading is the drop target
+    row(page, "Hafta video 1").drag_to(page.locator('.crumbs a[data-drop-folder=""]'))
+    try:
+        wait_js(page, "(r => r && r.dataset.parent === '')(document.querySelector('#finder .fr[data-name=\"Hafta video 1\"]'))", timeout=10)
+    except TimeoutError:
+        pass
+    check("drag onto the top level in the path", row(page, "Hafta video 1").get_attribute("data-parent") == "", status(page))
 
     # delete with confirmation (cancel first, then confirm)
     open_menu_via_more(page, "O'chiriladi")

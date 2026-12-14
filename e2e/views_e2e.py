@@ -150,6 +150,17 @@ def columns_mouse(page):
     except TimeoutError:
         pass
     shot(page, "columns-desktop")
+    # back to the top level: the first column itself is no drop target, the path above the heading is
+    first = page.locator(".fcols .fcol").first.get_attribute("aria-label")
+    if col_item(page, "Hafta 2", "Xulosa").count() == 0:
+        col_item(page, "Kurs", "Hafta 2").click()
+        wait_cols(page, 3)
+    col_item(page, "Hafta 2", "Xulosa").drag_to(page.locator('.crumbs a[data-drop-folder=""]'))
+    try:
+        wait_js(page, f"document.querySelector('.fcols .fcol[aria-label=\"{first}\"] .fr[data-name=\"Xulosa\"]')", timeout=10)
+    except TimeoutError:
+        pass
+    check("drag onto the top level in the path (columns)", col_item(page, first, "Xulosa").count() == 1, f"{status(page)} {cols(page)}")
 
 
 def columns_keyboard(page):
