@@ -590,16 +590,35 @@ func TestInvites(t *testing.T) {
 	if r := e.browser().login("new@example.uz", testPassword); r.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("pending login: %d", r.StatusCode)
 	}
-	// CSRF on the invite form
+	// The link's token arrives in the URL fragment, which the page drops from the address bar; a
+	// refusal that leaves the link valid sends the token back in the form, any other does not.
+	formToken := func(page string) string {
+		m := regexp.MustCompile(`<input type="hidden" name="token" value="([^"]*)" data-invite-token>`).FindStringSubmatch(page)
+		if m == nil {
+			t.Fatal("invite form without its token field")
+		}
+		return m[1]
+	}
+	// CSRF on the invite form (say, the form stood open too long)
 	b0 := e.browser()
-	if r, _ := b0.do(http.MethodPost, "/admin/invite", url.Values{"token": {tok}, "password": {testPassword}, "confirm": {testPassword}}, nil); r.StatusCode != http.StatusForbidden {
-		t.Fatalf("invite without CSRF: %d", r.StatusCode)
+	if r, body := b0.do(http.MethodPost, "/admin/invite", url.Values{"token": {tok}, "password": {testPassword}, "confirm": {testPassword}}, nil); r.StatusCode != http.StatusForbidden || formToken(body) != tok {
+		t.Fatalf("invite without CSRF: %d, token kept: %v", r.StatusCode, formToken(body) == tok)
 	}
-	// a weak password does not use up the invite
-	if _, r, _ := accept(e, tok, "short"); r.StatusCode != http.StatusBadRequest {
-		t.Fatalf("weak password: %d", r.StatusCode)
+	bm := e.browser() // its own IP: accept's IP signs in more often below than the limiter allows
+	bm.ip = "203.0.113.51"
+	for _, bad := range []string{"short", strings.Repeat("A", 42) + "*"} { // a malformed token is never sent back
+		_, page := bm.get("/admin/invite")
+		r, body := bm.do(http.MethodPost, "/admin/invite", url.Values{"_csrf": {formCSRF(page)}, "token": {bad}, "password": {testPassword}, "confirm": {testPassword}}, nil)
+		if r.StatusCode != http.StatusBadRequest || formToken(body) != "" {
+			t.Fatalf("malformed token %q: %d, form token %q", bad, r.StatusCode, formToken(body))
+		}
 	}
-	b, r, _ := accept(e, tok, "a brand new long passphrase")
+	// a weak password does not use up the invite; the next try uses the token from the form
+	_, r, body := accept(e, tok, "short")
+	if r.StatusCode != http.StatusBadRequest || formToken(body) != tok {
+		t.Fatalf("weak password: %d, token kept: %v", r.StatusCode, formToken(body) == tok)
+	}
+	b, r, _ := accept(e, formToken(body), "a brand new long passphrase")
 	if r.StatusCode != http.StatusSeeOther || !strings.HasPrefix(r.Header.Get("Location"), "/admin/account") {
 		t.Fatalf("accept: %d %s", r.StatusCode, r.Header.Get("Location"))
 	}
@@ -607,8 +626,8 @@ func TestInvites(t *testing.T) {
 	if r, _ := b.get("/admin/videos"); r.StatusCode != http.StatusSeeOther || !strings.Contains(r.Header.Get("Location"), "/admin/account") {
 		t.Fatalf("before 2FA: %d %s", r.StatusCode, r.Header.Get("Location"))
 	}
-	// single use
-	if _, r, body := accept(e, tok, "another long passphrase!"); r.StatusCode != http.StatusBadRequest || !strings.Contains(body, "invite") {
+	// single use; a used token is not sent back
+	if _, r, body := accept(e, tok, "another long passphrase!"); r.StatusCode != http.StatusBadRequest || !strings.Contains(body, "invite") || formToken(body) != "" {
 		t.Fatalf("reused invite: %d", r.StatusCode)
 	}
 	// enrol 2FA, then it cannot be turned off (required for invited users)

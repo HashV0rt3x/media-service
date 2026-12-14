@@ -9,7 +9,7 @@
   <noscript><div class="flash flash-err">{{t "invite.nojs"}}</div></noscript>
   <form method="post" action="/admin/invite" class="form" autocomplete="off">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
-    <input type="hidden" name="token" value="" data-invite-token>
+    <input type="hidden" name="token" value="{{.Token}}" data-invite-token>
     <label>{{t "invite.password"}}<input type="password" name="password" required minlength="12" maxlength="256" autocomplete="new-password" autofocus></label>
     <label>{{t "invite.confirm"}}<input type="password" name="confirm" required minlength="12" maxlength="256" autocomplete="new-password"></label>
     <p class="hint">{{t "account.password_policy"}}</p>

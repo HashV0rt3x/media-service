@@ -424,6 +424,7 @@ func (s *Server) reinviteUser(w http.ResponseWriter, r *http.Request) {
 type inviteView struct {
 	CSRF  string
 	Error string
+	Token string // sent back after a refusal that leaves the link valid, so the form can be sent again
 }
 
 func (s *Server) invitePage(w http.ResponseWriter, r *http.Request) {
@@ -432,10 +433,26 @@ func (s *Server) invitePage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "invite", pd)
 }
 
-func (s *Server) inviteFailed(w http.ResponseWriter, r *http.Request, status int, key string) {
+// inviteFailed shows the form again with the error. With keepToken the posted token, when well
+// formed, goes back into the form: the link arrived in the URL fragment, which the page has already
+// dropped from the address bar, so without it the next try could only fail.
+func (s *Server) inviteFailed(w http.ResponseWriter, r *http.Request, status int, key string, keepToken bool) {
 	pd := s.base(r, "", "invite.title")
-	pd.Data = inviteView{CSRF: s.loginCSRF(s.preToken(w, r)), Error: key}
+	v := inviteView{CSRF: s.loginCSRF(s.preToken(w, r)), Error: key}
+	if tok := r.PostFormValue("token"); keepToken && wellFormedToken(tok) {
+		v.Token = tok
+	}
+	pd.Data = v
 	s.render(w, r, status, "invite", pd)
+}
+
+// wellFormedToken: what randomToken makes, 32 bytes as base64url without padding (43 characters).
+func wellFormedToken(tok string) bool {
+	if len(tok) != 43 {
+		return false
+	}
+	_, err := base64.RawURLEncoding.DecodeString(tok)
+	return err == nil
 }
 
 var errInviteInvalid = errors.New("invite invalid")
@@ -451,7 +468,7 @@ func randomToken() string {
 
 func (s *Server) inviteSubmit(w http.ResponseWriter, r *http.Request) {
 	if !s.validLoginCSRF(r) {
-		s.inviteFailed(w, r, http.StatusForbidden, "err.csrf")
+		s.inviteFailed(w, r, http.StatusForbidden, "err.csrf", true) // e.g. the form stood open too long
 		return
 	}
 	if s.throttled(w, r) {
@@ -459,14 +476,14 @@ func (s *Server) inviteSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	tok := r.PostFormValue("token")
 	pw := r.PostFormValue("password")
-	if len(tok) != 43 { // 32 random bytes, base64url without padding
+	if !wellFormedToken(tok) {
 		s.audit(r, nil, "", "invite.accept", "invite", "", map[string]any{"error": "malformed token"}, false)
-		s.inviteFailed(w, r, http.StatusBadRequest, "invite.err_invalid")
+		s.inviteFailed(w, r, http.StatusBadRequest, "invite.err_invalid", false)
 		return
 	}
 	// The password is checked before the invite is used, so a rejected password keeps the link valid.
 	if CheckPolicy(pw) != nil || pw != r.PostFormValue("confirm") {
-		s.inviteFailed(w, r, http.StatusBadRequest, "invite.err_password")
+		s.inviteFailed(w, r, http.StatusBadRequest, "invite.err_password", true)
 		return
 	}
 	h, err := HashPassword(pw)
@@ -502,7 +519,7 @@ func (s *Server) inviteSubmit(w http.ResponseWriter, r *http.Request) {
 			who = &a
 		}
 		s.audit(r, who, "", "invite.accept", "invite", "", map[string]any{"error": "invalid, used, expired or disabled"}, false)
-		s.inviteFailed(w, r, http.StatusBadRequest, "invite.err_invalid")
+		s.inviteFailed(w, r, http.StatusBadRequest, "invite.err_invalid", false)
 		return
 	}
 	if err != nil {
