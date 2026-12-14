@@ -25,6 +25,35 @@ from finder_e2e import (BASE, BROWSER, EDITOR, MOD, SHOT_CSP, VIEWER, check, fra
 results["browser"] = BROWSER
 
 
+# Contrast of the state of the selected column item: its colour over its own background, composited
+# through the translucent layers down to the first opaque one.
+STATE_CONTRAST = """() => {
+  const s = document.querySelector('.fcols .fci[aria-selected="true"] .fci-state');
+  if (!s) return null;
+  const parse = v => {
+    let m = v.match(/rgba?\\(([^)]+)\\)/);
+    if (m) { const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; }
+    m = v.match(/color\\(srgb ([^)]+)\\)/);
+    if (m) { const p = m[1].split(/[ \\/]+/).filter(Boolean).map(Number); return [p[0] * 255, p[1] * 255, p[2] * 255, p.length > 3 ? p[3] : 1]; }
+    return null;
+  };
+  const over = (t, b) => { const a = t[3] + b[3] * (1 - t[3]); return [0, 1, 2].map(i => (t[i] * t[3] + b[i] * b[3] * (1 - t[3])) / a).concat([a]); };
+  const lum = c => { const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const layers = [];
+  for (let e = s; e; e = e.parentElement) {
+    const bg = parse(getComputedStyle(e).backgroundColor);
+    if (bg && bg[3] > 0) layers.push(bg);
+    if (bg && bg[3] >= 1) break;
+  }
+  let bg = [255, 255, 255, 1];
+  for (let i = layers.length - 1; i >= 0; i--) bg = over(layers[i], bg);
+  const fg = over(parse(getComputedStyle(s).color), bg), x = lum(fg), y = lum(bg);
+  return { text: s.textContent.trim(), color: getComputedStyle(s).color, background: bg.map(Math.round).join(','),
+           row: getComputedStyle(s.closest('.fci')).backgroundColor,
+           ratio: Math.round((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) * 100) / 100 };
+}"""
+
+
 def set_view(page, view, density="comfortable"):
     st = page.evaluate("""([v, d]) => fetch('/admin/account/prefs', {method: 'POST', headers: {'Content-Type': 'application/json',
         'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content}, body: JSON.stringify({view: v, density: d})}).then(r => r.status)""",
@@ -99,6 +128,11 @@ def columns_mouse(page):
     check("a video opens in the preview", c["cols"][1:] == ["Kurs", "Hafta 1"] and c["preview"] == "Hafta video 1", c)
     path = page.eval_on_selector_all('.fcols .fcol .fr[aria-selected="true"]', "els => els.map(e => e.dataset.name)")
     check("the path stays marked", path == ["Kurs", "Hafta 1", "Hafta video 1"], path)
+    for scheme in ("dark", "light"):  # the selected video's state ("Yuklandi") on the solid selection
+        page.emulate_media(color_scheme=scheme)
+        time.sleep(0.35)  # the theme's transitions end
+        r = page.evaluate(STATE_CONTRAST)
+        check(f"a selected item's state is AA ({scheme})", r is not None and r["ratio"] >= 4.5, r)
     col_item(page, "Kurs", "Hafta 2").click()
     wait_cols(page, 3)
     c = cols(page)

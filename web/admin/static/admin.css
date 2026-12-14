@@ -1190,7 +1190,9 @@ dialog h2 { margin-top: 0; }
 .fci-chev .i { width: 16px; height: 16px; }
 /* the column being worked in: solid selection; the columns left of it: the path, quieter */
 #finder .fci[aria-selected="true"] { background: var(--primary); color: var(--on-primary); }
-#finder .fci[aria-selected="true"] :is(.fci-sub, .fci-chev, .fci-icon, .fci-state, .fr-more) { color: var(--on-primary); }
+#finder .fci[aria-selected="true"] :is(.fci-sub, .fci-chev, .fci-icon, .fr-more) { color: var(--on-primary); }
+/* a state keeps its pill colours on the solid selection: the light ones, whose tint is opaque */
+.fci[aria-selected="true"] .fci-state { color-scheme: light; }
 .fcol:not(#finder) .fci[aria-selected="true"] { background: color-mix(in srgb, var(--text) 11%, transparent); }
 .fci-more { padding: var(--sp-3); text-align: center; }
 .fcol-empty { padding: var(--sp-5) var(--sp-3); text-align: center; }
