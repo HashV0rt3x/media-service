@@ -366,6 +366,67 @@ Hali navbatga qo'yilmagan; boshlashdan oldin raqam beriladi va reja tasdiqlanadi
 
 ---
 
+## Qo'shimcha ishlar (follow-up, bosqichlarga kirmaydi)
+
+1–3-bandlar 16–18-bosqichlarni production'ga chiqarishda topildi (2026-12-13, image'lar `sha-108522f`), 4–6-bandlar — 19-bosqich ko'rib chiqishida. Har biri alohida kichik o'zgarish va 19-bosqichga kirmaydi; boshlashdan oldin reja tasdiqlanadi.
+
+### 1. Watchtower va migratsiyalar
+
+**Muammo:** watchtower konteynerlarni Docker API orqali qayta yaratadi: `depends_on` ga amal qilmaydi va bir martalik `migrate` ni ishga tushirmaydi. api'dagi `post-update` hook (`mediactl migrate up`) yangi API ishga tushgandan **keyin** ishlaydi, shu oraliqda yangi kod eski sxema bilan ishlaydi (shuning uchun reliz watchtower to'xtatilib, `docker compose up` bilan qilindi).
+
+**Vazifalar:**
+- API va worker bazadagi sxema o'zlari kutganidan (ichiga joylangan eng yangi migratsiyadan) eski bo'lsa ishga tushmaydi: aniq log yozib, nol bo'lmagan kod bilan chiqadi.
+- Compose'da `migrate` bir martalik service bo'lib qoladi, api va worker unga `depends_on: {condition: service_completed_successfully}` bilan bog'lanadi. Repodagi `docker-compose.yml` va serverdagi compose faylida bu allaqachon bor; `deploy/stack.yml` ham tekshiriladi (Swarm `depends_on` ni bilmaydi, u yerda himoya — sxema tekshiruvi).
+- Rejada hal qilinadi: avtomatik deploy'da migratsiya qayerda ishlaydi. Sxema tekshiruvi bilan migratsiyali watchtower yangilanishida yangi API ishga tushmaydi, `post-update` hook esa ishlamayotgan konteynerda bajarilmaydi. Variantlar: API image'i so'rovlarga javob berishdan oldin `mediactl migrate up` ni Postgres advisory lock bilan bajaradi yoki api/worker watchtower'dan chiqariladi va faqat `docker compose up -d` bilan chiqariladi.
+- Deploy runbook (`docs/deploy.md`): reliz tartibi (migratsiya, keyin api/worker, keyin nginx), watchtower qanday sozlangani (u faqat serverdagi compose faylida, repoda yo'q) va migratsiyali reliz qadamlari.
+
+**Tayyor mezoni:** eski sxemaga qarshi ishga tushirilgan API va worker testda aniq xabar bilan chiqadi; yangi migratsiyali avtomatik deploy lokal stack'da sinalgan va yangi API migratsiyadan oldin hech qachon so'rovlarga javob bermaydi; runbook yangilangan.
+
+### 2. INFRA_TAG uchun alohida texnik xizmat
+
+**Holat:** production'da `INFRA_TAG=sha-2485204` (Postgres 18.7, Loki 3.6.23). `main` dan qurilgan image'larda Loki 3.7.11 (Trivy topgan CVE-2026-85280 tuzatilgan) va yangilangan Alpine paketlari bor. Postgres image'i `postgres:18-alpine` dan quriladi, shuning uchun yangi 18.x minor versiyasi ham kelishi mumkin (`pg_upgrade` kerak emas, faqat qayta ishga tushirish).
+
+**Vazifalar:** Postgres qayta ishga tushadi, shuning uchun ish tungi oynada qilinadi (ijro trafigi faqat kunduzi): avval `pg_dump -Fc` backup (hajmi > 0) va `.env` nusxasi, keyin `INFRA_TAG` yangilanib `postgres`, `pg-backup` va `loki` qayta yaratiladi. Orqaga qaytarish — eski teg.
+
+**Tayyor mezoni:** production yangi `INFRA_TAG` da; Postgres healthy (versiyasi PROGRESS'ga yozilgan), Loki tayyor va loglarni qabul qilyapti; qayta ishga tushirishdan keyin api/worker loglarida xato yo'q.
+
+### 3. Reliz test videosini o'chirish
+
+Demo tenant'dagi "release-check 1080p (Phase 16-18)" (`ff408229-0567-4309-acb5-a4cbff67d495`, manbasi 101,6 MB) 2026-12-13 dagi reliz tekshiruvida yuklangan. Kerak bo'lmay qolganda o'chiriladi: admin panelda yoki Demo kaliti bilan `DELETE /v1/videos/ff408229-0567-4309-acb5-a4cbff67d495`.
+
+### 4. Kirish cheklovi: hisob va IP bo'yicha
+
+**Muammo:** kirish, 2FA kodi va taklifni qabul qilish faqat IP bo'yicha cheklangan: 10 ta urinish, keyin har 90 soniyada bittadan, muvaffaqiyatli urinishlar ham sanaladi (jarayon xotirasida). Bitta NAT ortidagi maktab yoki ofisda bir necha kishi parolni xato tersa, hamma kutib qoladi; ko'p IP'dan bitta hisobga qilingan urinishlar esa hisob bo'yicha cheklanmaydi.
+
+**Vazifalar:**
+- Ikki cheklov birga ishlaydi:
+  - hisob bo'yicha (kichik harfli e-mail; mavjud bo'lmagan e-mail ham xuddi shunday sanaladi, javob va vaqt bir xil — hisob borligi oshkor bo'lmaydi): faqat muvaffaqiyatsiz urinishlar sanaladi, blok vaqtinchalik (daqiqalar), doimiy emas; 2FA kodi uchun hisob bo'yicha alohida cheklov;
+  - IP bo'yicha yuqoriroq chegara — NAT ortidagi maktab va ofislar uchun; taklifni qabul qilish shu IP cheklovida qoladi (token tasodifiy).
+- Chegaralar env'dan sozlanadi, standart qiymatlar hujjatlashtiriladi.
+- 429 javobi va `Retry-After` hozirgidek; audit'dagi `login.rate_limited` yozuvida qaysi cheklov ishlagani (hisob yoki IP) ko'rinadi.
+- Rejada hal qilinadi: cheklovlar jarayon xotirasida qoladimi (bir nechta api nusxasida N×) yoki Postgres'ga ko'chadimi.
+- Testlar (soat almashtiriladi): bitta IP'dan ko'p hisob yuqori IP chegarasigacha o'tadi; ko'p IP'dan bitta hisob hisob chegarasida to'xtaydi; mavjud va mavjud bo'lmagan e-mail bir xil javob oladi; to'g'ri parol bilan kirish hisob hisoblagichini oshirmaydi; 2FA va taklif yo'llari.
+
+**Tayyor mezoni:** yuqoridagi testlar o'tadi; env o'zgaruvchilari va standart qiymatlar hujjatda; ADR yozilgan.
+
+### 5. `main` tarixining hajmi (qayd etildi, hozir qayta yozilmaydi)
+
+**Holat:** `main` ning yangi kloni `git gc --prune=now` dan keyin `size-pack` 260,99 MiB (2026-12-14, `108522f`). Shundan 254 MiB — 10–17-bosqichlarda commit qilingan PNG skrinshotlar: 235 MiB i `docs/admin-screenshots/v2` va `v2-preview` da; 173 MiB i faqat tarixda (keyin almashtirilgan yoki o'chirilgan versiyalar), 81 MiB i hozir ham daraxtda. Kod va `testdata` videolari birgalikda ~7 MiB. 19-bosqich bu hajmga deyarli qo'shmaydi (push ~1 MiB): skrinshotlarning to'liq to'plami CI artifact'i, git'da faqat 8 ta asosiy sahna (WebP).
+
+**Qaror (egasi, 2026-12-14):** `main` tarixi hozir qayta yozilmaydi, faqat qayd etiladi. Keyinroq kerak bo'lsa — alohida reja bilan: qayta yozish force-push talab qiladi, barcha klonlar va ochiq branch'lar qaytadan olinadi yoki rebase qilinadi.
+
+### 6. Pleyer QoE: tark etilayotgan sahifaning xatolari
+
+**Muammo:** embed pleyer hls.js'ning har bir xatosini QoE beacon'iga yozadi (`web/embed/player.js`: hls.js `ERROR` handler'i `qoe.errors` ga qo'shadi) va beacon'ni `pagehide` da ham yuboradi. Safari (WebKit) yoki Firefox'da playlist yoki segment yuklanayotganda sahifani tark etgan tomoshabin ijroda bo'lmagan bitta-ikkita non-fatal `networkError` yuboradi: brauzer tark etilayotgan sahifaning yuklamalarini bekor qiladi, hls.js esa buni tarmoq xatosi deb biladi. Ular `media_qoe_errors_total` ni va dashboard'dagi "Player errors" panelini ifloslaydi; `PlayerFatalErrors` alert'i faqat fatal xatolarni sanaydi. 19-bosqich ko'rib chiqishida topildi.
+
+**Vazifa:** sahifa tark etilayotganda bekor qilingan yuklamalarning (status 0) xatolari oxirgi beacon'ga kirmaydi; haqiqiy tarmoq xatolari (masalan, segment 404 yoki 5xx) hozirgidek sanaladi.
+
+**Qachon:** 19-bosqich `main` ga merge qilinib, barqaror ishlagandan keyin; alohida kichik branch va PR'da, chunki o'zgarish barcha tenantlarning ommaviy embed pleyeriga tegadi (egasi, 2026-12-14).
+
+**Tayyor mezoni:** Chrome, Firefox va WebKit'da playlist ochiq ushlab turilganda sahifadan chiqqan tomoshabinning beacon'ida bunday xato yo'q (e2e, deterministik); haqiqiy tarmoq xatosi hamon sanaladi; `player_e2e` va `hls_lock_e2e` o'tadi.
+
+---
+
 ## Ishlash bo'yicha maslahatlar
 
 1. Ishni boshlashdan oldin `docs/ARCHITECTURE.md` ni o'qing.

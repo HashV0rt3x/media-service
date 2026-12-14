@@ -134,6 +134,88 @@ Use `export PATH=$HOME/.local/go/bin:$HOME/go/bin:$PATH` and `make DOCKER=podman
     specs and are shown in English in both languages (translating them needs Uzbek fields in
     the specs — say if you want that). The docs-e2e CI job has never run on GitHub (item 2).
 
+## Follow-ups (not part of a phase)
+
+Items 1–3 were found during the Phase 16–18 production release (2026-12-13, images
+`sha-108522f`), items 4–6 in the Phase 19 review. Each is a small separate change and not
+part of Phase 19; its plan is approved first, as for a phase. The ROADMAP lists them under
+"Qo'shimcha ishlar".
+
+1. **Watchtower + migrations** — open. Watchtower recreates containers through the Docker API: it
+   ignores `depends_on`, never runs the one-shot `migrate`, and the api `post-update` hook
+   (`mediactl migrate up`) runs only after the new API has started, so new code briefly runs on
+   the old schema (the release therefore used `docker compose up` with watchtower stopped).
+   - API and worker refuse to start when the database schema is older than the newest migration
+     they embed (clear log line, non-zero exit).
+   - Compose keeps `migrate` as a one-shot that api and worker wait for with
+     `depends_on: {condition: service_completed_successfully}`; the repo's `docker-compose.yml`
+     and the production compose already do this. Check `deploy/stack.yml` too: Swarm ignores
+     `depends_on`, so the schema check is the guard there.
+   - To decide in the plan: where migrations run on an auto-deploy. With the schema check, a
+     watchtower update that carries a migration leaves the new API refusing to start, and the
+     `post-update` hook cannot exec into a container that is not running. Options: the api image
+     runs `mediactl migrate up` under a Postgres advisory lock before serving, or api/worker
+     leave watchtower and are released only with `docker compose up -d`.
+   - Deploy runbook (`docs/deploy.md`): release order (migrate, then api/worker, then nginx), the
+     watchtower setup (it exists only in the server's compose file, not in the repo) and the
+     steps for a release with migrations.
+   - Done when: API and worker started against an older schema exit with the message (test); an
+     auto-deploy that carries a new migration, tried on a local stack, never serves the new API
+     before the migration has run; the runbook is updated.
+2. **INFRA_TAG maintenance** — open. Production runs `INFRA_TAG=sha-2485204` (Postgres 18.7,
+   Loki 3.6.23). Images from `main` carry Loki 3.7.11 (fixes CVE-2026-85280, found by the Trivy
+   gate) and refreshed Alpine packages; the Postgres image is built from `postgres:18-alpine`,
+   so it may also bring a newer 18.x minor (no `pg_upgrade`, only a restart). Postgres restarts,
+   so: a night window (playback traffic is daytime only), `pg_dump -Fc` (size > 0) and a copy of
+   `.env` first, then set `INFRA_TAG` and recreate `postgres`, `pg-backup` and `loki`; rollback
+   is the old tag.
+   - Done when: production runs the new `INFRA_TAG`; Postgres is healthy (version noted here),
+     Loki is ready and receives logs, and api/worker log no errors after the restart.
+3. **Release test video** — open. Demo tenant, "release-check 1080p (Phase 16-18)"
+   (`ff408229-0567-4309-acb5-a4cbff67d495`, 101.6 MB source), uploaded on 2026-12-13 by the
+   release check. Delete it when no longer needed: in the admin panel, or with
+   `DELETE /v1/videos/ff408229-0567-4309-acb5-a4cbff67d495` and the Demo key.
+4. **Login limits per account and per IP** — open (Phase 19 review, 2026-12-13). Sign-in, the
+   2FA code and invite acceptance are limited per IP only (10 attempts, then one per 90 s,
+   successful ones counted too, in process memory). A school or office behind one NAT address
+   shares that bucket, and guesses at one account from many addresses are not limited per
+   account.
+   - Two limits together. Per account (lower-cased email; an unknown email counts the same way,
+     with the same answer and timing, so the limit does not reveal whether an account exists):
+     failed attempts only, a temporary block of minutes, never permanent; the 2FA code gets its
+     own per-account limit. Per IP: a higher limit, for schools and offices behind NAT; invite
+     acceptance stays on it (the token is random).
+   - Limits come from env, defaults are documented. 429 and `Retry-After` as today; the
+     `login.rate_limited` audit entry says which limit tripped (account or IP).
+   - To decide in the plan: keep the limits in process memory (N× with N api replicas) or move
+     them to Postgres.
+   - Done when: Go tests with a fake clock show many accounts from one IP passing up to the IP
+     limit, one account from many IPs stopping at the account limit, known and unknown emails
+     getting the same answer, a correct sign-in not counting against the account, and the 2FA
+     and invite paths; env variables and defaults are documented; an ADR is written.
+5. **`main`'s history size** — noted; no rewrite now (owner, 2026-12-14). A fresh clone of
+   `main` (`108522f`) after `git gc --prune=now`: `size-pack` 260.99 MiB, of which 254 MiB are
+   PNG screenshots committed in Phases 10–17: 235 MiB in `docs/admin-screenshots/v2` and
+   `v2-preview`; 173 MiB only in the history (versions later replaced or deleted), 81 MiB still
+   in the tree. Code and the `testdata` videos together are about 7 MiB. Phase 19 adds almost
+   nothing (its push is about 1 MiB): the full screenshot set is a CI artifact, git keeps eight
+   key scenes in WebP. A rewrite, if wanted later, gets its own plan: it needs a force-push, and
+   every clone and open branch is fetched again or rebased.
+6. **QoE beacon of a page being left** — open; after Phase 19 is merged and stable, on its own
+   small branch and PR, since it changes every tenant's public embed player (owner, 2026-12-14).
+   The embed counts every hls.js error in its QoE beacon (`web/embed/player.js`: the hls.js
+   `ERROR` handler pushes into `qoe.errors`) and also sends the beacon on `pagehide`. A viewer
+   who leaves a page in Safari or Firefox while a playlist or segment is loading reports one or
+   two non-fatal `networkError`s that playback never had: the browser cancels the loads of the
+   page being left, and hls.js takes that for a network error. They inflate
+   `media_qoe_errors_total` and the dashboard's "Player errors" panel; the `PlayerFatalErrors`
+   alert counts fatal errors only. Found in the Phase 19 review.
+   - Errors of loads cancelled while the page is being left (status 0) stay out of the last
+     beacon; real network errors (a segment 404 or 5xx) are counted as today.
+   - Done when: in Chrome, Firefox and WebKit a viewer who leaves while a playlist is held open
+     sends no such error (e2e, deterministic); a real network error is still counted;
+     `player_e2e` and `hls_lock_e2e` pass.
+
 ## Decisions log
 
 - Work happens on branch `feat/roadmap`; `main` only has the initial docs commit. Phase 10
