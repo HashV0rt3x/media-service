@@ -35,6 +35,18 @@ WORKER = os.environ.get("E2E_WORKER", "1") == "1"  # e2e/run_admin_stack.sh: a w
 results = {"browser": BROWSER, "checks": {}}
 
 
+def goto(page, url):
+    """Opens url and loads every font face its text needs before going on. The extra subsets
+    (latin-ext, cyrillic-ext) load when a page first holds their characters (the tracks tab's
+    language lists: Azərbaycanca, Қазақша), and Firefox starts that download only after the load
+    event; leaving the page before it ends cuts it, and Firefox logs a console error
+    (NS_BINDING_ABORTED) that a user never notices. document.fonts.load() asks for the faces at
+    once and resolves when they are in."""
+    page.goto(url)
+    page.evaluate("""() => Promise.all(['400 16px Inter', "600 16px 'Space Grotesk'"].map(f =>
+        document.fonts.load(f, document.documentElement.textContent))).then(() => document.fonts.ready).then(() => true)""")
+
+
 def check(name, ok, detail=""):
     record(results, name, ok, detail)
     print(f"# {'ok  ' if ok else 'FAIL'} [{BROWSER}] {name} {detail}", file=sys.stderr, flush=True)
@@ -86,17 +98,17 @@ def main():
         page.fill("input[name=password]", PASSWORD)
         page.click("button[type=submit]")
         page.wait_for_url(f"{BASE}/admin/**")
-        page.goto(f"{BASE}/admin/videos")
+        goto(page, f"{BASE}/admin/videos")
         tid = page.locator("select[name=tenant] option", has_text=TENANT).first.get_attribute("value")
 
         dest = f"tillar-{BROWSER}-{int(time.time())}"
-        page.goto(f"{BASE}/admin/videos?tenant={tid}")
+        goto(page, f"{BASE}/admin/videos?tenant={tid}")
         page.locator("details.pop").first.locator("summary").click()
         page.fill("form[action='/admin/folders'] input[name=name]", dest)
         page.click("form[action='/admin/folders'] button[type=submit]")
         page.wait_for_selector(f'#finder .fr-folder[data-name="{dest}"]')
         dest_id = page.get_attribute(f'#finder .fr-folder[data-name="{dest}"]', "data-id")
-        page.goto(f"{BASE}/admin/videos?tenant={tid}&folder={dest_id}")
+        goto(page, f"{BASE}/admin/videos?tenant={tid}&folder={dest_id}")
         page.click(f".page-actions a[href*='/admin/upload'][href*='folder={dest_id}']")
         page.wait_for_url("**/admin/upload?**")
 
@@ -135,13 +147,13 @@ def main():
         # the tracks tab of each video shows what was attached
         vid1 = page.get_attribute("#queue-list li[data-path$='1-dars.mp4']", "data-video-id")
         vid2 = page.get_attribute("#queue-list li[data-path$='2-dars.mp4']", "data-video-id")
-        page.goto(f"{BASE}/admin/videos/{vid1}?tab=tracks")
+        goto(page, f"{BASE}/admin/videos/{vid1}?tab=tracks")
         subs = page.locator("#subtitle-tracks .track").evaluate_all("ls => ls.map(l => l.dataset.language).sort()")
         check("1-dars: uz and ru subtitles attached", subs == ["ru", "uz"], str(subs))
         audio_ok, langs = False, []
         end = time.time() + 90
         while time.time() < end:  # the extra audio is encoded after the video is transcoded
-            page.goto(f"{BASE}/admin/videos/{vid1}?tab=tracks")
+            goto(page, f"{BASE}/admin/videos/{vid1}?tab=tracks")
             langs = page.locator("#audio-tracks .track").evaluate_all(
                 "ls => ls.map(l => l.dataset.language + ':' + l.querySelector('.badge:not(.badge-ready), .badge-ready').textContent.trim())")
             if any(x.startswith("ru:") for x in langs) and (not WORKER or page.locator("#audio-tracks .track[data-language=ru] .badge-ready").count()):
@@ -153,7 +165,7 @@ def main():
         else:  # nothing transcodes here: the language is attached and waits for the worker
             check("1-dars: the ru.m4a is attached as an audio language", audio_ok, str(langs))
         shot(f"sidecar-tracks-tab-{BROWSER}")
-        page.goto(f"{BASE}/admin/videos/{vid2}?tab=tracks")
+        goto(page, f"{BASE}/admin/videos/{vid2}?tab=tracks")
         subs2 = page.locator("#subtitle-tracks .track").evaluate_all("ls => ls.map(l => l.dataset.language).sort()")
         check("2-dars: uz (WebVTT) and code-less en subtitles attached", subs2 == ["en", "uz"], str(subs2))
 
