@@ -101,6 +101,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"err.logo":     "Logotipni saqlab boʻlmadi (faqat PNG, ≤ 2 MB, ≤ 2048×2048; parametrlarni tekshiring).",
 		"err.password": "Parol oʻzgartirilmadi: joriy parol notoʻgʻri, yangi parol juda qisqa yoki tasdiq mos emas.",
 		"err.totp":     "Kod yoki parol notoʻgʻri.",
+		"err.rate":     "Juda koʻp urinish. Birozdan keyin qayta urinib koʻring.",
 
 		"ok.saved": "Saqlandi.", "ok.created": "Yaratildi.", "ok.revoked": "Kalit bekor qilindi.", "ok.deleted": "Oʻchirildi.",
 		"ok.retried": "Qayta transkodlash navbatga qoʻyildi.", "ok.resent": "Qayta yuborish navbatga qoʻyildi.",
@@ -298,6 +299,7 @@ var messages = map[string]map[string]string{ // #nosec G101
 		"err.logo":     "Logo not saved (PNG only, ≤ 2 MB, ≤ 2048×2048; check the parameters).",
 		"err.password": "Password not changed: wrong current password, new password too short, or confirmation mismatch.",
 		"err.totp":     "Wrong code or password.",
+		"err.rate":     "Too many attempts. Please try again later.",
 
 		"ok.saved": "Saved.", "ok.created": "Created.", "ok.revoked": "Key revoked.", "ok.deleted": "Deleted.",
 		"ok.retried": "Transcoding re-queued.", "ok.resent": "Resend queued.",

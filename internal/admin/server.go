@@ -379,7 +379,7 @@ var flashKeys = map[string]bool{
 	"ok.invite_accepted": true, "err.email_taken": true, "err.last_admin": true, "err.self": true,
 	"err.folder_name": true, "err.folder_exists": true, "err.folder_depth": true, "err.folder_cycle": true,
 	"err.invalid": true, "err.source_missing": true, "err.state": true, "err.session_expired": true,
-	"err.2fa_required": true, "err.logo": true, "err.password": true, "err.totp": true,
+	"err.2fa_required": true, "err.logo": true, "err.password": true, "err.totp": true, "err.rate": true,
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page string, pd pageData) {

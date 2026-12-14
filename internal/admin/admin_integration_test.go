@@ -538,6 +538,84 @@ func TestTwoFactor(t *testing.T) {
 	}
 }
 
+// TestDisable2FAGuarded: turning 2FA off is guarded as sign-in is: a code works once, wrong answers
+// count towards the account lockout (which ends the session), and the IP's attempt budget applies.
+func TestDisable2FAGuarded(t *testing.T) {
+	enable := func(t *testing.T, e *env, b *browser) string {
+		t.Helper()
+		_, page := b.post("/admin/account/2fa/start", nil)
+		m := keyRe.FindStringSubmatch(page)
+		if m == nil {
+			t.Fatal("no TOTP key shown")
+		}
+		secret := strings.ReplaceAll(m[1], " ", "")
+		code, _ := admin.TOTPCode(secret, e.clock.now())
+		if r, _ := b.post("/admin/account/2fa/confirm", url.Values{"code": {code}}); !strings.Contains(r.Header.Get("Location"), "ok.2fa_on") {
+			t.Fatalf("enable: %s", r.Header.Get("Location"))
+		}
+		return secret
+	}
+	disable := func(t *testing.T, b *browser, password, code string) string {
+		t.Helper()
+		r, _ := b.post("/admin/account/2fa/disable", url.Values{"password": {password}, "code": {code}})
+		return r.Header.Get("Location")
+	}
+	enabled := func(e *env) bool {
+		a, _ := e.q.GetAdminByEmail(context.Background(), "ops@example.uz")
+		return a.TotpEnabled
+	}
+
+	t.Run("replay and lockout", func(t *testing.T) {
+		e := newEnv(t, func(c *admin.Config) { c.LockoutFailures = 3; c.LockoutDuration = 15 * time.Minute })
+		e.createAdmin("ops@example.uz")
+		b := e.browser()
+		b.login("ops@example.uz", testPassword)
+		secret := enable(t, e, b)
+		// the code that just turned 2FA on cannot turn it off (same time step)
+		used, _ := admin.TOTPCode(secret, e.clock.now())
+		if loc := disable(t, b, testPassword, used); !strings.Contains(loc, "err.totp") || !enabled(e) {
+			t.Fatalf("replayed code: %s, 2FA on: %v", loc, enabled(e))
+		}
+		// two wrong passwords more make three failures: the account locks and the session ends
+		e.clock.add(time.Minute)
+		fresh, _ := admin.TOTPCode(secret, e.clock.now())
+		for range 2 {
+			if loc := disable(t, b, "not the password", fresh); !strings.Contains(loc, "err.totp") {
+				t.Fatalf("wrong password: %s", loc)
+			}
+		}
+		if r, _ := b.get("/admin/account"); r.StatusCode != http.StatusSeeOther || !strings.HasPrefix(r.Header.Get("Location"), "/admin/login") {
+			t.Fatalf("session after the lockout: %d %s", r.StatusCode, r.Header.Get("Location"))
+		}
+		if a, _ := e.q.GetAdminByEmail(context.Background(), "ops@example.uz"); a.LockedUntil == nil || !a.TotpEnabled {
+			t.Fatalf("locked: %v, 2FA on: %v", a.LockedUntil != nil, a.TotpEnabled)
+		}
+		if acts := e.auditActions(); !contains(acts, "account.locked") || !contains(acts, "login.failure") {
+			t.Fatalf("audit: %v", acts)
+		}
+	})
+
+	t.Run("attempt budget of the IP", func(t *testing.T) {
+		e := newEnv(t, func(c *admin.Config) { c.LockoutFailures = 1000 })
+		e.createAdmin("ops@example.uz")
+		b := e.browser()
+		b.login("ops@example.uz", testPassword) // one attempt of the IP's ten
+		secret := enable(t, e, b)
+		e.clock.add(time.Minute)
+		code, _ := admin.TOTPCode(secret, e.clock.now())
+		for range 9 {
+			disable(t, b, "not the password", code)
+		}
+		if loc := disable(t, b, testPassword, code); !strings.Contains(loc, "err.rate") || !enabled(e) || b.last.Header.Get("Retry-After") == "" {
+			t.Fatalf("over the budget: %s, 2FA on: %v, Retry-After %q", loc, enabled(e), b.last.Header.Get("Retry-After"))
+		}
+		b.ip = "203.0.113.77" // another IP has its own budget
+		if loc := disable(t, b, testPassword, code); !strings.Contains(loc, "ok.2fa_off") || enabled(e) {
+			t.Fatalf("from another IP: %s", loc)
+		}
+	})
+}
+
 func TestRequire2FAConfig(t *testing.T) {
 	e := newEnv(t, func(c *admin.Config) { c.Require2FA = true })
 	e.createAdmin("ops@example.uz")

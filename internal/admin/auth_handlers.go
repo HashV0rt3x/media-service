@@ -48,10 +48,19 @@ func (s *Server) loginFailed(w http.ResponseWriter, r *http.Request, status int,
 // maxEmailLen is the longest e-mail address sign-in reads (RFC 5321 path limit).
 const maxEmailLen = 254
 
+// overLimit takes one attempt from the client IP's budget for guessing secrets (sign-in, the 2FA
+// code, invites, turning 2FA off: one budget), and sets Retry-After when there is none left.
+func (s *Server) overLimit(w http.ResponseWriter, r *http.Request) bool {
+	ok, wait := s.loginLimit.Allow("ip:" + ClientIP(r.Context()))
+	if !ok {
+		w.Header().Set("Retry-After", itoa(int(wait.Seconds())+1))
+	}
+	return !ok
+}
+
 // throttled applies the per-IP login limiter.
 func (s *Server) throttled(w http.ResponseWriter, r *http.Request) bool {
-	if ok, wait := s.loginLimit.Allow("ip:" + ClientIP(r.Context())); !ok {
-		w.Header().Set("Retry-After", itoa(int(wait.Seconds())+1))
+	if s.overLimit(w, r) {
 		email := strings.ToLower(strings.TrimSpace(r.PostFormValue("email")))
 		if len(email) > maxEmailLen { // anyone can send it: the audit log keeps only what sign-in would read
 			email = ""
@@ -355,7 +364,8 @@ func (s *Server) confirm2FA(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/admin/account", "ok.2fa_on")
 }
 
-// disable2FA needs the password and a current code.
+// disable2FA needs the password and a current code, guarded as at sign-in: the IP's attempt budget,
+// wrong answers count towards the account lockout (which ends every session), and a code works once.
 func (s *Server) disable2FA(w http.ResponseWriter, r *http.Request) {
 	sess, _ := sessionFrom(r.Context())
 	a := sess.Admin
@@ -364,11 +374,28 @@ func (s *Server) disable2FA(w http.ResponseWriter, r *http.Request) {
 		redirect(w, r, "/admin/account", "err.2fa_required")
 		return
 	}
+	if s.overLimit(w, r) {
+		s.audit(r, &a, "", "2fa.disable", "admin", a.ID, map[string]any{"reason": "rate_limited"}, false)
+		redirect(w, r, "/admin/account", "err.rate")
+		return
+	}
+	if !a.TotpEnabled {
+		s.audit(r, &a, "", "2fa.disable", "admin", a.ID, map[string]any{"reason": "not_enabled"}, false)
+		redirect(w, r, "/admin/account", "err.totp")
+		return
+	}
 	pwOK, _ := VerifyPassword(r.PostFormValue("password"), hashOf(a))
 	secret, err := s.Sealer.Open(a.TotpSecretEnc, "admin-totp:"+a.ID)
-	_, codeOK := VerifyTOTP(secret, r.PostFormValue("code"), s.Now())
-	if !a.TotpEnabled || err != nil || !pwOK || !codeOK {
+	step, codeOK := VerifyTOTP(secret, r.PostFormValue("code"), s.Now())
+	if err != nil || !pwOK || !codeOK {
 		s.audit(r, &a, "", "2fa.disable", "admin", a.ID, nil, false)
+		s.recordFailure(r, a, "2fa_disable")
+		redirect(w, r, "/admin/account", "err.totp")
+		return
+	}
+	if n, err := s.q.UseAdminTOTPStep(r.Context(), db.UseAdminTOTPStepParams{ID: a.ID, Step: step}); err != nil || n == 0 {
+		s.audit(r, &a, "", "2fa.disable", "admin", a.ID, map[string]any{"reason": "replay"}, false)
+		s.recordFailure(r, a, "2fa_disable_replay")
 		redirect(w, r, "/admin/account", "err.totp")
 		return
 	}
