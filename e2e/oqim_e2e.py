@@ -444,7 +444,7 @@ COPY_STATE = """() => {
   const rgb = v => v.match(/[\\d.]+/g).slice(0, 3).map(Number);
   const lum = c => { const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
   const x = lum(rgb(cs.color)), y = lum(rgb(cs.backgroundColor));
-  return { label: b.textContent.trim(), cls: b.className, bg: cs.backgroundColor, status: document.getElementById('copy-status').textContent,
+  return { label: b.textContent.trim(), cls: b.className, color: cs.color, bg: cs.backgroundColor, status: document.getElementById('copy-status').textContent,
            selected: String(getSelection()).trim(), copied: window.__copied || [], ratio: Math.round((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) * 100) / 100 };
 }"""
 
@@ -483,11 +483,13 @@ def secret_copy(br, watch):
     page.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException('denied', 'NotAllowedError')); }")
     page.click('.secret-box [data-copy="#new-key"]')
     wait_js(page, "/belgilandi/.test(document.getElementById('copy-status').textContent)", timeout=5)
+    time.sleep(0.35)  # the button's colours change with a transition (--dur)
     got = page.evaluate(COPY_STATE)
     got.pop("copied")
     selected = got.pop("selected") == key
     check("copy refused: the button says so, the key is selected for Ctrl+C",
-          got["label"] == "Nusxalab boʻlmadi" and "copy-failed" in got["cls"] and selected and got["ratio"] >= 4.5, {"selected": selected, **got})
+          got["label"] == "Nusxalab boʻlmadi" and "copy-failed" in got["cls"] and selected and got["color"] == "rgb(153, 27, 27)"
+          and got["ratio"] >= 4.5, {"selected": selected, **got})
     ctx.close()
 
 
