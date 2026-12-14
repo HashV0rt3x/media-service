@@ -402,6 +402,23 @@ func TestLoginRateLimitPerIP(t *testing.T) {
 	if b.last.Header.Get("Retry-After") == "" {
 		t.Fatal("no Retry-After")
 	}
+	// The refusals are audited with the address sign-in would read, never more than that: a
+	// megabyte "e-mail" from a throttled IP leaves no megabyte in the log (or the overview).
+	huge := strings.Repeat("x", 1<<20) + "@example.uz"
+	if r := b.login(huge, "nope nope nope"); r.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("huge e-mail: %d", r.StatusCode)
+	}
+	rows, err := e.pool.Query(context.Background(), `SELECT admin_email FROM admin_audit_log WHERE action = 'login.rate_limited' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	emails, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(emails) != 4 || emails[0] != "ops@example.uz" || emails[3] != "" {
+		t.Fatalf("audited addresses: %d rows, first %.40q, last %d bytes", len(emails), emails[0], len(emails[len(emails)-1]))
+	}
 	// Even the correct password is throttled from this IP; another IP still works.
 	if r := b.login("ops@example.uz", testPassword); r.StatusCode != 429 {
 		t.Fatalf("throttled ip: %d", r.StatusCode)

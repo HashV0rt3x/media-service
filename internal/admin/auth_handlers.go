@@ -45,11 +45,18 @@ func (s *Server) loginFailed(w http.ResponseWriter, r *http.Request, status int,
 	s.render(w, r, status, "login", pd)
 }
 
+// maxEmailLen is the longest e-mail address sign-in reads (RFC 5321 path limit).
+const maxEmailLen = 254
+
 // throttled applies the per-IP login limiter.
 func (s *Server) throttled(w http.ResponseWriter, r *http.Request) bool {
 	if ok, wait := s.loginLimit.Allow("ip:" + ClientIP(r.Context())); !ok {
 		w.Header().Set("Retry-After", itoa(int(wait.Seconds())+1))
-		s.audit(r, nil, strings.ToLower(strings.TrimSpace(r.PostFormValue("email"))), "login.rate_limited", "", "", nil, false)
+		email := strings.ToLower(strings.TrimSpace(r.PostFormValue("email")))
+		if len(email) > maxEmailLen { // anyone can send it: the audit log keeps only what sign-in would read
+			email = ""
+		}
+		s.audit(r, nil, email, "login.rate_limited", "", "", nil, false)
 		s.loginFailed(w, r, http.StatusTooManyRequests, "", "login.err_rate")
 		return true
 	}
@@ -66,7 +73,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	email := strings.ToLower(strings.TrimSpace(r.PostFormValue("email")))
 	pw := r.PostFormValue("password")
-	if len(email) > 254 || len(pw) > MaxPasswordLen*4 {
+	if len(email) > maxEmailLen || len(pw) > MaxPasswordLen*4 {
 		s.loginFailed(w, r, http.StatusUnauthorized, "", "login.err_invalid")
 		return
 	}
