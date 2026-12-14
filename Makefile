@@ -94,8 +94,9 @@ build: ## Build all binaries into ./bin
 	$(GO) build -trimpath -o bin/ ./cmd/...
 
 .PHONY: test
-test: ## Unit tests (+ integration tests when TEST_DATABASE_URL is set)
+test: ## Unit tests (+ integration tests when TEST_DATABASE_URL is set) and the e2e scripts' own unit tests
 	TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(GO) test -race -count=1 ./...
+	python3 -I -m unittest discover -s e2e -p '*_test.py'
 
 .PHONY: test-integration
 test-integration: .env engine ## Start Postgres and run all tests against it

@@ -18,6 +18,8 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from e2e_results import record
+
 BASE = os.environ.get("MEDIA_BASE_URL", "http://localhost:8000").rstrip("/")
 SHOTS = os.environ.get("E2E_SHOTS", "/shots")
 PAGE_FILE = os.environ.get("E2E_PAGE", "/docs-site/integration.html")
@@ -31,7 +33,7 @@ failures = []
 
 
 def check(name, ok, detail=""):
-    results["checks"][name] = {"ok": bool(ok), "detail": detail}
+    record(results, name, ok, detail)
     if not ok:
         failures.append(f"{name}: {detail}")
 

@@ -21,6 +21,8 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+from e2e_results import record
+
 BROWSER = os.environ.get("E2E_BROWSER", "chrome")
 BASE = os.environ.get("MEDIA_BASE_URL", "https://localhost:9443").rstrip("/")
 EMAIL, PASSWORD = os.environ["ADMIN_EMAIL"], os.environ["ADMIN_PASSWORD"]
@@ -34,7 +36,7 @@ results = {"browser": BROWSER, "checks": {}}
 
 
 def check(name, ok, detail=""):
-    results["checks"][name] = {"ok": bool(ok), "detail": detail}
+    record(results, name, ok, detail)
     print(f"# {'ok  ' if ok else 'FAIL'} [{BROWSER}] {name} {detail}", file=sys.stderr, flush=True)
 
 

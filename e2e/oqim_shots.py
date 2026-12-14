@@ -29,6 +29,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+from e2e_results import record
 from finder_e2e import BASE, BROWSER, PASSWORD, SHOT_CSP, wait_js
 from v3_preview_shots import gallery_ready, prefs, serve_media, visible_images_loaded
 
@@ -47,7 +48,7 @@ results = {"browser": BROWSER, "shots": [], "checks": {}, "errors": []}
 
 
 def check(name, ok, detail=""):
-    results["checks"][name] = {"ok": bool(ok), "detail": str(detail)[:400]}
+    record(results, name, ok, str(detail)[:400])
     print(f"# {'ok  ' if ok else 'FAIL'} [{BROWSER}] {name} {str(detail)[:300] if not ok else ''}", file=sys.stderr, flush=True)
 
 

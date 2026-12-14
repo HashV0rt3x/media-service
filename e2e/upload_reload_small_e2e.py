@@ -27,6 +27,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+from e2e_results import record
 from upload_manager_e2e import BASE, BROWSER, EDITOR, PASSWORD, SHOT_CSP, finished, new_folder, wait_js, wait_widget
 
 KURS = os.path.join(os.environ.get("E2E_FIXTURE", "/fixture"), "Kurs")
@@ -58,7 +59,7 @@ results = {"browser": BROWSER, "checks": {}}
 
 
 def check(name, ok, detail=""):
-    results["checks"][name] = {"ok": bool(ok), "detail": str(detail)}
+    record(results, name, ok, str(detail))
     print(f"# {'ok  ' if ok else 'FAIL'} [{BROWSER}] {name} {detail}", file=sys.stderr, flush=True)
 
 
