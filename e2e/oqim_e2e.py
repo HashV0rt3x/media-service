@@ -449,9 +449,15 @@ COPY_STATE = """() => {
 }"""
 
 
+# Its own client address: the three browsers share one stack, and without it this sign-in would be
+# the twelfth from the proxy's address, over the budget of ten (server.go loginLimit).
+COPY_IP = {"X-Real-IP": {"chrome": "198.51.100.41", "firefox": "198.51.100.42", "webkit": "198.51.100.43"}[BROWSER]}
+
+
 def secret_copy(br, watch):
     """A new API key (shown once): the copy button shows and announces what happened, both ways."""
-    ctx = br.new_context(viewport={"width": 1440, "height": 920}, ignore_https_errors=True, locale="uz-UZ")
+    ctx = br.new_context(viewport={"width": 1440, "height": 920}, ignore_https_errors=True, locale="uz-UZ",
+                         extra_http_headers=COPY_IP)
     page = watch(login(ctx, f"admin-{BROWSER}@example.com"))
     page.goto(BASE + "/admin/apikeys")
     page.fill("#new-key-form input[name=name]", f"nusxa-{BROWSER}")
