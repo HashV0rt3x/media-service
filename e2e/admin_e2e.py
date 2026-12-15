@@ -172,8 +172,14 @@ def video_page(page, vid):
     rend_ready = rend.locator(".badge-ready").count()
     check("video page: ready (not partial) with the 360p and 720p renditions",
           ready and {"360p", "720p"} <= set(names) and rend_ready == len(names), f"status={page.text_content('.vd-status')!r} renditions={names}")
-    jobs = page.locator(f"section.card:has(h2:text-is('{JOBS_H}')) tbody tr .badge-completed").count()
-    check("video page: the completed transcode job", jobs >= 1, f"completed={jobs}")
+    # The job is completed only after the video is: the worker publishes it, clears its work directory,
+    # returns, and then River writes the job's state in a batch. The page may show the moment between.
+    jobs = page.locator(f"section.card:has(h2:text-is('{JOBS_H}')) tbody tr .badge-completed")
+    end = time.time() + 30
+    while not jobs.count() and time.time() < end:
+        page.wait_for_timeout(1000)
+        page.goto(f"{BASE}/admin/videos/{vid}")
+    check("video page: the completed transcode job", jobs.count() >= 1, f"completed={jobs.count()}")
     meta = page.text_content("pre.code") if page.locator("pre.code").count() else ""
     check("video page: ffprobe metadata", "duration_seconds" in meta, meta[:80])
 
