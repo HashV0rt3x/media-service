@@ -42,7 +42,8 @@ drag-and-drop it in the admin UI.
 
 ## CI and images
 
-`.github/workflows/ci.yml` runs on pushes to `main`, `v*` tags, pull requests and manual runs:
+`.github/workflows/ci.yml` runs on pushes to `main`, `v*` tags, pull requests and manual runs
+(manual runs never push images):
 
 1. **test** — `go vet`, `go test -race` against Postgres, golangci-lint, govulncheck;
    **gitleaks** scans the full history (reviewed false positives: `.gitleaks.toml`).
@@ -51,13 +52,17 @@ drag-and-drop it in the admin UI.
    must pass Trivy (no *fixable* HIGH/CRITICAL vulnerabilities — unfixed ones cannot be removed
    by a rebuild and are tracked through base-image updates) and `.github/scripts/image-secret-check.sh`
    (no `.env`, dumps, private keys or backup folders in the image).
-3. **push** — only on `main`, `v*` tags and manual runs: the scanned bytes are pushed by digest
+3. **push** — only on a push to `main` or of a `v*` tag: the scanned bytes are pushed by digest
    and joined into a multi-arch image `ghcr.io/hashv0rt3x/media-service/<image>`, with build
-   provenance and SBOM attestations. Pull requests build and scan but never push and never get
-   write permissions.
+   provenance and SBOM attestations. Pull requests and manual runs build, test and scan but never
+   push; pull requests never get write permissions.
 4. **summary** — one table of all job results.
 
-Tags: `sha-<short>`, the branch name, `X.Y.Z` and `X.Y` for `vX.Y.Z` tags, `latest` on `main` only.
+Tags: the deploy tags `main`, `latest` and `sha-<short>` only from a push to `main` (production
+pulls `:main`); `X.Y.Z` and `X.Y` only from a push of a `vX.Y.Z` tag. Two checks hold this:
+`.github/scripts/check-image-tags.sh` (workflows job) fails if a deploy tag is enabled on any other
+event, and `.github/scripts/check-push-tags.sh` (push job, before anything is pushed) refuses every
+computed tag the event and ref may not push. `.github/scripts/test-tag-checks.sh` tests both.
 arm64 builds use QEMU unless the repository variable `ARM64_RUNNER` names a native runner
 (`ubuntu-24.04-arm` is free for public repositories). Actions are pinned to commit SHAs and
 kept current by Dependabot (`.github/dependabot.yml`, also Go modules). Deploying the images:
