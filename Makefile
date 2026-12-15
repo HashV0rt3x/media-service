@@ -93,9 +93,12 @@ reset: ## Stop everything and DELETE all volumes (asks for confirmation)
 build: ## Build all binaries into ./bin
 	$(GO) build -trimpath -o bin/ ./cmd/...
 
+# Per package. go test's default of 10 minutes is close to what internal/admin needs on a busy machine.
+TEST_TIMEOUT ?= 30m
+
 .PHONY: test
 test: ## Unit tests (+ integration tests when TEST_DATABASE_URL is set) and the e2e scripts' own unit tests
-	TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(GO) test -race -count=1 ./...
+	TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(GO) test -race -count=1 -timeout $(TEST_TIMEOUT) ./...
 	python3 -I -m unittest discover -s e2e -p '*_test.py'
 
 .PHONY: test-integration
@@ -103,7 +106,7 @@ test-integration: .env engine ## Start Postgres and run all tests against it
 	$(COMPOSE) up -d --build --wait postgres
 	set -a; source .env; set +a; \
 	TEST_DATABASE_URL="postgres://media:$${POSTGRES_PASSWORD}@127.0.0.1:$${POSTGRES_PORT:-55432}/media?sslmode=disable" \
-	$(GO) test -race -count=1 -p 1 ./...
+	$(GO) test -race -count=1 -timeout $(TEST_TIMEOUT) -p 1 ./...
 
 # The nginx image (deploy/nginx) against curl: /hls/ signatures, link modes and the Fetch Metadata
 # origin lock for every header combination, the secret check (ADR 0018). Needs docker or podman.
