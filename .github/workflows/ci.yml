@@ -26,8 +26,10 @@ on:
 permissions:
   contents: read
 
+# One group per event: GitHub keeps only the newest waiting run of a group, so a manual run on main
+# (which pushes nothing) must not take the place of a push run that is waiting to deploy.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
