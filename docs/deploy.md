@@ -33,7 +33,8 @@ available while building) — see "Needs Jaloliddin" in `docs/PROGRESS.md`.
 
 CI (`.github/workflows/ci.yml`, see the README section "CI and images") builds every image of
 `docker-compose.yml` for `linux/amd64` and `linux/arm64`, scans it and pushes it to GitHub
-Container Registry on pushes to `main`, on `v*` tags and on manual runs:
+Container Registry only on a push to `main` or of a `v*` tag (pull requests and manual runs never
+push):
 
 | image | used by |
 |---|---|
@@ -43,8 +44,10 @@ Container Registry on pushes to `main`, on `v*` tags and on manual runs:
 | `ghcr.io/hashv0rt3x/media-service/postgres` | postgres, pg-backup |
 | `ghcr.io/hashv0rt3x/media-service/loki` | monitoring profile (not in the stack) |
 
-Tags: `sha-<short commit>` (every push), the branch name (`main`), `1.2.0` and `1.2` for a `v1.2.0`
-tag, and `latest` for `main` only. Deploy an immutable tag — a release or `sha-…` — not `latest`.
+Tags: `main`, `latest` and `sha-<short commit>` only from a push to `main`; `1.2.0` and `1.2` only
+from a push of a `v1.2.0` tag. No other branch, pull request or manual run pushes any tag (the push
+job refuses one before pushing: `.github/scripts/check-push-tags.sh`). Deploy an immutable tag — a
+release or `sha-…` — not `latest`.
 Every image has a build provenance and an SBOM attestation; verify before deploying:
 
 ```sh
